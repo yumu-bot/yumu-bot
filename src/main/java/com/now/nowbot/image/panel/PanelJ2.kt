@@ -199,8 +199,10 @@ object PanelJ2 {
             append(Fonts.poppinsBold.textPath("Bests Distribution", 15.0, 27.0, 18.0, "left baseline", "#fff"))
             append(Fonts.poppinsBold.textPath("Ranks / Star Rating", 805.0, 22.0, 12.0, "right baseline", "#fff"))
             append(Fonts.poppinsBold.textPath("Mods / Length", 804.0, 288.0, 12.0, "right baseline", "#fff"))
-            append(PanelJSupport.barChart(starArr.map { it.toInt() }, max(starArr.maxOrNull() ?: 1.0, 1.0), 150.0, 0.0, 798.0, 110.0, rankArr.map { Colors.getRankColor(it) }, 2.0))
-            append(PanelJSupport.barChart(lengthArr, max(lengthArr.maxOrNull() ?: 1, 1).toDouble(), 180.0, 0.0, 798.0, 110.0, modsArr.map { Colors.getModColor(it.firstOrNull()) }, 2.0))
+            // 轴的标签只到 #100，最多只画 100 根柱子；200 根时 798/200 - 2*2 = -0.009999... 会生成负宽 rect
+            val bars = 100
+            append(PanelJSupport.barChart(starArr.take(bars).map { it.toInt() }, max(starArr.maxOrNull() ?: 1.0, 1.0), 150.0, 0.0, 798.0, 110.0, rankArr.take(bars).map { Colors.getRankColor(it) }, 2.0))
+            append(PanelJSupport.barChart(lengthArr.take(bars), max(lengthArr.maxOrNull() ?: 1, 1).toDouble(), 180.0, 0.0, 798.0, 110.0, modsArr.take(bars).map { Colors.getModColor(it.firstOrNull()) }, 2.0))
             append(Fonts.poppinsBold.textPath("#1", 10.0, 170.0, 14.0, "left baseline"))
             append(Fonts.poppinsBold.textPath("#50", 410.0, 170.0, 14.0, "center baseline"))
             append(Fonts.poppinsBold.textPath("#100", 810.0, 170.0, 14.0, "right baseline"))
