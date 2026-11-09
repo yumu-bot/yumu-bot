@@ -18,12 +18,11 @@ fun interface RemoteImageSource {
 }
 
 class RenderReport {
-    private val missingAssets = linkedSetOf<String>()
-
-    val missing: Set<String> get() = missingAssets
+    val missing: Set<String>
+        field = linkedSetOf<String>()
 
     fun missing(name: String) {
-        missingAssets += name
+        missing += name
     }
 }
 

@@ -75,11 +75,11 @@ object PanelJ2 {
         val rankAttr = readList<BPAnalysisService.Companion.Attribute?>(body, "rank_attr")
         val mappers = readList<BPAnalysisService.Companion.Mapper>(body, "favorite_mappers")
         val ppRaw = readList<Double>(body, "pp_raw_arr")
-        val rankArr = readList<String>(body, "rank_arr")
-        val lengthArr = readList<Int>(body, "length_arr")
+        val rankArr = readList<String>(body, "rank_arr").take(100)
+        val lengthArr = readList<Int>(body, "length_arr").take(100)
         val modsArr = readList<List<String>>(body, "mods_arr")
-        val starArr = readList<Double>(body, "star_arr")
-        val timeArr = readList<Double>(body, "time_arr")
+        val starArr = readList<Double>(body, "star_arr").take(100)
+        val timeArr = readList<Double>(body, "time_arr").take(100)
         val timeDist = readList<Int>(body, "time_dist_arr")
         val ppSum = (body["pp_sum"] as? Number)?.toDouble() ?: 0.0
         val hue = user.profileHue.takeIf { it != 0 } ?: 342

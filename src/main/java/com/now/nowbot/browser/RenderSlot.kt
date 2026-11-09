@@ -5,8 +5,12 @@ import com.microsoft.playwright.options.LoadState
 import com.microsoft.playwright.options.ScreenshotType
 import com.microsoft.playwright.options.WaitUntilState
 import com.now.nowbot.config.BrowserConfig
+import org.slf4j.LoggerFactory
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.*
 import java.util.concurrent.*
 import java.util.function.Predicate
@@ -15,6 +19,11 @@ internal class RenderSlot(
     private val slotIndex: Int,
     private val config: BrowserConfig,
 ) {
+    companion object {
+        private val log = LoggerFactory.getLogger(RenderSlot::class.java)
+        private val DUMP_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")
+    }
+
     val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "html-renderer-slot-$slotIndex").apply { isDaemon = true }
     }
@@ -25,11 +34,13 @@ internal class RenderSlot(
     private var page: Page? = null
 
     fun execute(html: String, options: ScreenshotOptions): ByteArray {
+        val startedAt = System.nanoTime()
         val deadline = RenderDeadline(config.renderTimeoutMillis)
         val activePage = ensurePage(deadline)
         var diagnostics: PageDiagnostics? = null
         var result: ByteArray? = null
         var failure: Throwable? = null
+        var geometryEvidence = ""
 
         try {
             val task = PageDiagnostics(activePage, options.allowedResourceUrls)
@@ -57,6 +68,11 @@ internal class RenderSlot(
             task.requireHealthy()
         } catch (t: Throwable) {
             failure = t
+            // close() 会把页面导航到 about:blank，所以必须在 finally 之前抓 DOM 证据。
+            // 只在已有页面诊断时扫描，避免超时场景再阻塞一个 evaluate 超时。
+            if (diagnostics?.summary()?.isNotBlank() == true) {
+                geometryEvidence = runCatching { diagnostics?.geometryReport().orEmpty() }.getOrDefault("")
+            }
         } finally {
             val cleanupOk = diagnostics?.let { task ->
                 runCatching { task.close() }.getOrDefault(false)
@@ -68,15 +84,26 @@ internal class RenderSlot(
 
         val cause = failure
         if (cause != null) {
-            val issueSummary = diagnostics?.summary().orEmpty()
+            val issueSummary = joinDiagnostics(diagnostics?.summary().orEmpty(), geometryEvidence)
+            val dumpFile = dumpFailedHtml(html, issueSummary)
             resetPage()
+            logFailure(cause, options, issueSummary, dumpFile)
             if (cause is Error) {
                 throw cause
             }
             throw renderFailure(cause, issueSummary)
         }
 
-        return result ?: throw RenderException("渲染未产生截图")
+        val rendered = result ?: throw RenderException("渲染未产生截图")
+        log.debug(
+            "渲染完成 slot={} {}x{} {} 耗时={}ms",
+            slotIndex,
+            options.width,
+            options.height,
+            options.format,
+            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt),
+        )
+        return rendered
     }
 
     fun close(timeoutMillis: Long): Boolean {
@@ -251,6 +278,52 @@ internal class RenderSlot(
         }
         return RenderException(message + "\n" + issueSummary, cause)
     }
+
+    private fun joinDiagnostics(vararg parts: String): String =
+        parts.filter { it.isNotBlank() }.joinToString("\n")
+
+    private fun logFailure(cause: Throwable, options: ScreenshotOptions, summary: String, dump: Path?) {
+        log.warn(
+            "渲染失败 slot={} {}x{} {}: {}",
+            slotIndex,
+            options.width,
+            options.height,
+            options.format,
+            cause.message,
+        )
+        if (summary.isNotBlank()) {
+            log.warn("页面诊断 slot={}:\n{}", slotIndex, summary)
+        }
+        if (dump != null) {
+            log.warn("失败 HTML 已保存 slot={}: {}", slotIndex, dump)
+        }
+        log.debug("渲染失败堆栈 slot={}", slotIndex, cause)
+    }
+
+    /**
+     * 失败时把实际送进浏览器的 HTML 落盘。控制台里的负宽 rect 错误不带元素信息，
+     * 落盘后可以直接用 Chrome DevTools 打开、定位并复现。
+     */
+    private fun dumpFailedHtml(html: String, summary: String): Path? {
+        if (!config.dumpFailedHtml) return null
+        return runCatching {
+            val directory = config.dumpDir.ifBlank {
+                Path.of(System.getProperty("java.io.tmpdir"), "yumu-render-dump").toString()
+            }
+            val dir = Files.createDirectories(Path.of(directory))
+            val stamp = LocalDateTime.now().format(DUMP_STAMP)
+            val file = dir.resolve("render-fail-$stamp-slot$slotIndex.html")
+            val header = buildString {
+                append("<!-- yumu render failure ").append(stamp).append(" slot=").append(slotIndex).append('\n')
+                if (summary.isNotBlank()) append(summary).append('\n')
+                append("-->\n")
+            }
+            Files.writeString(file, header + html, StandardCharsets.UTF_8)
+            file
+        }.onFailure {
+            log.warn("保存失败 HTML 失败 slot={}", slotIndex, it)
+        }.getOrNull()
+    }
 }
 
 private class RenderDeadline(totalMillis: Long) {
@@ -330,17 +403,38 @@ private class PageDiagnostics(
         if (crashes.isNotEmpty()) {
             add("页面崩溃")
         }
-        addAll(pageErrors.take(4).map { "页面脚本错误: $it" })
-        addAll(consoleErrors.take(4).map { "控制台错误: $it" })
-        addAll(blockedRequests.take(4).map { "已阻断外部请求: $it" })
-        addAll(requestFailures.take(4).map { "资源加载失败: $it" })
-        addAll(badResponses.take(4).map { "HTTP 错误: $it" })
+        addAll(pageErrors.summarize("页面脚本错误", 5))
+        addAll(consoleErrors.summarize("控制台错误", 10))
+        addAll(blockedRequests.summarize("已阻断外部请求", 5))
+        addAll(requestFailures.summarize("资源加载失败", 5))
+        addAll(badResponses.summarize("HTTP 错误", 5))
+    }
+
+    /**
+     * 按内容去重并标注出现次数：原来 `take(4)` 会把同一条错误打印 4 遍，反而丢掉其他证据。
+     */
+    private fun List<String>.summarize(label: String, limit: Int): List<String> {
+        if (isEmpty()) return emptyList()
+        return groupingBy { it }.eachCount().entries.take(limit).map { (message, count) ->
+            if (count > 1) "$label (×$count): $message" else "$label: $message"
+        }
     }
 
     fun summary(): String {
         val issues = issues()
         return if (issues.isEmpty()) "" else "页面诊断:\n" + issues.joinToString("\n")
     }
+
+    /**
+     * 扫描 DOM 里已经非法（负宽/负高/负半径）的 SVG 节点。浏览器只会说
+     * “A negative value is not valid”，不会告诉你是哪一个节点，这里补上元素路径和 outerHTML。
+     */
+    fun geometryReport(): String =
+        runCatching {
+            (page.evaluate(GEOMETRY_SCRIPT) as? String).orEmpty()
+        }.getOrElse {
+            "几何扫描失败: ${it.message}"
+        }.trim()
 
     fun close(): Boolean {
         var clean = true
@@ -427,3 +521,49 @@ private const val READY_SCRIPT = """async (timeoutMs) => {
   return true;
 }
 """
+
+private const val GEOMETRY_SCRIPT = """() => {
+  const issues = [];
+  const limit = 10;
+  const negative = (raw) => {
+    if (raw == null || raw === '') return false;
+    const value = Number.parseFloat(raw);
+    return Number.isFinite(value) && value < 0;
+  };
+  const describe = (element) => {
+    const parts = [];
+    let node = element;
+    for (let depth = 0; node && depth < 3; depth++, node = node.parentElement) {
+      const attrs = Array.from(node.attributes || [])
+        .slice(0, 6)
+        .map(attr => attr.name + '="' + attr.value + '"')
+        .join(' ');
+      parts.unshift('<' + node.tagName.toLowerCase() + (attrs ? ' ' + attrs : '') + '>');
+    }
+    return parts.join(' > ');
+  };
+  const push = (element, detail) => {
+    if (issues.length >= limit) return;
+    issues.push((issues.length + 1) + '. ' + detail +
+      '\n   路径: ' + describe(element) +
+      '\n   节点: ' + element.outerHTML.replace(/\s+/g, ' ').slice(0, 400));
+  };
+  for (const element of document.querySelectorAll('rect, image, use')) {
+    const width = element.getAttribute('width');
+    const height = element.getAttribute('height');
+    if (negative(width) || negative(height)) {
+      push(element, '<' + element.tagName.toLowerCase() + '> width=' + width + ' height=' + height +
+        ' x=' + element.getAttribute('x') + ' y=' + element.getAttribute('y'));
+    }
+  }
+  for (const element of document.querySelectorAll('circle, ellipse')) {
+    for (const name of ['r', 'rx', 'ry']) {
+      const value = element.getAttribute(name);
+      if (negative(value)) {
+        push(element, '<' + element.tagName.toLowerCase() + '> ' + name + '=' + value);
+      }
+    }
+  }
+  if (!issues.length) return '';
+  return '无效 SVG 几何 (' + issues.length + (issues.length >= limit ? '+' : '') + '):\n' + issues.join('\n');
+}"""

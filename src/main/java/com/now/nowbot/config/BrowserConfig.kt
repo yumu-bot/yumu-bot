@@ -41,6 +41,15 @@ class BrowserConfig {
 
     var closeCleanupTimeoutMillis: Long = 15_000L
 
+    /**
+     * 渲染失败时把实际送进浏览器的 HTML 落盘，便于用 Chrome DevTools 复现。
+     * 文件可能包含面板数据，只在排查时打开，排查完可关闭。
+     */
+    var dumpFailedHtml: Boolean = false
+
+    /** 失败 HTML 输出目录；留空则用 ${java.io.tmpdir}/yumu-render-dump。 */
+    var dumpDir: String = ""
+
     @PostConstruct
     fun validate() {
         require(poolSize in 1..32) { "poolSize 必须在 1..32 之间: $poolSize" }
