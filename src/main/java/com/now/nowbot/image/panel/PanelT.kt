@@ -132,7 +132,7 @@ object PanelT {
                 left3 = "b${it.beatmapID}",
                 right1 = "",
                 right2 = "",
-                right3b = Numbers.floor(it.starRating, 2).toString(),
+                right3b = Numbers.floor(it.starRating, 2),
                 right3m = "*",
             ), assets)
         }.orEmpty()

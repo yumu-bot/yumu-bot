@@ -284,7 +284,7 @@ object PanelU {
             else -> "#0"
         }
         val countryRankText = when {
-            globalRank != null -> "#${statistics?.countryRank ?: 0}"
+            globalRank != null -> "#${statistics.countryRank ?: 0}"
             rankUpdated != null -> "(${TimeFormat.difference(rankUpdated)})"
             else -> "#0"
         }

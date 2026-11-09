@@ -31,8 +31,8 @@ object PanelC {
     private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
     fun toSvg(rating: MatchRating, assets: ImageAssets): String {
-        val skip = (rating.skipIgnoreMap["skip"] as? Number)?.toInt() ?: 0
-        val ignore = (rating.skipIgnoreMap["ignore"] as? Number)?.toInt() ?: 0
+        val skip = rating.skipIgnoreMap["skip"]?.toInt() ?: 0
+        val ignore = rating.skipIgnoreMap["ignore"]?.toInt() ?: 0
         val skipText = if (skip > 0) "skip: $skip // " else ""
         val ignoreText = if (ignore > 0) "ignore: $ignore // " else ""
         val requestTime = "$skipText${ignoreText}match time: ${matchDuration(rating)} // request time: ${TimeFormat.nowTimestamp()}"

@@ -42,7 +42,8 @@ object CardC3 {
         val left1 = Fonts.torus.textPath(Fonts.torus.cutStringTail(data.left1, 24.0, 680.0), 210.0, 66.836, 24.0, "left baseline", data.colorLeft1Text)
         val left2 = Fonts.torus.textPath(Fonts.torus.cutStringTail(data.left2, 24.0, 680.0), 210.0, 96.836, 24.0, "left baseline", data.colorLeft2Text)
         svg = Svg.setTexts(svg, listOf(title, title2Path, left1, left2), "<g id=\"Text_CC3\">")
-        svg = Svg.setText(svg, data.label1?.let { PanelDraw.rect(10.0, 8.0, 32.0, 24.0, 8.0, data.colorLabelRrect1.ifBlank { data.colorRrect }) + Fonts.torusBold.textPath(it, 26.0, 26.0, 18.0, "center baseline", data.colorLabelText) }, "<g id=\"Label_CC3\">")
+        svg = Svg.setText(svg,
+            data.label1.let { PanelDraw.rect(10.0, 8.0, 32.0, 24.0, 8.0, data.colorLabelRrect1.ifBlank { data.colorRrect }) + Fonts.torusBold.textPath(it, 26.0, 26.0, 18.0, "center baseline", data.colorLabelText) }, "<g id=\"Label_CC3\">")
         val label2 = data.label2?.let {
             val width = Fonts.torusBold.width(it, 18.0) + 20.0
             PanelDraw.rect(48.0, 8.0, width, 24.0, 8.0, data.colorLabelRrect2.ifBlank { data.colorRrect }) +

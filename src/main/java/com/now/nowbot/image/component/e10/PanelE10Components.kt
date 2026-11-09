@@ -648,7 +648,7 @@ object E10Title {
                 username ?: "U${owner.userID}"
             }.also { difficulty = GameModes.removeGuest(difficulty) }
         }
-        val unicode = beatmapset.aliases?.firstOrNull()?.toString() ?: beatmapset.titleUnicode
+        val unicode = beatmapset.aliases?.firstOrNull() ?: beatmapset.titleUnicode
         val title = Typography.beatMapTitlePath(
             Fonts.poppinsBold, Fonts.puHuiTi,
             beatmapset.title, unicode, beatmapset.artist,

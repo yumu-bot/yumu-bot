@@ -45,7 +45,7 @@ object E7Components {
         return PanelDraw.rect(0.0, 0.0, 490.0, 250.0, 20.0, "#382e32") +
             Fonts.poppinsBold.textPath("Density", 15.0, 28.0, 18.0, "left baseline", "#fff") +
             Fonts.poppinsBold.textPath("Retry & Fail", 15.0, 138.0, 18.0, "left baseline", "#fff") +
-            Fonts.poppinsBold.textPath(Numbers.floor(beatmap.beatmapset?.rating ?: 0.0, 1).toString() + " / 10", 475.0, 28.0, 18.0, "right baseline", "#fff") +
+            Fonts.poppinsBold.textPath(Numbers.floor(beatmap.beatmapset?.rating ?: 0.0, 1) + " / 10", 475.0, 28.0, 18.0, "right baseline", "#fff") +
             Fonts.poppinsBold.textPath("$pass / $play [$passPercent%]", 475.0, 138.0, 18.0, "right baseline", "#fff") +
             PanelDraw.lineChart(density, densityMax, 0.0, 15.0, 115.0, 460.0, 80.0, color, 1.0, 0.4, 3.0) +
             PanelDraw.barChart(rf, rfMax, 0.0, 15.0, 235.0, 460.0, 80.0, 2.0, 0.0, "#f6d659") +
@@ -54,8 +54,8 @@ object E7Components {
 
     fun e5(data: E5Data, assets: ImageAssets): String {
         var svg = "<g id=\"Base_OE5\"></g><g id=\"Text_OE5\"></g>"
-        val fav = Fonts.poppinsBold.textPath(Numbers.floor(data.favorite, 1, -1).toString(), 78.0, 25.0, 16.0, "right baseline", "#fff")
-        val pc = Fonts.poppinsBold.textPath(Numbers.floor(data.playCount, 1, -1).toString(), 78.0, 47.0, 16.0, "right baseline", "#fff")
+        val fav = Fonts.poppinsBold.textPath(Numbers.floor(data.favorite, 1, -1), 78.0, 25.0, 16.0, "right baseline", "#fff")
+        val pc = Fonts.poppinsBold.textPath(Numbers.floor(data.playCount, 1, -1), 78.0, 47.0, 16.0, "right baseline", "#fff")
         svg = Svg.setTexts(svg, listOf(fav, pc), "<g id=\"Text_OE5\">")
         svg = Svg.setText(svg, assets.local("object-beatmap-favorite.png")?.let { Svg.image(12.0, 9.0, 18.0, 18.0, it) }, "<g id=\"Text_OE5\">")
         svg = Svg.setText(svg, assets.local("object-beatmap-playcount.png")?.let { Svg.image(12.0, 32.0, 18.0, 18.0, it) }, "<g id=\"Text_OE5\">")

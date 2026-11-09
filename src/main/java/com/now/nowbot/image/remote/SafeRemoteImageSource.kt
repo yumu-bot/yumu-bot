@@ -54,7 +54,7 @@ class SafeRemoteImageSource internal constructor(
         if (!acquirePermit()) return null
         try {
             cachedCopy(key)?.let { return it }
-            val bytes = cache.get(key) { _ -> load(target) ?: NOT_FOUND } ?: return null
+            val bytes = cache.get(key) { _ -> load(target) ?: NOT_FOUND }
             if (bytes === NOT_FOUND) {
                 // Caffeine 不缓存 null；用哨兵避免负缓存，并在返回前按值移除。
                 cache.asMap().remove(key, NOT_FOUND)

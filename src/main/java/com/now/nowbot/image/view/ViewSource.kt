@@ -233,8 +233,8 @@ data class ViewSource(
                 first.time != second.time -> first.time - second.time
                 first.endTime == null && second.endTime != null -> -1
                 first.endTime != null && second.endTime == null -> 1
-                first.endTime != null && second.endTime != null && first.endTime != second.endTime ->
-                    first.endTime!!.compareTo(second.endTime!!)
+                first.endTime != null && first.endTime != second.endTime ->
+                    first.endTime.compareTo(second.endTime!!)
 
                 else -> first.x - second.x
             }

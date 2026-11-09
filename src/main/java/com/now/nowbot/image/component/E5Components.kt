@@ -321,11 +321,11 @@ object E6Component {
             beatmapset.creator
         } else {
             beatmap.owners!!.joinToString(", ") { owner ->
-                val username: String? = owner.username
-                username ?: "U${owner.userID}"
+                val username: String = owner.username
+                username
             }.also { difficulty = GameModes.removeGuest(difficulty) }
         }
-        val unicode = beatmapset.aliases?.firstOrNull()?.toString() ?: beatmapset.titleUnicode
+        val unicode = beatmapset.aliases?.firstOrNull() ?: beatmapset.titleUnicode
         val title = Typography.beatMapTitlePath(
             Fonts.poppinsBold, Fonts.puHuiTi,
             beatmapset.title, unicode, beatmapset.artist,

@@ -124,7 +124,7 @@ object PanelDraw {
             val barColor = if (isMin) minColor else colors[min(colors.lastIndex, index).coerceAtLeast(0)]
             val x0 = x + step * index
             val y0 = if (reverse) y else y - barHeight
-            builder.append(rect(x0, y0, barWidth, barHeight, radius, barColor ?: "#fff", opacity))
+            builder.append(rect(x0, y0, barWidth, barHeight, radius, barColor, opacity))
         }
         return builder.append("</g>").toString()
     }

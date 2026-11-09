@@ -56,7 +56,7 @@ object ScoreListGenerate {
             beatmapset.artist, 24.0,
             500.0 - 10.0 - modsWidth - Fonts.torus.width(" // ${beatmapset.creator}", 24.0), true,
         )
-        val title2 = beatmapset.aliases?.firstOrNull()?.toString()
+        val title2 = beatmapset.aliases?.firstOrNull()
             ?: if (beatmapset.title == beatmapset.titleUnicode) "" else beatmapset.titleUnicode
         val indexB = if (score.pp <= 10000) Numbers.jsRound(score.pp).toLong().toString()
         else Numbers.floor(score.pp, 1, -1)
@@ -228,7 +228,7 @@ object ScoreListGenerate {
         }
         val artist = Fonts.torus.cutStringTail(beatmapset?.artist.orEmpty(), 24.0, 490.0, true)
         val aliases = beatmapset?.aliases.orEmpty()
-        val title2 = aliases.firstOrNull()?.toString()
+        val title2 = aliases.firstOrNull()
             ?: if (beatmapset?.title == beatmapset?.titleUnicode) "" else beatmapset?.titleUnicode.orEmpty()
         val playCount = beatmap.currentPlayCount ?: 0
         val colorIndex = if (playCount > 1000) "#2A2226" else "#fff"
