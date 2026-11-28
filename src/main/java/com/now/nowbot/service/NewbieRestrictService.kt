@@ -5,10 +5,13 @@ import com.mikuac.shiro.core.BotContainer
 import com.now.nowbot.config.NewbieConfig
 import com.now.nowbot.dao.BindDao
 import com.now.nowbot.dao.NewbieDao
+import com.now.nowbot.dao.OsuUserInfoDao
+import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.osu.LazerMod.Companion.containsHidden
 import com.now.nowbot.model.osu.LazerMod.Companion.isNotAffectStarRating
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.qq.event.MessageEvent
+import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.onebot.contact.Group
 import com.now.nowbot.restrict.RestrictUtils.isGroupAdmin
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
@@ -29,6 +32,7 @@ class NewbieRestrictService(
     private val beatmapApiService: OsuBeatmapApiService,
     private val bindDao: BindDao,
     private val newbieDao: NewbieDao,
+    private val osuUserInfoDao: OsuUserInfoDao,
     private val botContainer: BotContainer,
     config: NewbieConfig,
 ) {
@@ -98,8 +102,18 @@ class NewbieRestrictService(
         }
     }
 
+    /**
+     * 粗略认为 3000 pp 以内都是主群成员, 不然还的挑 bot 查询
+     */
+    private fun isNewbiePlayer(score: LazerScore): Boolean {
+        val uid = score.user.userID
+        return osuUserInfoDao.getPlayerLastPP(uid, OsuMode.OSU)?.let { it <= 3000f } ?: false
+    }
+
     private fun check(event: MessageEvent, score: LazerScore) {
         if (event.subject.contactID != newbieGroupID || event.subject !is Group) return
+
+        val isInNewbiePlayer = isNewbiePlayer(score)
 
         val beatmap = beatmapApiService.getBeatmap(score.beatmapID)
         beatmapApiService.applyBeatmapExtend(score, beatmap)
@@ -110,16 +124,46 @@ class NewbieRestrictService(
 
         val criminal = event.sender
 
+
+        val t = newbieDao.getRestricted(criminal.contactID)
+        val count = t.size
+        val duration = getTime(t.sumOf { it.duration ?: 0L }.milliseconds)
+
+        if (t.isEmpty() && !isInNewbiePlayer) {
+            // 对第一次且查的是群外的人, 进行一次扣球豁免
+            try {
+                newbieDao.saveRestricted(
+                    criminal.contactID, sr, System.currentTimeMillis(),
+                    min(silence.inWholeMilliseconds, 7.days.inWholeMilliseconds)
+                )
+            } catch (_: Exception) {
+                // ignore
+            }
+            val killerTip = """
+                检测到 ${criminal.name}  超星。
+                鉴于是第一次, 警告并进行豁免处理!
+                """.trimIndent()
+            val executorBot = runCatching {
+                botContainer.robots[executorBotID]
+            }.getOrNull()
+
+            val isReportable = runCatching {
+                executorBot?.groupList?.data?.any { it.groupId == killerGroupID }
+            }.getOrNull() == true
+            val playerTip = MessageChain.builder()
+                .addAt(event.sender.contactID)
+                .addText("本次查询已经超星, 本群内严禁超星, 具体规则请查看群公告!\n本次暂不进行禁言, 下次查询超星成绩将不再进行提示, 直接禁言!!!")
+            event.reply(playerTip)
+            report(isReportable, executorBot, killerTip)
+            return
+        }
+
         val criminalUsername = bindDao.getBindFromQQOrNull(criminal.contactID)?.username ?: "未绑定"
 
         val username = score.user.username
 
         val count7 = newbieDao.getRestrictedCountWithin(criminal.contactID, 7.days)
         val duration7 = getTime(newbieDao.getRestrictedDurationWithin(criminal.contactID, 7.days).milliseconds)
-
-        val t = newbieDao.getRestricted(criminal.contactID)
-        val count = t.size
-        val duration = getTime(t.sumOf { it.duration ?: 0L }.milliseconds)
 
         val formatter = DecimalFormat("#.##")
 

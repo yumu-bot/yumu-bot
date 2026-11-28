@@ -1,10 +1,5 @@
 package com.now.nowbot.dao
 
-import com.now.nowbot.mapper.OsuUserInfoPercentilesLiteRepository
-import com.now.nowbot.model.enums.OsuMode
-import com.now.nowbot.model.osu.MicroUser
-import com.now.nowbot.model.osu.OsuUser
-import com.now.nowbot.model.osu.Statistics
 import com.now.nowbot.cache.PercentileCacheProvider
 import com.now.nowbot.entity.UserGlobalRankLite
 import com.now.nowbot.entity.UserGlobalRankLite.Companion.parseToRankArray
@@ -13,12 +8,13 @@ import com.now.nowbot.entity.UserInfoLite.Companion.updateFrom
 import com.now.nowbot.entity.UserRankPercentLite
 import com.now.nowbot.entity.UserStatisticsLite
 import com.now.nowbot.entity.UserStatisticsLite.Companion.updateFrom
-import com.now.nowbot.mapper.UserGlobalRankRepository
-import com.now.nowbot.mapper.UserInfoRepository
-import com.now.nowbot.mapper.UserRankPercentRepository
-import com.now.nowbot.mapper.UserStatisticsRepository
+import com.now.nowbot.mapper.*
 import com.now.nowbot.model.calculate.InfoLogStatistics
+import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
+import com.now.nowbot.model.osu.MicroUser
+import com.now.nowbot.model.osu.OsuUser
+import com.now.nowbot.model.osu.Statistics
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
 import org.slf4j.LoggerFactory
@@ -95,6 +91,10 @@ class OsuUserInfoDao(
             locks.asReversed().forEach { (_, lock) -> lock.lock.unlock() }
             locks.forEach { (userID, lock) -> releaseUserLock(userID, lock) }
         }
+    }
+
+    fun getPlayerLastPP(userID: Long, mode: OsuMode): Float? {
+        return userStatisticsRepository.getLatest(userID, mode.modeValue)?.pp
     }
 
     fun percentilesDailyUpsert(): Int {
@@ -204,7 +204,9 @@ class OsuUserInfoDao(
         val stat = user.statistics
         val global = if (user.globalRank <= 0) Long.MAX_VALUE else user.globalRank
         val country = if (user.countryRank <= 0) Long.MAX_VALUE else user.countryRank
-        val rankCountScore = 3 * ((stat?.countSS ?: 0) + (stat?.countSSH ?: 0)) + 2 * ((stat?.countSH ?: 0) + (stat?.countS ?: 0)) + (stat?.countA ?: 0)
+        val rankCountScore =
+            3 * ((stat?.countSS ?: 0) + (stat?.countSSH ?: 0)) + 2 * ((stat?.countSH ?: 0) + (stat?.countS
+                ?: 0)) + (stat?.countA ?: 0)
         val level = user.levelCurrent * 100 + user.levelProgress
 
         return mapOf(
@@ -383,7 +385,8 @@ class OsuUserInfoDao(
         val to = today.minusDays(1)
         val from = today.minusYears(1)
 
-        val playCounts = userStatisticsRepository.getLatestPlayCounts(userID, from, to).associate { it.mode to it.playCount }
+        val playCounts =
+            userStatisticsRepository.getLatestPlayCounts(userID, from, to).associate { it.mode to it.playCount }
 
         return List(4) { i -> i.toByte() }.map { playCounts[it] ?: 0L }
     }
