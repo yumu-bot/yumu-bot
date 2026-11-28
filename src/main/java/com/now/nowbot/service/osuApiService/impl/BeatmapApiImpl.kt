@@ -221,24 +221,20 @@ class BeatmapApiImpl(
         }
     }
 
+    // 刷新谱面文件: 先把新内容拿到手, 成功之后再覆盖本地文件。
+    // 不能先删再下 —— 下载失败(网络抖动/源站异常)时会把本来还能用的本地缓存也删掉。
     override fun refreshBeatmapFileFromDirectory(beatmapID: Long): Boolean {
-        val path = osuDir.resolve("$beatmapID.osu")
+        val content = getBeatmapFileStringFromOutside(beatmapID)?.takeIf { it.isNotBlank() }
 
-        if (hasBeatmapFileFromDirectory(beatmapID)) {
-            try {
-                Files.deleteIfExists(path)
-            } catch (e: IOException) {
-                log.error("osu 谱面 API：删除本地谱面文件失败: ", e)
-                return false
-            } finally {
-                beatmapPathCacheProvider.remove(beatmapID)
-                beatmapFileCacheProvider.remove(beatmapID)
-            }
+        if (content == null) {
+            log.warn("osu 谱面 API：刷新谱面文件失败, 保留原有本地文件: {}", beatmapID)
+            return false
         }
 
-        val content = getBeatmapFileString(beatmapID)
+        beatmapPathCacheProvider.remove(beatmapID)
+        beatmapFileCacheProvider.remove(beatmapID)
 
-        return !content.isNullOrBlank()
+        return writeBeatmapFileToDirectory(content, beatmapID)
     }
 
     private fun writeBeatmapFileToDirectory(str: String?, beatmapID: Long): Boolean {
@@ -591,6 +587,31 @@ class BeatmapApiImpl(
         } catch (_: Exception) {
             return getBeatmap(beatmapID)
         }
+    }
+
+    override fun getBeatmapsFromDatabase(beatmapIDs: Collection<Long>): List<Beatmap> {
+        val ids = beatmapIDs.filter { it > 0L }.distinct()
+        if (ids.isEmpty()) return emptyList()
+
+        val result = HashMap<Long, Beatmap>(ids.size * 4 / 3 + 1)
+
+        // 一次查库，避免每个 round 单独查一次
+        runCatching { beatmapDao.getBeatmapLites(ids) }
+            .getOrNull()
+            ?.forEach { lite ->
+                runCatching { lite.toModel() }
+                    .onSuccess { result[lite.beatmapID] = it }
+            }
+
+        // 数据库缺失的谱面再逐张走网络；这一步通常只会命中极少数
+        for (id in ids) {
+            if (result.containsKey(id)) continue
+
+            runCatching { getBeatmap(id) }
+                .onSuccess { result[id] = it }
+        }
+
+        return ids.mapNotNull { result[it] }
     }
 
     override fun getBeatmapsetFromDatabase(beatmapsetID: Long): Beatmapset {

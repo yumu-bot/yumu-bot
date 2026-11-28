@@ -39,9 +39,17 @@ enum class Instruction(val pattern: Pattern) {
     }),
 
     SB_BIND(CommandPatternBuilder.create {
-        appendSBCommandsIgnoreAll("(?<ub>ub|解绑|解除绑定)", "(?<bi>bi|绑定)", "(?<un>un)?(?<bind>bind)")
+        // SB 服没有 oauth, 因此 oauth / auth 直接作为绑定的别名
+        appendSBCommandsIgnoreAll("(?<ub>ub|解绑|解除绑定)", "(?<bi>bi|绑定|oauth|auth)", "(?<un>un)?(?<bind>bind)")
         appendQQ()
         appendSBName()
+    }),
+
+    // 仅用于显式发起 OAuth2 绑定: !oauth <anything> / !auth <anything>
+    // 不带参数或参数不是六位验证码时, 效果与不带任何参数的 !bi 完全一致
+    OAUTH(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("oauth", "auth")
+        appendCaptureGroup(FLAG_ANY, PATTERN_ANYTHING, ANY)
     }),
 
     SERVICE_SWITCH_ON(CommandPatternBuilder.create {
@@ -676,8 +684,9 @@ enum class Instruction(val pattern: Pattern) {
         appendIgnore()
         appendSpace()
 
-        appendMatchID()
-        appendMatchParam()
+        // 编号（m123 / r123 / 纯数字）和 skip / ignore / easy / remove / :r / :f 全部交给剥离器，
+        // 顺序随意，纯数字由服务再判断是比赛还是房间。
+        appendAny()
     }),
 
     SERIES_RATING(CommandPatternBuilder.create {
@@ -688,15 +697,10 @@ enum class Instruction(val pattern: Pattern) {
             "(?<uu>(u{1,2})(seriesrating|series|sra|sa))|((ym)?(?<main>(seriesrating|series|sa|sra)))|((ym)?(?<csv>(csvseriesrating|csvseries|csa|cs)))"
         )
         appendSpace()
-        appendGroup(MAYBE) {
-            append(PATTERN_HASH)
-            appendCaptureGroup("name", PATTERN_ANYTHING, MORE)
-            append(PATTERN_HASH)
-        }
-        appendSpace()
-        appendCaptureGroup(FLAG_DATA, "[\\d\\[\\]\\s,，|\\-]", MORE)
-        appendSpace()
-        appendMatchParam()
+
+        // `#系列名#`、数据串（比赛编号 + 热手 + 表演赛 + [剔除]）、easy、:r、:f 全部交给剥离器。
+        // 数据串本身仍由 SeriesRatingService.parseDataString 按位置解释，格式不变。
+        appendAny()
     }),
 
     CSV_MATCH(CommandPatternBuilder.create {
@@ -717,8 +721,7 @@ enum class Instruction(val pattern: Pattern) {
 
     MATCH_NOW(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("monitor\\s*now", "match\\s*now", "mn")
-        appendMatchID()
-        appendMatchParam()
+        appendAny()
     }),
 
     MATCH_RECENT(CommandPatternBuilder.create {
