@@ -9,12 +9,16 @@ import com.now.nowbot.qq.contact.Contact
 import com.now.nowbot.qq.message.*
 import com.now.nowbot.qq.message.Message.JsonMessage
 import com.now.nowbot.qq.onebot.OneBotMessageReceipt
+import com.now.nowbot.util.ContextUtil
 
 open class Contact(var bot: Bot, override val contactID: Long = 0L) : Contact {
 
     override var name: String? = "Unknown"
 
     override fun sendMessage(msg: MessageChain): OneBotMessageReceipt {
+        if (ContextUtil.getContext(ContextUtil.BREAK_SEND_MESSAGE, Boolean::class.java) == true) {
+            return OneBotMessageReceipt.create()
+        }
         return try {
             executeSend(msg)
         } catch (e: Exception) {

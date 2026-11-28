@@ -15,6 +15,7 @@ import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.onebot.contact.Group
 import com.now.nowbot.restrict.RestrictUtils.isGroupAdmin
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
+import com.now.nowbot.util.ContextUtil
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -164,8 +165,10 @@ class NewbieRestrictService(
             val playerTip = MessageChain.builder()
                 .addAt(event.sender.contactID)
                 .addText("本次查询已经超星, 本群内严禁超星, 具体规则请查看群公告!\n本次暂不进行禁言, 下次查询超星成绩将不再进行提示, 直接禁言!!!")
+                .build()
             event.reply(playerTip)
             report(isReportable, executorBot, killerTip)
+            ContextUtil.setContext(ContextUtil.BREAK_SEND_MESSAGE, true)
             return
         }
 
@@ -257,7 +260,12 @@ class NewbieRestrictService(
                 report(isReportable, executorBot, sb.append("但是机器人执行禁言任务失败了。").toString())
             }
         }
-
+        val playerTip = MessageChain.builder()
+            .addAt(event.sender.contactID)
+            .addText("本次查询已经超星, 本群内严禁超星, 具体规则请查看群公告!")
+            .build()
+        event.reply(playerTip)
+        ContextUtil.setContext(ContextUtil.BREAK_SEND_MESSAGE, true)
         return
     }
 

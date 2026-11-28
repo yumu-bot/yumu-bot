@@ -58,4 +58,5 @@ object ContextUtil {
     }
 
     const val IS_TENCENT_MESSAGE = "fromTencent"
+    const val BREAK_SEND_MESSAGE = "breakSend"
 }
