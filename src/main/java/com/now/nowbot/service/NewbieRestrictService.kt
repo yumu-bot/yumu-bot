@@ -49,61 +49,50 @@ class NewbieRestrictService(
     var lastTime = TimeSource.Monotonic.markNow()
 
     fun checkAsync(event: MessageEvent, score: LazerScore) {
-        Thread.ofVirtual().name("newbie-restrict").start {
-            try {
-                check(event, score)
-            } catch (e: Exception) {
-                log.error("新人群超星禁言：发生错误：${e.message}", e)
-            }
+        if (preCheck(event)) return
+        try {
+            check(event, score)
+        } catch (e: Exception) {
+            log.error("新人群超星禁言：发生错误：${e.message}", e)
         }
     }
 
     fun checkAsync(event: MessageEvent, scores: List<LazerScore>) {
-        Thread.ofVirtual().name("newbie-restrict").start {
-            try {
-                var maxScore: LazerScore? = null
-
-                for (score in scores) {
-                    // 过滤逻辑：符合赦免，并且模组不变星数，或只是视觉遮挡类模组
-                    if (remitBIDs.contains(score.beatmapID) && (score.mods.isNotAffectStarRating() || score.mods.containsHidden())) {
-                        continue
-                    }
-
-                    // 寻找最大值逻辑
-                    if (maxScore == null || score.beatmap.starRating > maxScore.beatmap.starRating) {
-                        maxScore = score
-                    }
-                }
-
-                maxScore?.let { check(event, it) }
-            } catch (e: Throwable) {
-                log.error("新人群超星禁言：发生错误：${e.message}", e)
-            }
+        if (preCheck(event)) return
+        try {
+            findMaxScore(scores)?.let { check(event, it) }
+        } catch (e: Throwable) {
+            log.error("新人群超星禁言：发生错误：${e.message}", e)
         }
     }
 
     fun checkAsync(event: MessageEvent, scoreMap: Map<*, LazerScore>) {
-        Thread.ofVirtual().name("newbie-restrict").start {
-            try {
-                var maxScore: LazerScore? = null
+        if (preCheck(event)) return
+        try {
+            findMaxScore(scoreMap.values)?.let { check(event, it) }
+        } catch (e: Throwable) {
+            log.error("新人群超星禁言：发生错误：${e.message}", e)
+        }
+    }
 
-                for (score in scoreMap.values) {
-                    // 过滤逻辑
-                    if (remitBIDs.contains(score.beatmapID) && score.mods.isNotAffectStarRating()) {
-                        continue
-                    }
+    private fun preCheck(event: MessageEvent): Boolean {
+        return event.subject.contactID != newbieGroupID || event.subject !is Group
+    }
 
-                    // 寻找最大值逻辑
-                    if (maxScore == null || score.beatmap.starRating > maxScore.beatmap.starRating) {
-                        maxScore = score
-                    }
-                }
+    private fun findMaxScore(scores: Iterable<LazerScore>): LazerScore? {
+        var maxScore: LazerScore? = null
+        for (score in scores) {
+            // 过滤逻辑
+            if (remitBIDs.contains(score.beatmapID) && score.mods.isNotAffectStarRating()) {
+                continue
+            }
 
-                maxScore?.let { check(event, it) }
-            } catch (e: Throwable) {
-                log.error("新人群超星禁言：发生错误：${e.message}", e)
+            // 寻找最大值逻辑
+            if (maxScore == null || score.beatmap.starRating > maxScore.beatmap.starRating) {
+                maxScore = score
             }
         }
+        return maxScore
     }
 
     /**
@@ -115,8 +104,6 @@ class NewbieRestrictService(
     }
 
     private fun check(event: MessageEvent, score: LazerScore) {
-        if (event.subject.contactID != newbieGroupID || event.subject !is Group) return
-
         val isInNewbiePlayer = isNewbiePlayer(score)
 
         val beatmap = beatmapApiService.getBeatmap(score.beatmapID)
