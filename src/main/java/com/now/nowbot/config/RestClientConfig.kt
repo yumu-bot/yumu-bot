@@ -240,7 +240,7 @@ class RestClientConfig(
         }
         .build()
     @Bean("tencentApiRestClient")
-    fun tencentApiRestClient(config: QQImageApiConfig): RestClient = clientBuilder(Companion.httpClients)
+    fun tencentApiRestClient(config: QQImageApiConfig): RestClient = clientBuilder(httpClients)
         .baseUrl(config.apiUrl)
         .defaultHeader(HttpHeaders.AUTHORIZATION, config.accessToken)
         .build()

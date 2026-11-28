@@ -262,7 +262,7 @@ class TencentTransitApiService(
     }
 
     private fun requireConfigured() {
-        check(config.isConfigured()) {
+        check(config.accessToken.isNotBlank()) {
             "未配置 QQ 机器人凭证, 请填写 yumu.qq-image.token 或 yumu.qq-image.app-id / yumu.qq-image.client-secret"
         }
     }

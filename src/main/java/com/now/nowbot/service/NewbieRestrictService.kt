@@ -26,6 +26,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 @Service("NEWBIE_RESTRICT")
 class NewbieRestrictService(
@@ -43,6 +44,8 @@ class NewbieRestrictService(
 
     // 赦免图：No title，竹取飞翔，C type
     private val remitBIDs = config.remitBIDs.toSet()
+
+    var lastTime = TimeSource.Monotonic.markNow()
 
     fun checkAsync(event: MessageEvent, score: LazerScore) {
         Thread.ofVirtual().name("newbie-restrict").start {
@@ -129,8 +132,16 @@ class NewbieRestrictService(
         val count = t.size
         val duration = getTime(t.sumOf { it.duration ?: 0L }.milliseconds)
 
-        if (t.isEmpty() && !isInNewbiePlayer) {
+        if (t.isEmpty() && !isInNewbiePlayer) run {
             // 对第一次且查的是群外的人, 进行一次扣球豁免
+
+            val before = lastTime
+            lastTime = TimeSource.Monotonic.markNow()
+            if (lastTime - before < 30.seconds) {
+                // 小于 30 秒直接扣球, 看到警告了还犯属于不可饶恕, 不进行豁免
+                return@run
+            }
+
             try {
                 newbieDao.saveRestricted(
                     criminal.contactID, sr, System.currentTimeMillis(),
