@@ -19,6 +19,7 @@ import com.now.nowbot.model.osu.LazerMod.Companion.getClockRate
 import com.now.nowbot.model.osu.LazerMod.Companion.isAffectStarRating
 import com.now.nowbot.model.osu.LazerMod.Companion.isNotAffectStarRating
 import com.now.nowbot.model.osu.LazerMod.Companion.isOfficialCalculateAbleMod
+import com.now.nowbot.model.osu.LazerMod.Companion.isRosuCalculateAbleMod
 import com.now.nowbot.model.osu.LazerMod.Companion.toJson
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
@@ -95,7 +96,7 @@ class CalculateApiImpl(
     }
 
     private fun getScorePerfectPPFromRosu(score: LazerScore): RosuPerformance? {
-        if (rosu == null) return null
+        if (rosu == null || !score.mods.isRosuCalculateAbleMod()) return null
 
         val bytes = beatmapApiService.getBeatmapFileByte(score.beatmapID) ?: return null
 
@@ -132,7 +133,7 @@ class CalculateApiImpl(
     }
 
     private fun getScoreFullComboPPFromRosu(score: LazerScore): RosuPerformance? {
-        if (rosu == null) return null
+        if (rosu == null || !score.mods.isRosuCalculateAbleMod()) return null
 
         val bytes = beatmapApiService.getBeatmapFileByte(score.beatmapID) ?: return null
 
@@ -203,7 +204,7 @@ class CalculateApiImpl(
 
 
     private fun getScoreStatisticsWithFullAndPerfectPPFromRosu(score: LazerScore): RosuPerformance.FullRosuPerformance? {
-        if (rosu == null) return null
+        if (rosu == null || !score.mods.isRosuCalculateAbleMod()) return null
 
         /**
          * 如果是 sb_score，则过滤掉 RX 的 mod，确保最大 pp 符合预期
@@ -381,24 +382,24 @@ class CalculateApiImpl(
     }
 
     private fun getScoresPPWithSameBeatmap(scores: Collection<LazerScore>): Map<Long, CalculatePerformance> {
-        val priority = calculatePriority
+        val results = mutableMapOf<Long, CalculatePerformance>()
 
+        for (strategy in calculatePriority) {
+            val remaining = scores.filterNot { it.scoreID in results }
+            if (remaining.isEmpty()) break
 
-        for (strategy in priority) {
             val found = when (strategy) {
-                CalculateStrategy.R_OSU -> getScoresPPWithSameBeatmapFromRosu(scores)
+                CalculateStrategy.R_OSU -> getScoresPPWithSameBeatmapFromRosu(remaining)
 
-                CalculateStrategy.C_OSU -> getScoresPPWithSameBeatmapFromCosu(scores)
+                CalculateStrategy.C_OSU -> getScoresPPWithSameBeatmapFromCosu(remaining)
 
                 else -> emptyMap()
             }
 
-            if (found.isNotEmpty()) {
-                return found
-            }
+            results.putAll(found)
         }
 
-        return emptyMap()
+        return results
     }
 
     private fun getScoresPPWithSameBeatmapFromCosu(scores: Collection<LazerScore>): Map<Long, CosuPerformance> {
@@ -411,13 +412,14 @@ class CalculateApiImpl(
     }
 
     private fun getScoresPPWithSameBeatmapFromRosu(scores: Collection<LazerScore>): Map<Long, RosuPerformance> {
-        if (scores.isEmpty() || rosu == null) return emptyMap()
+        val supportedScores = scores.filter { it.mods.isRosuCalculateAbleMod() }
+        if (supportedScores.isEmpty() || rosu == null) return emptyMap()
 
-        val beatmapID = scores.first().beatmapID
+        val beatmapID = supportedScores.first().beatmapID
 
         val bytes = beatmapApiService.getBeatmapFileByte(beatmapID) ?: return emptyMap()
 
-        return scores.associate { score ->
+        return supportedScores.associate { score ->
             val result = rosu.let { r ->
                 r.loadBeatmap(bytes).use { beatmap ->
                     val difficulty = score.buildDifficultyRequest(score.passedObjectsForPerformance())
@@ -442,7 +444,7 @@ class CalculateApiImpl(
         accuracy: DoubleArray,
         clockRate: Double?,
     ): List<Double> {
-        if (rosu == null) return emptyList()
+        if (rosu == null || !mods.isRosuCalculateAbleMod()) return emptyList()
 
         val bytes = beatmapApiService.getBeatmapFileByte(beatmapID) ?: return emptyList()
 
@@ -469,7 +471,7 @@ class CalculateApiImpl(
         accuracy: Double,
         clockRate: Double?
     ): CalculatePerformance {
-        if (rosu == null) return EmptyPerformance
+        if (rosu == null || !mods.isRosuCalculateAbleMod()) return EmptyPerformance
 
         val bytes = beatmapApiService.getBeatmapFileByte(beatmapID) ?: return EmptyPerformance
 
@@ -494,7 +496,7 @@ class CalculateApiImpl(
         accuracy: Double,
         clockRate: Double?
     ): Double {
-        if (rosu == null) return 0.0
+        if (rosu == null || !mods.isRosuCalculateAbleMod()) return 0.0
 
         val bytes = beatmapApiService.getBeatmapFileByte(beatmapID) ?: return 0.0
 
@@ -563,7 +565,9 @@ class CalculateApiImpl(
 
             // 2. 根据策略动态准备输入数据
             val input = when (strategy) {
-                CalculateStrategy.C_OSU, CalculateStrategy.R_OSU -> remaining.values
+                CalculateStrategy.C_OSU -> remaining.values
+
+                CalculateStrategy.R_OSU -> remaining.values.filter { it.mods.isRosuCalculateAbleMod() }
 
                 else -> remaining.values.filter { it.mods.isOfficialCalculateAbleMod() }
             }
@@ -681,6 +685,7 @@ class CalculateApiImpl(
 
     private fun calculateStarFromRosu(nd: BeatmapDetails): Double? {
         val r = rosu ?: return null
+        if (!nd.mods.isRosuCalculateAbleMod()) return null
         val bytes = beatmapApiService.getBeatmapFileByte(nd.beatmapID) ?: return null
 
         return r.loadBeatmap(bytes).use { beatmap ->
@@ -767,7 +772,7 @@ class CalculateApiImpl(
     }
 
     private fun getScoreRosuPerformance(score: LazerScore): RosuPerformance? {
-        if (rosu == null) return null
+        if (rosu == null || !score.mods.isRosuCalculateAbleMod()) return null
 
         val bytes = beatmapApiService.getBeatmapFileByte(score.beatmapID) ?: return null
 

@@ -44,6 +44,9 @@ sealed interface VisualImpairmentMod
 
 sealed interface UncalculableMod
 
+/** 当前 Rosu 不支持的模组，与官方 API 的计算限制分开维护。 */
+sealed interface RosuUncalculableMod
+
 sealed interface StarRatingAffectingMod
 
 @JsonTypeInfo(
@@ -2164,7 +2167,7 @@ sealed class LazerMod {
         }
     }
 
-    class RottenFruit : LazerMod(), Mod by Companion, UncalculableMod {
+    class RottenFruit : LazerMod(), Mod by Companion, UncalculableMod, RosuUncalculableMod {
         @get:JsonProperty("acronym")
         override val acronym: String = type
 
@@ -2716,6 +2719,9 @@ sealed class LazerMod {
          */
         fun List<LazerMod>.isOfficialCalculateAbleMod(): Boolean =
             isValueMod() && none { it is UncalculableMod }
+
+        fun List<LazerMod>.isRosuCalculateAbleMod(): Boolean =
+            none { it is RosuUncalculableMod }
 
         /**
          * 老 stable 会改变星数的模组
