@@ -155,7 +155,7 @@ class MapStatisticsService(
         var misses: Int? = null
 
         if (conditions.isNotEmpty()) {
-            conditions.mapIndexed { index, cond ->
+            conditions.forEachIndexed { index, cond ->
                 val type = MapFilter.entries[index]
                 val value = cond.firstOrNull()?.split(REGEX_OPERATOR_WITH_SPACE)?.lastOrNull() ?: ""
 

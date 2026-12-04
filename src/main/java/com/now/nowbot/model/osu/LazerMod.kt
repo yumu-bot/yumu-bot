@@ -46,7 +46,13 @@ sealed interface UncalculableMod
 
 sealed interface StarRatingAffectingMod
 
-@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.EXISTING_PROPERTY, property = "acronym")
+@JsonTypeInfo(
+    use = JsonTypeInfo.Id.NAME,
+    include = JsonTypeInfo.As.EXISTING_PROPERTY,
+    property = "acronym",
+    visible = true,
+    defaultImpl = LazerMod.Unknown::class,
+)
 @JsonSubTypes(
     JsonSubTypes.Type(value = LazerMod.Easy::class, name = "EZ"),
     JsonSubTypes.Type(value = LazerMod.NoFail::class, name = "NF"),
@@ -99,6 +105,7 @@ sealed interface StarRatingAffectingMod
     JsonSubTypes.Type(value = LazerMod.Swap::class, name = "SW"),
     JsonSubTypes.Type(value = LazerMod.ConstantSpeed::class, name = "CS"),
     JsonSubTypes.Type(value = LazerMod.FloatingFruits::class, name = "FF"),
+    JsonSubTypes.Type(value = LazerMod.RottenFruit::class, name = "RF"),
     JsonSubTypes.Type(value = LazerMod.SimplifiedRhythm::class, name = "SR"),
     JsonSubTypes.Type(value = LazerMod.MovingFast::class, name = "MF"),
     JsonSubTypes.Type(value = LazerMod.NoRelease::class, name = "NR"),
@@ -2157,6 +2164,23 @@ sealed class LazerMod {
         }
     }
 
+    class RottenFruit : LazerMod(), Mod by Companion, UncalculableMod {
+        @get:JsonProperty("acronym")
+        override val acronym: String = type
+
+        @get:JsonProperty("settings")
+        override var settings: Any? = null
+
+        @get:JsonProperty("color")
+        override val color: String = "#9922ee"
+
+        companion object : Mod {
+            override val type: String = "RF"
+            override val mode: Set<OsuMode> = setOf(OsuMode.CATCH)
+            override val incompatible: Set<Mod> = setOf()
+        }
+    }
+
     class SimplifiedRhythm(
         oneThird: Boolean = false,
         oneSixth: Boolean = true,
@@ -2566,6 +2590,22 @@ sealed class LazerMod {
         }
     }
 
+    /**
+     * API 新增但尚未收录的模组。保留缩写和原始配置，避免整份成绩反序列化失败。
+     * 不推断其模式、位掩码或计算规则；命令字符串解析仍只接受已登记的模组。
+     */
+    class Unknown(
+        @param:JsonProperty(value = "acronym", required = true)
+        @get:JsonProperty("acronym")
+        override val acronym: String,
+        @param:JsonProperty("settings")
+        @get:JsonProperty("settings")
+        override val settings: JsonNode? = null,
+    ) : LazerMod() {
+        @get:JsonProperty("color")
+        override val color: String = "#616161"
+    }
+
     class None : LazerMod(), Mod by Companion {
         @get:JsonProperty("acronym")
         override val acronym: String = type
@@ -2817,6 +2857,7 @@ sealed class LazerMod {
                 register(::Swap, Swap.type)
                 register(::ConstantSpeed, ConstantSpeed.type)
                 register(::FloatingFruits, FloatingFruits.type)
+                register(::RottenFruit, RottenFruit.type)
                 register(::SimplifiedRhythm, SimplifiedRhythm.type)
                 register(::MovingFast, MovingFast.type)
                 register(::NoRelease, NoRelease.type)
