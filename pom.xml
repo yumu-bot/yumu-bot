@@ -64,7 +64,7 @@
         </profile>
     </profiles>
     <properties>
-        <java.version>22</java.version>
+        <java.version>25</java.version>
         <skipTests>false</skipTests>
         <kotlin.version>2.4.10</kotlin.version>
     </properties>
@@ -80,6 +80,12 @@
         </dependencies>
     </dependencyManagement>
     <dependencies>
+
+        <dependency>
+            <groupId>dev.cel</groupId>
+            <artifactId>cel</artifactId>
+            <version>0.15.0</version>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -238,7 +244,7 @@
         <dependency>
             <groupId>me.aloic</groupId>
             <artifactId>rosu-pp-java</artifactId>
-            <version>0.0.1</version>
+            <version>0.0.2</version>
         </dependency>
 
         <dependency>
@@ -355,7 +361,7 @@
                     </dependency>
                 </dependencies>
                 <configuration>
-                    <jvmTarget>22</jvmTarget>
+                    <jvmTarget>${java.version}</jvmTarget>
                     <args>
                         <arg>-Xjsr305=strict</arg>
                     </args>
@@ -427,9 +433,9 @@
                 </executions>
                 <configuration>
 <!--                    <compilerArgs>&#45;&#45;enable-preview</compilerArgs>-->
-                    <source>22</source>
-                    <target>22</target>
-                    <release>22</release>
+                    <source>${java.version}</source>
+                    <target>${java.version}</target>
+                    <release>${java.version}</release>
                 </configuration>
             </plugin>
         </plugins>
