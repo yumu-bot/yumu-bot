@@ -88,7 +88,7 @@ enum class OfficialInstruction(val pattern: Pattern) {
     }),
 
     SCORE_SHOW(CommandPatternBuilder.create {
-        appendOfficialCommandsIgnoreAll("sw", "scores?\\s*show")
+        appendOfficialCommandsIgnoreAll("sw", "scores?\\s*show", "(s|score)\\s*(show|w)")
         appendAny()
     }),
 
@@ -104,22 +104,14 @@ enum class OfficialInstruction(val pattern: Pattern) {
 
     BP_SHOW(CommandPatternBuilder.create {
         appendOfficialCommandsIgnoreAll("bw", "bests?\\s*show")
-        appendModeQQUIDNameRange()
-        appendIgnore(PATTERN_OPERATOR)
-        appendAtLeastSpaceGroup(FLAG_ANY, PATTERN_ANYTHING_BUT_NO_HASH_STARS, MORE)
-        appendSpace()
-        appendIgnore(PATTERN_HYPHEN)
-        appendRange()
+        // 参数统一交给 StripPipeline 解析；这里再放 ur / range 组会把「13」吞进 ur，
+        // 导致 FLAG_ANY 为空，BPService 只能按默认范围取 bp1。
+        appendAny()
     }),
 
     BPS(CommandPatternBuilder.create {
         appendOfficialCommandsIgnoreAll("bs", "bests")
-        appendModeQQUIDNameRange()
-        appendIgnore(PATTERN_OPERATOR)
-        appendAtLeastSpaceGroup(FLAG_ANY, PATTERN_ANYTHING_BUT_NO_HASH_STARS, MORE)
-        appendSpace()
-        appendIgnore(PATTERN_HYPHEN)
-        appendRange()
+        appendAny()
     }),
 
     TODAY_BP(CommandPatternBuilder.create {
