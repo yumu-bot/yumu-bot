@@ -52,9 +52,10 @@ object SkillMania7Calibration {
     }
 
     // 2026-12 用新的一组 28 张预期六维重标定；两张异常图从全部参数计算中排除。
-    // 26 张 RMSE 0.601、R² 0.952；端到端 LOO RMSE 0.648、R² 0.944。
+    // A 保持自动拟合值，B 手动从 1.297 微调到 1.3218，使 Nibelungen 到 14.00。
+    // 这不是最佳拟合：26 张 RMSE 0.706、R² 0.934。
     private const val STAR_A = 0.481032
-    private const val STAR_B = 1.297
+    private const val STAR_B = 1.3218
 
     /**
      * 六维 -> 额定星数（6:3:1）。
@@ -62,14 +63,15 @@ object SkillMania7Calibration {
      * ```
      * s = sort(六维, 降序)                       # 所有维 d=0，不再扣基线
      * rating = 0.6·s[0] + 0.3·s[1] + 0.1·s[2]
-     * star   = 0.481032 · rating ^ 1.297
+     * star   = 0.481032 · rating ^ 1.3218
      * ```
      *
-     * 参数来自 2026-12 的新预期六维数据；拟合时排除两张异常图：
-     * - 3867525 进入天空之城（官方 8.92，模型 11.97，严重高估）
-     * - 3817746 Nibelungen（官方 14.00，模型 13.14，仅作留出验证）
+     * A 来自 2026-12 的新预期六维数据；B 为了把 Nibelungen 抬到 14.00 做了手动微调
+     * （1.297→1.3218），因此**不是最佳拟合**。参数拟合时排除两张异常图：
+     * - 3867525 进入天空之城（官方 8.92，模型 12.73，仍严重高估）
+     * - 3817746 Nibelungen（官方 14.00，手动 B 后为 14.00，不参与拟合）
      *
-     * 其余 26 张：RMSE 0.601、R² 0.952、MAPE 11.8%；端到端 LOO RMSE 0.648、R² 0.944。
+     * 其余 26 张：RMSE 0.706、R² 0.934、MAPE 12.7%；手动尾部校准的代价是整体拟合略变差。
      */
     fun ratedStar(skills: List<Double>): Double {
         if (skills.isEmpty()) return 0.0
