@@ -36,8 +36,8 @@ class Recoverable(
     var id: Long? = null,
 
     /** 任务触发的时间 */
-    @Column(name = "trigger_time", nullable = false, updatable = false)
-    var triggerTime: LocalDateTime = LocalDateTime.now(),
+    @Column(name = "time", nullable = false, updatable = false)
+    var time: LocalDateTime = LocalDateTime.now(),
 
     /** 任务名称，启动时按它查找对应的处理器 */
     @Column(name = "name", nullable = false, length = 64)

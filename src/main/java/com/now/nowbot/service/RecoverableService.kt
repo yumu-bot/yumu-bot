@@ -1,6 +1,12 @@
 package com.now.nowbot.service
 
+import com.mikuac.shiro.core.BotContainer
 import com.now.nowbot.entity.Recoverable
+import com.now.nowbot.qq.event.GroupMessageEvent
+import com.now.nowbot.qq.message.MessageChain
+import com.now.nowbot.qq.onebot.Bot as OneBotBot
+import com.now.nowbot.qq.onebot.contact.Group as OneBotGroup
+import com.now.nowbot.qq.onebot.contact.GroupContact as OneBotGroupContact
 
 /**
  * 可恢复服务。
@@ -42,8 +48,73 @@ interface RecoverableService {
      *
      * 可以直接使用 [com.now.nowbot.model.recoverable.recoverableParam] 或
      * [com.now.nowbot.model.recoverable.recoverableData] 简化解析。
+     * 如果需要重建群聊消息事件，可以使用 [restoreGroupMessageEvent]。
      *
      * @return true 表示当前服务已经接管并开始恢复
      */
     fun resume(recoverable: Recoverable): Boolean
+
+    companion object {
+        /**
+         * 根据任务快照里的机器人 / 群聊信息，恢复一个可以继续发送消息的群聊事件。
+         *
+         * @param botContainer 当前已连接的机器人容器
+         * @param botID 任务触发时使用的机器人 QQ；为空时按群聊自动寻找
+         * @param groupID 群号
+         * @param senderID 触发任务的用户 QQ
+         * @param senderName 触发任务的用户昵称，可为空
+         * @param rawMessage 触发消息的原文，可为空
+         * @return 找不到可用的机器人时返回 null
+         */
+        fun restoreGroupMessageEvent(
+            botContainer: BotContainer,
+            botID: Long?,
+            groupID: Long,
+            senderID: Long,
+            senderName: String? = null,
+            rawMessage: String = "",
+        ): GroupMessageEvent? {
+            val trueBot = botID?.let { botContainer.robots[it] }
+                ?: botContainer.robots.values.firstOrNull { bot ->
+                    bot.groupList.data?.any { it.groupId == groupID } == true
+                }
+                ?: return null
+
+            val group = OneBotGroup(trueBot, groupID)
+            val sender = OneBotGroupContact(trueBot, senderID, groupID, senderName)
+
+            return RestoredGroupMessageEvent(
+                botWrapper = OneBotBot(trueBot),
+                groupContact = group,
+                senderContact = sender,
+                rawMessage = rawMessage,
+            )
+        }
+    }
+}
+
+/**
+ * 由数据库快照恢复出来的群聊消息事件。
+ *
+ * 它只负责把消息继续发回原来的群，不携带原始消息链；任务需要的是会话本身，
+ * 而不是历史消息。
+ */
+private class RestoredGroupMessageEvent(
+    private val botWrapper: OneBotBot,
+    private val groupContact: OneBotGroup,
+    private val senderContact: OneBotGroupContact,
+    override val rawMessage: String,
+) : GroupMessageEvent {
+    override val bot: com.now.nowbot.qq.Bot
+        get() = botWrapper
+
+    override val subject: com.now.nowbot.qq.contact.Group
+        get() = groupContact
+
+    override val sender: com.now.nowbot.qq.contact.GroupContact
+        get() = senderContact
+
+    override val message = MessageChain(emptyList())
+
+    override val textMessage = rawMessage
 }
