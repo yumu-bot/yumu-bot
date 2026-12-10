@@ -541,6 +541,50 @@ class SkillMania7(
         (buildAdjacentEvents() + buildSameTrackEvents()).sortedBy { it.time }
     )
 
+    /**
+     * 黄金分割归一化用的时间窗：333.33 ms。
+     *
+     * 每个窗内按子维度求和；FATIGUE 是状态量，取窗口内最大值而不是求和。
+     */
+    private val starWindows: List<NoteData> = buildStarWindows()
+
+    private fun buildStarWindows(): List<NoteData> {
+        if (dataList.isEmpty()) return emptyList()
+
+        return dataList
+            .groupBy { (it.time / STAR_WINDOW_MS).toInt() }
+            .values
+            .map { items ->
+                val sum = NoteData()
+                for (item in items) {
+                    for (type in NoteType.entries) {
+                        val value = item[type]
+                        if (type == NoteType.FATIGUE) {
+                            if (value > sum[type]) sum[type] = value
+                        } else {
+                            sum.add(type, value)
+                        }
+                    }
+                }
+                sum
+            }
+    }
+
+    /** 每个子维度最难的 20 个窗口的平均值（61.8% 分量）。 */
+    private val top20Values: List<Double> = NoteType.entries.map { type ->
+        val values = starWindows.map { it[type] }.sortedDescending()
+        val take = min(TOP_SECTIONS, values.size)
+        if (take == 0) 0.0 else values.take(take).average()
+    }
+
+    /** 每个子维度从第 21 名起再取 100 个窗口，直接求和（38.2% 分量，不开根号）。 */
+    private val tailSumValues: List<Double> = NoteType.entries.map { type ->
+        val sorted = starWindows.map { it[type] }.sortedDescending()
+        val from = min(TOP_SECTIONS, sorted.size)
+        val to = min(from + TAIL_SECTIONS, sorted.size)
+        if (to <= from) 0.0 else sorted.subList(from, to).sum()
+    }
+
     private fun buildAdjacentEvents(): List<PairEvent> {
         val events = mutableListOf<PairEvent>()
         val seen = HashSet<Long>()
@@ -975,9 +1019,20 @@ class SkillMania7(
     val calibratedSkills: List<Double>
         get() = SkillMania7Calibration.skills(subDimensions)
 
-    /** 六维合成的额定星数：0.6·第1 + 0.3·第2 + 0.1·第3，再套标定后的幂曲线。 */
+    /** 「最难 20 个窗口」分量的六维。 */
+    val top20Skills: List<Double>
+        get() = SkillMania7Calibration.skills(top20Values)
+
+    /** 「第 21 名起再取 100 个窗口求和」分量的六维。 */
+    val sumSkills: List<Double>
+        get() = SkillMania7Calibration.skills(tailSumValues)
+
+    /** 黄金分割额定星数：0.618 × top20 星数 + 0.382 × 尾部 100 点求和星数。 */
     val ratedStar: Double
-        get() = SkillMania7Calibration.ratedStar(calibratedSkills)
+        get() = SkillMania7Calibration.mixedStar(
+            SkillMania7Calibration.ratingOf(top20Skills),
+            SkillMania7Calibration.ratingOf(sumSkills),
+        )
 
     override val graphs: List<List<Double>>
         get() = graphWindows.map { it.flatten() }
@@ -992,17 +1047,17 @@ class SkillMania7(
         get() = ratedStar
 
     /**
-     * rice 段位：4K 用 Reform、7K 用 Jinjin Regular 的额定星数预测表。
+     * rice 段位：4K 用 Reform、7K 用 Jinjin Regular 的 (RC+ST+SP)/3 锚定表。
      * 其他键数返回 null，[dan] 会回退到六维的 [getDanFromBeatmap]。
      */
     val riceDan: DanResult?
-        get() = SkillMania7Dan.from(SkillMania7Dan.riceType(totalKey), calibratedSkills, ratedStar)
+        get() = SkillMania7Dan.from(SkillMania7Dan.riceType(totalKey), calibratedSkills)
 
     /**
-     * LN 段位：4K 用 underjoy、7K 用 Jinjin LN 的 `(LN + CO + PR) / 3` 预测表。
+     * LN 段位：4K 用 underjoy、7K 用 Jinjin LN 的 (LN + CO + PR)/3 锚定表。
      */
     val lnDan: DanResult?
-        get() = SkillMania7Dan.from(SkillMania7Dan.lnType(totalKey), calibratedSkills, ratedStar)
+        get() = SkillMania7Dan.from(SkillMania7Dan.lnType(totalKey), calibratedSkills)
 
     /**
      * 段位输出：rice 与 LN 都直接由数值查表得到（星数 / LNCOPR 均值）。
@@ -1097,6 +1152,13 @@ class SkillMania7(
         private const val KERNEL_SCALE = 200.0
 
         private const val MIN_WEIGHT = 1e-6
+
+        /** 黄金分割归一化的窗口长度与 top 数。 */
+        private const val STAR_WINDOW_MS = 1000.0 / 3.0
+        private const val TOP_SECTIONS = 20
+
+        /** 38.2% 分量：top20 之后继续取的窗口数。 */
+        private const val TAIL_SECTIONS = 100
 
         // 疲劳：漏积分器，τ = 8 s。峰值 = “最难的那只手在 8 s 尺度上的持续负荷”。
         // 没有 FATIGUE_SCALE / 上限：耐力不做截断，量级留给 evalA/evalB 的 a·x^b 去标定。

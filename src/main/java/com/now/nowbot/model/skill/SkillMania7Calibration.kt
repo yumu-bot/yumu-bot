@@ -73,6 +73,30 @@ object SkillMania7Calibration {
      *
      * 其余 26 张：RMSE 0.706、R² 0.934、MAPE 12.7%；手动尾部校准的代价是整体拟合略变差。
      */
+    // 黄金分割归一化：61.8% 的「前 20 个最难窗口的平均」+ 38.2% 的「第 21 名起再取 100 个窗口求总和」。
+    // 两条分量各自用 28 张标定图拟合到官方 SR（排除 3867525 / 3817746），再按 0.618 / 0.382 混合。
+    private const val TOP_A = 1.1992930400
+    private const val TOP_B = 1.1470740557
+    private const val SUM_A = 0.0419795885
+    private const val SUM_B = 0.9499120104
+    private const val PEAK_WEIGHT = 0.618
+    private const val SUM_WEIGHT = 0.382
+
+    /** 六维 -> 0.6 / 0.3 / 0.1 的 rating，两条分量共用。 */
+    fun ratingOf(skills: List<Double>): Double {
+        val s = skills.take(6).sortedDescending()
+        return 0.6 * s.getOrElse(0) { 0.0 } +
+                0.3 * s.getOrElse(1) { 0.0 } +
+                0.1 * s.getOrElse(2) { 0.0 }
+    }
+
+    /** 两条分量各自标准化成星数，再按黄金分割混合。 */
+    fun mixedStar(topRating: Double, sumRating: Double): Double {
+        val top = if (topRating <= 0.0) 0.0 else TOP_A * topRating.pow(TOP_B)
+        val sum = if (sumRating <= 0.0) 0.0 else SUM_A * sumRating.pow(SUM_B)
+        return PEAK_WEIGHT * top + SUM_WEIGHT * sum
+    }
+
     fun ratedStar(skills: List<Double>): Double {
         if (skills.isEmpty()) return 0.0
 
