@@ -991,7 +991,31 @@ class SkillMania7(
     override val rating: Double
         get() = ratedStar
 
-    override val dan: Map<String, Any> = getDanFromBeatmap(calibratedSkills, totalKey)
+    /**
+     * rice 段位：4K 用 Reform、7K 用 Jinjin Regular 的额定星数预测表。
+     * 其他键数返回 null，[dan] 会回退到六维的 [getDanFromBeatmap]。
+     */
+    val riceDan: DanResult?
+        get() = SkillMania7Dan.from(SkillMania7Dan.riceType(totalKey), calibratedSkills, ratedStar)
+
+    /**
+     * LN 段位：4K 用 underjoy、7K 用 Jinjin LN 的 `(LN + CO + PR) / 3` 预测表。
+     */
+    val lnDan: DanResult?
+        get() = SkillMania7Dan.from(SkillMania7Dan.lnType(totalKey), calibratedSkills, ratedStar)
+
+    /**
+     * 段位输出：rice 与 LN 都直接由数值查表得到（星数 / LNCOPR 均值）。
+     * 没有预测表的键数保持原来的 [getDanFromBeatmap] 行为。
+     */
+    override val dan: Map<String, Any> = buildDan()
+
+    private fun buildDan(): Map<String, Any> {
+        val rice = riceDan ?: return getDanFromBeatmap(calibratedSkills, totalKey)
+        val ln = lnDan ?: return mapOf(rice.name to rice)
+
+        return mapOf(rice.name to rice, ln.name to ln)
+    }
 
     companion object {
         val abbr: List<String>
