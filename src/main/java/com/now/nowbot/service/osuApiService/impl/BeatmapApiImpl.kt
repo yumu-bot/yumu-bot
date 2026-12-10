@@ -212,7 +212,7 @@ class BeatmapApiImpl(
         try {
             return request { client ->
                 client.get()
-                    .uri("https://osu.ppy.sh/osu/{bid}", bid)
+                    .uri("https://osu.direct/api/osu/{bid}", bid)
                     .exchangeToBody<String>()
             }
         } catch (e: HttpClientErrorException) {
