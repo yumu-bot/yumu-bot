@@ -122,7 +122,13 @@ class ScoreApiImpl(
             getBests(id, mode, offset, limit)
         } else {
             val firstBatch = getBests(id, mode, offset, step)
-            val secondBatch = getBests(id, mode, offset + step, limit - step)
+
+            // 第一页不满说明已经没有更多成绩了，避免无意义的第二页请求（也避免空页重试）
+            val secondBatch = if (firstBatch.size < step) {
+                emptyList()
+            } else {
+                getBests(id, mode, offset + step, limit - step)
+            }
 
             val combined = ArrayList<LazerScore>(firstBatch.size + secondBatch.size)
             combined.addAll(firstBatch)
@@ -488,18 +494,45 @@ class ScoreApiImpl(
         offset: Int,
         limit: Int,
     ): List<LazerScore> {
-        val bests = request { client ->
-            client.get()
-                .uri {
-                    it.path("users/{uid}/scores/best")
-                        .queryParam("legacy_only", 0)
-                        .queryParam("offset", offset)
-                        .queryParam("limit", limit)
-                        .queryParamIfPresent("mode", mode.getQuery())
-                        .build(id)
+        var bests: List<LazerScore> = emptyList()
+
+        // 空列表有概率是接口或代理抖动导致的空响应（会被 exchangeToBodies 解析成空列表），
+        // 若直接返回，会让上层把第二页（BP101+）当成第一页展示，因此这里重试。
+        for (attempt in 0..EMPTY_RETRY_TIMES) {
+            bests = request { client ->
+                client.get()
+                    .uri {
+                        it.path("users/{uid}/scores/best")
+                            .queryParam("legacy_only", 0)
+                            .queryParam("offset", offset)
+                            .queryParam("limit", limit)
+                            .queryParamIfPresent("mode", mode.getQuery())
+                            .build(id)
+                    }
+                    .headers(base::insertHeader)
+                    .exchangeToBodies<LazerScore>()
+            }
+
+            if (bests.isNotEmpty() || limit <= 0) break
+
+            if (attempt < EMPTY_RETRY_TIMES) {
+                log.warn(
+                    "获取 BP 返回空列表，准备重试：uid={}, mode={}, offset={}, limit={}, 第 {}/{} 次",
+                    id, mode, offset, limit, attempt + 1, EMPTY_RETRY_TIMES
+                )
+
+                try {
+                    Thread.sleep(EMPTY_RETRY_DELAY_MILLIS * (attempt + 1))
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
                 }
-                .headers(base::insertHeader)
-                .exchangeToBodies<LazerScore>()
+            } else {
+                log.error(
+                    "获取 BP 返回空列表，重试后仍为空：uid={}, mode={}, offset={}, limit={}",
+                    id, mode, offset, limit
+                )
+            }
         }
 
         scoreDao.saveScoreAsync(bests)
@@ -649,6 +682,12 @@ class ScoreApiImpl(
     }
     companion object {
         private val log: Logger = LoggerFactory.getLogger(ScoreApiImpl::class.java)
+
+        /** 空列表时的额外重试次数（不含首次请求） */
+        private const val EMPTY_RETRY_TIMES = 2
+
+        /** 空列表重试的递增等待时间，毫秒 */
+        private const val EMPTY_RETRY_DELAY_MILLIS = 200L
 
         private val IMG_BUFFER_PATH: String = if (System.getenv("BUFFER_PATH").isNullOrBlank().not()) {
             System.getenv("BUFFER_PATH")
