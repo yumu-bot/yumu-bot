@@ -153,7 +153,8 @@ import kotlin.math.absoluteValue
             "beatmap" to map,
             "map_minus" to mapMinus,
             "type" to "null",//type.keys.first().name,
-            "type_percent" to 0//type.values.first()
+            "type_percent" to 0,//type.values.first(),
+            "version" to "v6"// 传给 panel B2，用于区分 SkillMania7 与 Skill6 的标题
         )
 
         return imageService.getPanel(body, "B2")

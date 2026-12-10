@@ -1,6 +1,5 @@
 package com.now.nowbot.model.skill
 
-import kotlin.math.abs
 
 /**
  * SkillMania7 的「数值 → 段位」映射。
@@ -36,10 +35,10 @@ object SkillMania7Dan {
             danName = "reform",
             metric = Metric.RICE_MEAN,
             grades = listOf(
-                "-1", "-2", "-3", "1", "2", "3", "4", "5", "6", "7",
+                "-3", "-2", "-1", "1", "2", "3", "4", "5", "6", "7",
                 "8", "9", "10", "A", "B", "G", "D", "E", "Z", "H", "S",
             ),
-            levels = listOf(-1.0, -2.0, -3.0) + (1..18).map { it.toDouble() },
+            levels = listOf(-3.0, -2.0, -1.0) + (1..18).map { it.toDouble() },
             values = listOf(
                 1.2, 2.0, 3.0, 3.4, 4.0, 4.4, 4.7, 5.1, 5.3, 5.5,
                 5.8, 6.1, 6.3, 6.6, 6.9, 7.2, 7.6, 8.4, 8.8, 9.4, 10.8,
@@ -91,20 +90,42 @@ object SkillMania7Dan {
             require(levels.size == values.size) { "$name: levels / values 长度不一致" }
         }
 
-        /** 取锚定值距离最近的一档；超出两端时落到最近端。 */
+        /**
+         * 按锚定值把每一段等分成 4 份：`x`、`x+`、`x++`、`(x+1)-`，到下一个锚点回到 `x+1`。
+         *
+         * 最后一档没有上界，按「它和前一档的间隔」分 2 份：`x`、`x+`，再往上全部是 `x++`。
+         * 低于第一档时直接取第一档。
+         */
         fun from(value: Double): DanResult {
-            var best = 0
-            var bestDistance = Double.MAX_VALUE
+            val n = values.size
+            require(n > 0) { "$name: 锚定值不能为空" }
+            if (n == 1) return DanResult(danName, levels[0], grades[0])
 
-            for (i in values.indices) {
-                val distance = abs(values[i] - value)
-                if (distance < bestDistance) {
-                    bestDistance = distance
-                    best = i
+            if (value < values[0]) return DanResult(danName, levels[0], grades[0])
+
+            if (value >= values[n - 1]) {
+                val delta = values[n - 1] - values[n - 2]
+                val q = if (delta <= 0.0) 2.0 else (value - values[n - 1]) / delta
+                return when {
+                    q < 0.5 -> DanResult(danName, levels[n - 1] + q, grades[n - 1])
+                    q < 1.0 -> DanResult(danName, levels[n - 1] + q, grades[n - 1] + "+")
+                    else -> DanResult(danName, levels[n - 1] + q, grades[n - 1] + "++")
                 }
             }
 
-            return DanResult(danName, levels[best], grades[best])
+            var i = 0
+            while (i < n - 2 && value >= values[i + 1]) i++
+
+            val delta = values[i + 1] - values[i]
+            val q = if (delta <= 0.0) 0.0 else (value - values[i]) / delta
+            val level = levels[i] + (levels[i + 1] - levels[i]) * q
+
+            return when {
+                q < 0.25 -> DanResult(danName, level, grades[i])
+                q < 0.50 -> DanResult(danName, level, grades[i] + "+")
+                q < 0.75 -> DanResult(danName, level, grades[i] + "++")
+                else -> DanResult(danName, level, grades[i + 1] + "-")
+            }
         }
     }
 
