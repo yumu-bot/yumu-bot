@@ -5,7 +5,6 @@ import com.now.nowbot.model.beatmapParse.hitObject.HitObjectType
 import com.now.nowbot.model.beatmapParse.parse.ManiaBeatmapAttributes
 import com.now.nowbot.model.skill.SkillMania7.Finger.*
 import com.now.nowbot.model.skill.SkillMania7.Hand.*
-import com.now.nowbot.util.SkillUtil
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -966,17 +965,17 @@ class SkillMania7(
         get() = subDimensionGroups.map { group -> group.sumOf { bases[it] } }
 
     /**
-     * 兼容 Skill6 的 6 维输出。当前使用 [groupSums] 的等权值；
-     * 子维度之间的比率确定后，应替换为带权重的版本。
+     * 兼容 Skill6 的 6 维输出：使用标定后的六维（RC / ST / SP / LN / CO / PR），
+     * 量级与 SkillMania6 的面板、段位换算一致。
      */
     override val skills: List<Double>
-        get() = groupSums
+        get() = calibratedSkills
 
     /** 按 docs/skill7-calibration.md 标定后的六维（RC / ST / SP / LN / CO / PR）。 */
     val calibratedSkills: List<Double>
         get() = SkillMania7Calibration.skills(subDimensions)
 
-    /** 六维合成的额定星数：0.6·第1 + 0.3·第2 + 0.1·第3，再套带基线的幂曲线。 */
+    /** 六维合成的额定星数：0.6·第1 + 0.3·第2 + 0.1·第3，再套标定后的幂曲线。 */
     val ratedStar: Double
         get() = SkillMania7Calibration.ratedStar(calibratedSkills)
 
@@ -990,9 +989,9 @@ class SkillMania7(
         get() = abbr
 
     override val rating: Double
-        get() = SkillUtil.getMapSkillRating(skills)
+        get() = ratedStar
 
-    override val dan: Map<String, Any> = getDanFromBeatmap(skills, totalKey)
+    override val dan: Map<String, Any> = getDanFromBeatmap(calibratedSkills, totalKey)
 
     companion object {
         val abbr: List<String>

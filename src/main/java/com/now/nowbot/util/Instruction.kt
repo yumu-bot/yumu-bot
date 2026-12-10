@@ -523,7 +523,22 @@ enum class Instruction(val pattern: Pattern) {
     }),
 
     MAP_MINUS(CommandPatternBuilder.create {
-        appendCommandsIgnoreAll("mapminus", "mm")
+        appendCommandsIgnoreAll("mapminus(?!\\s*legacy)", "mm")
+        appendMode()
+        appendBID()
+        appendMod()
+        appendGroup(MAYBE) {
+            append("[×xX]")
+            appendMatchLevel(MAYBE)
+            appendSpace()
+            appendCaptureGroup("rate", PATTERN_NUMBER_DECIMAL, MORE)
+            append("[×xX]")
+            appendMatchLevel(MAYBE)
+        }
+    }),
+
+    MAP_MINUS_LEGACY(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("mapminus\\s*legacy", "mg")
         appendMode()
         appendBID()
         appendMod()

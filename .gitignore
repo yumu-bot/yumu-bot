@@ -42,3 +42,4 @@ config/
 .jpb
 log*.xml
 /.agents/
+/.dsh/

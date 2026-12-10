@@ -10,7 +10,7 @@ import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.LazerMod.Companion.getFinalRate
 import com.now.nowbot.model.osu.LazerMod.Companion.isAffectStarRating
 import com.now.nowbot.model.osu.LazerMod.Companion.toLazerMods
-import com.now.nowbot.model.skill.Skill6
+import com.now.nowbot.model.skill.SkillMania7
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.message.MessageChain.MessageChainBuilder
@@ -134,10 +134,10 @@ import kotlin.math.absoluteValue
             param.rate
         }
 
-        val mapMinus = Skill6(
-            file,
-            param.mode,
-            clockRate,
+        val mapMinus = SkillMania7(
+            file.getMania().apply {
+                this.clockRate = clockRate
+            },
         )
 
         // val type = SkillType.getType(mapMinus)
