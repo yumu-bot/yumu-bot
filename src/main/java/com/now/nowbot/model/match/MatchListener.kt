@@ -5,10 +5,12 @@ import com.now.nowbot.model.osu.LazerMod.Companion.toLazerMods
 import com.now.nowbot.model.osu.MicroUser
 import com.now.nowbot.service.osuApiService.OsuMatchApiService
 import org.slf4j.LoggerFactory
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MatchListener(
     val match: Match,
@@ -18,12 +20,26 @@ class MatchListener(
     private val usersIDSet = mutableSetOf<Long>()
     val userMap = mutableMapOf<Long, MicroUser>()
     var beforeGame: (Match.MatchEvent, MatchListener) -> Unit = { _, _ -> }
+
+    /**
+     * 监听器完全停止后的回调（所有适配器都已收到 onMatchEnd）。
+     *
+     * 用于让上层清理以 matchID 为键的索引。必须放在 onMatchEnd 通知之后调用，
+     * 否则在遍历适配器集合时修改索引会引发并发问题。
+     */
+    var onStopped: ((MatchListener) -> Unit)? = null
+
     private val matchId = match.id
     private var nowGameID: Long? = null
     private var nowEventID: Long = match.latestEventID
-    private val eventListener = mutableSetOf<MatchAdapter>()
+    // 并发集合：轮询线程通知适配器时，适配器可能在回调里（例如取消监听）移除自己。
+    private val eventListener = ConcurrentHashMap.newKeySet<MatchAdapter>()
+    // 只增不减：removeListener 会先移除适配器再触发停止回调，清理索引时仍需知道它属于本监听器。
+    private val knownAdapters = ConcurrentHashMap.newKeySet<MatchAdapter>()
     private var future: ScheduledFuture<*>? = null
     private var kill: ScheduledFuture<*>? = null
+    // 自然结束、手动停止、超时和停机可能同时发生，保证停止通知只执行一次。
+    private val stopped = AtomicBoolean(false)
 
     init {
         adapter.forEach {
@@ -31,6 +47,7 @@ class MatchListener(
         }
 
         eventListener.addAll(adapter)
+        knownAdapters.addAll(adapter)
         parseUsers(match.events, match.players)
         if (match.currentGameID != null) {
             val gameEvent = match.events.last { it.round != null }
@@ -90,11 +107,13 @@ class MatchListener(
     }
 
     fun start() {
-        if (isStart()) return
+        if (isStart() || stopped.get()) return
 
         if (match.isMatchEnd) {
+            if (!stopped.compareAndSet(false, true)) return
             onStart()
             onStop(StopType.MATCH_END)
+            notifyStopped()
             return
         }
 
@@ -106,16 +125,35 @@ class MatchListener(
     }
 
     fun stop(type: StopType) {
-        if (!isStart()) return
+        if (!isStart() || !stopped.compareAndSet(false, true)) return
         onStop(type)
         kill?.cancel(true)
         future?.cancel(true)
+        notifyStopped()
+    }
+
+    /** 保证上层的清理逻辑不会因为异常而影响监听线程。 */
+    private fun notifyStopped() {
+        try {
+            onStopped?.invoke(this)
+        } catch (e: Throwable) {
+            log.error("ml: $matchId 停止回调执行失败: ", e)
+        }
     }
 
     fun addListener(listener: MatchAdapter) {
         listener.match = match
+        knownAdapters.add(listener)
         eventListener.add(listener)
     }
+
+    /**
+     * 判断某个适配器是否曾经属于本监听器。
+     *
+     * 使用只增不减的 [knownAdapters] 而不是 [eventListener]：手动停止时适配器会先被
+     * 移出 eventListener，再触发 onStopped，此时仍需按实例清理上层索引。
+     */
+    fun containsAdapter(listener: MatchAdapter): Boolean = knownAdapters.contains(listener)
 
     /**
      * 当没有任何监听者的时候, 会自动关闭监听

@@ -65,6 +65,8 @@ class MatchListenerService(
 
         private val listeners = ConcurrentHashMap<Long, MatchListener>()
         private val listenerData = ConcurrentHashMap.newKeySet<ListenerData>()
+        // 上限检查与占位必须原子执行，否则并发开监听可能同时通过检查。
+        private val registerLock = Any()
 
         /**
          * 已经发送过"恢复时比赛已结束"提示的群。
@@ -171,7 +173,7 @@ class MatchListenerService(
                     throw MatchException.MatchAlreadyEnd(match.statistics.matchID)
                 }
 
-                register(event, param)
+                register(event, param, match)
                 event.replyAsync(MatchException.NormalOperate.Start(match))
             }
 
@@ -193,32 +195,79 @@ class MatchListenerService(
         throw NoSuchElementException.Match()
     }
 
-    private fun register(event: GroupMessageEvent, param: ListenerParam) {
+    private fun register(event: GroupMessageEvent, param: ListenerParam, match: Match) {
         val groupID = event.group.contactID
         val userID = event.sender.contactID
-
-        if (listenerData.count { it.groupID == groupID } >= GROUP_MAX)
-            throw MatchException.MaxListenerInGroup()
-        if (listenerData.count { it.userID == userID } >= USER_MAX)
-            throw MatchException.MaxListenerByUser()
-
-        if (listenerData.any { it.groupID == groupID && it.listener.matchID == param.id }) {
-            throw MatchException.MatchAlreadyListen(param.id)
-        }
 
         val implement = MatchAdapterImpl(
             beatmapApiService, calculateApiService, imageService, event, param.id, param.skip
         )
+        val data = ListenerData(groupID, userID, implement)
 
-        listenerData.add(ListenerData(groupID, userID, implement))
+        // 检查与占位放在同一把锁里：并发开监听时不会同时通过上限检查。
+        synchronized(registerLock) {
+            if (listenerData.count { it.groupID == groupID } >= GROUP_MAX)
+                throw MatchException.MaxListenerInGroup()
+            if (listenerData.count { it.userID == userID } >= USER_MAX)
+                throw MatchException.MaxListenerByUser()
 
-        listeners.computeIfAbsent(param.id) {
-            val match = matchApiService.getMatch(it)
-            MatchListener(match, matchApiService, implement).apply {
-                beforeGame = this@MatchListenerService::initBeatmapAndUser
-                start()
+            if (listenerData.any { it.groupID == groupID && it.listener.matchID == param.id }) {
+                throw MatchException.MatchAlreadyListen(param.id)
             }
-        }.addListener(implement)
+
+            listenerData.add(data)
+        }
+
+        try {
+            // 复用 handleMessage 已经拉取到的 match，避免二次请求失败后留下没有监听器的脏索引。
+            attachListener(match, implement)
+        } catch (e: Throwable) {
+            listenerData.remove(data)
+            throw e
+        }
+    }
+
+    /**
+     * 把适配器挂到 matchID 对应的监听器上。
+     *
+     * 调用前必须先把 [ListenerData] 写入 [listenerData] 再调用本方法：监听器的第一次
+     * 轮询可能立刻发现比赛已结束并触发 onStopped，如果索引晚于 start 写入，就会残留
+     * 一条永远不会被清理的占位，进而占满群内/用户监听上限。
+     */
+    private fun attachListener(match: Match, adapter: MatchAdapterImpl) {
+        var created: MatchListener? = null
+
+        val listener = listeners.compute(match.id) { _, existing ->
+            existing ?: MatchListener(match, matchApiService, adapter).apply {
+                beforeGame = this@MatchListenerService::initBeatmapAndUser
+                onStopped = this@MatchListenerService::cleanupStoppedListener
+                created = this
+            }
+        } ?: return
+
+        listener.addListener(adapter)
+
+        val newListener = created ?: return
+        try {
+            newListener.start()
+        } catch (e: Throwable) {
+            // 启动失败时移除这个无法轮询的监听器，避免留下占位。
+            cleanupStoppedListener(newListener)
+            throw e
+        }
+    }
+
+    /**
+     * 监听器停止（自然结束、超时、手动停止或停机）后，清理按 matchID 组织的索引。
+     *
+     * 只清理属于该实例的适配器，避免误删同一场比赛上后来新建的监听器。
+     */
+    private fun cleanupStoppedListener(listener: MatchListener) {
+        val matchID = listener.match.id
+        listeners.remove(matchID, listener)
+        listenerData.removeIf {
+            it.listener.matchID == matchID && listener.containsAdapter(it.listener)
+        }
     }
 
     private fun initBeatmapAndUser(event: Match.MatchEvent, listener: MatchListener) {
@@ -545,15 +594,15 @@ class MatchListenerService(
                 val adapter = MatchAdapterImpl(
                     beatmapApiService, calculateApiService, imageService, event, matchID, snapshot.skip
                 )
+                val data = ListenerData(snapshot.groupID, snapshot.userID, adapter)
 
-                listeners.computeIfAbsent(matchID) {
-                    MatchListener(match, matchApiService, adapter).apply {
-                        beforeGame = this@MatchListenerService::initBeatmapAndUser
-                        start()
-                    }
-                }.addListener(adapter)
-
-                listenerData.add(ListenerData(snapshot.groupID, snapshot.userID, adapter))
+                listenerData.add(data)
+                try {
+                    attachListener(match, adapter)
+                } catch (e: Throwable) {
+                    listenerData.remove(data)
+                    throw e
+                }
                 restored++
                 handled++
             }
