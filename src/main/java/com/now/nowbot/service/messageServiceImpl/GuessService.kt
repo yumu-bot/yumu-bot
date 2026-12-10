@@ -37,13 +37,19 @@ import com.now.nowbot.util.command.REGEX_SPACE_MORE
 import kotlinx.coroutines.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import org.springframework.context.event.ContextClosedEvent
+import org.springframework.context.event.EventListener
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicIntegerArray
 import java.util.concurrent.atomic.AtomicReferenceArray
@@ -53,6 +59,7 @@ import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 
 @Service("GUESS")
 class GuessService(
@@ -66,6 +73,9 @@ class GuessService(
     private val guessDao: GuessDao,
     private val botContainer: BotContainer,
 ): MessageService<GuessService.GuessParam>, TencentMessageService<GuessService.GuessParam>, RecoverableService {
+    private val rebootNotification = CompletableFuture<Void>()
+    private val rebootNotificationStarted = AtomicBoolean(false)
+
     companion object {
         private val KALEI_DX_SCOPE = CoroutineScope(Dispatchers.IO + SupervisorJob())
         private val CURRENT_GAMES = ConcurrentHashMap<Long, GuessGame>()
@@ -106,7 +116,7 @@ class GuessService(
                             try {
                                 delay(200L.milliseconds)
 
-                                g.event.replyAsync(GuessReply.Restart)
+                                g.event.reply(GuessReply.Restart)
 
                                 log.info("在群组 ${g.event.subject.contactID} 的猜词游戏重启通知发送成功")
                             } catch (e: Exception) {
@@ -1325,6 +1335,40 @@ class GuessService(
         return null
     }
 
+    /**
+     * 停机开始时立即启动猜歌的重启通知，不等待快照/清理流程。
+     */
+    @EventListener(ContextClosedEvent::class)
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    fun startRebootNotification() {
+        if (!rebootNotificationStarted.compareAndSet(false, true)) return
+
+        Thread.ofVirtual().name("guess-reboot-notify").start {
+            try {
+                runBlocking { stopAllGamesFromReboot() }
+                rebootNotification.complete(null)
+            } catch (e: Throwable) {
+                log.warn("猜歌停机通知发送失败: {}", e.message ?: e::class.java.simpleName)
+                rebootNotification.complete(null)
+            }
+        }
+    }
+
+    /**
+     * 等待停机通知发送完成。
+     *
+     * 通知在 [startRebootNotification] 已经开始；这里只负责在容器关闭前等它结束。
+     */
+    fun awaitRebootNotification(timeoutMillis: Long) {
+        startRebootNotification()
+
+        try {
+            rebootNotification.get(timeoutMillis, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            log.warn("猜歌停机通知等待超时")
+        }
+    }
+
     override fun pause(current: RecoverableService): Recoverable? {
         if (CURRENT_GAMES.isEmpty()) return null
 
@@ -1356,6 +1400,7 @@ class GuessService(
 
         return Recoverable(
             time = earliest?.toLocalDateTime() ?: LocalDateTime.now(),
+            expire = 30.minutes.inWholeSeconds,
             param = JacksonUtil.toJson(GuessState(games)),
         )
     }

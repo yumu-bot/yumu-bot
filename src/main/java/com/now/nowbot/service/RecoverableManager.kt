@@ -70,7 +70,7 @@ class RecoverableManager(
      * 放在最高优先级，保证在其它服务开始清理任务之前先落库。
      */
     @EventListener(ContextClosedEvent::class)
-    @Order(Ordered.HIGHEST_PRECEDENCE)
+    @Order(Ordered.HIGHEST_PRECEDENCE + 1)
     fun pauseAll() {
         recoverableRestoreService.shutdown()
 

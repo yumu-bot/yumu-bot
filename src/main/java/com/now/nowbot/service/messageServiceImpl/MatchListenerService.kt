@@ -1,5 +1,7 @@
 package com.now.nowbot.service.messageServiceImpl
 
+import com.mikuac.shiro.core.BotContainer
+import com.now.nowbot.entity.Recoverable
 import com.now.nowbot.entity.ServiceCallStatistic
 import com.now.nowbot.model.match.Match
 import com.now.nowbot.model.match.MatchAdapter
@@ -12,6 +14,7 @@ import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.restrict.RestrictUtils.isSuperAdmin
 import com.now.nowbot.service.ImageService
 import com.now.nowbot.service.MessageService
+import com.now.nowbot.service.RecoverableService
 import com.now.nowbot.service.messageServiceImpl.MatchMapService.PanelE7Param
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
@@ -22,6 +25,7 @@ import com.now.nowbot.throwable.botRuntimeException.*
 import com.now.nowbot.util.AsyncMessageUtil
 import com.now.nowbot.util.BeatmapUtil
 import com.now.nowbot.util.Instruction
+import com.now.nowbot.util.JacksonUtil
 import com.now.nowbot.util.command.FLAG_MATCH_ID
 import com.now.nowbot.util.command.FLAG_OPERATE
 import com.now.nowbot.util.command.FLAG_SKIP
@@ -31,10 +35,12 @@ import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpClientErrorException
+import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @Service("MATCH_LISTENER")
@@ -44,7 +50,8 @@ class MatchListenerService(
     private val calculateApiService: OsuCalculateApiService,
     private val userApiService: OsuUserApiService,
     private val imageService: ImageService,
-) : MessageService<MatchListenerService.ListenerParam>
+    private val botContainer: BotContainer,
+) : MessageService<MatchListenerService.ListenerParam>, RecoverableService
 {
 
     // 状态管理移至实例或单例管理器中 (此处暂留 Service 内但改用并发容器)
@@ -54,8 +61,18 @@ class MatchListenerService(
         private const val USER_MAX = 3
         private const val GROUP_MAX = 3
 
+        private val LISTEN_EXPIRE_SECONDS = 30.minutes.inWholeSeconds
+
         private val listeners = ConcurrentHashMap<Long, MatchListener>()
         private val listenerData = ConcurrentHashMap.newKeySet<ListenerData>()
+
+        /**
+         * 已经发送过"恢复时比赛已结束"提示的群。
+         *
+         * 恢复失败重试时 resume 会再次执行，不能因为重试就在同一个群里重复发消息。
+         * key 为 `任务ID:群号`，同一个任务在同一个群最多提示一次。
+         */
+        private val endedNoticeKeys = ConcurrentHashMap.newKeySet<String>()
 
         suspend fun stopAllListenerFromReboot() {
             val items = listeners.values
@@ -235,6 +252,16 @@ class MatchListenerService(
     ) : MatchAdapter {
         private var roundCounter = 0
         override lateinit var match: Match
+
+        /** 生成停机快照：只保存恢复所需的最小状态，不保存比赛和对局数据 */
+        fun toSnapshot(groupID: Long, userID: Long) = ListenerSnapshot(
+            groupID = groupID,
+            userID = userID,
+            matchID = matchID,
+            skip = skipCount,
+            botID = messageEvent.bot?.getBotID(),
+            senderName = messageEvent.sender.name,
+        )
 
         private fun createRating(isSkipping: Boolean): MatchRating {
             val actualSkip = min(skipCount, max(match.events.count { it.round != null } - 1, 0))
@@ -421,6 +448,203 @@ class MatchListenerService(
 
         listenerData.removeIf { it.groupID == groupID && it.listener.matchID == matchID }
     }
+
+    // --- 可恢复服务 ---
+
+    /**
+     * 停机快照：把每个仍在运行的监听者压缩成"群 + 用户 + 比赛 + 跳过数"。
+     *
+     * 比赛本身、对局、谱面和用户信息都不落库，恢复时重新从 osu! API 拉取，
+     * 这样快照很小，也不会把过期的 API 数据带回来。
+     */
+    override fun pause(current: RecoverableService): Recoverable? {
+        val snapshots = listenerData.mapNotNull { data ->
+            val listener = listeners[data.listener.matchID]
+            if (listener == null || !listener.isRunning()) return@mapNotNull null
+            data.listener.toSnapshot(data.groupID, data.userID)
+        }
+
+        if (snapshots.isEmpty()) return null
+
+        // 以最早开始的比赛作为快照时间，超过监听器自身的 6 小时上限后自然过期。
+        val earliest = snapshots.mapNotNull { listeners[it.matchID]?.match?.startTime }.minOrNull()
+
+        return Recoverable(
+            time = earliest?.toLocalDateTime() ?: LocalDateTime.now(),
+            expire = LISTEN_EXPIRE_SECONDS,
+            param = JacksonUtil.toJson(MatchListenerState(snapshots)),
+        )
+    }
+
+    override fun targetGroups(recoverable: Recoverable): Set<Long> {
+        return recoverable.state()?.listeners?.map { it.groupID }?.toSet() ?: emptySet()
+    }
+
+    override fun resume(recoverable: Recoverable): Boolean {
+        val state = recoverable.state() ?: return false
+        if (state.listeners.isEmpty()) return true
+
+        var handled = 0
+
+        // 恢复时已经结束的比赛：按群聚合，稍后每个群只提示一条。
+        val endedByGroup = mutableMapOf<Long, MutableList<Long>>()
+        val endedSenders = mutableMapOf<Long, ListenerSnapshot>()
+
+        state.listeners.groupBy { it.matchID }.forEach matchLoop@ { (matchID, snapshots) ->
+            val match = try {
+                matchApiService.getMatch(matchID)
+            } catch (e: Exception) {
+                log.warn("比赛监听恢复：获取比赛 {} 失败，稍后重试", matchID, e)
+                return@matchLoop
+            }
+
+            // 比赛已经结束，没必要重新监听；把它当作已处理，避免反复重试。
+            if (match.isMatchEnd) {
+                snapshots.forEach { snapshot ->
+                    endedByGroup.getOrPut(snapshot.groupID) { mutableListOf() }.add(matchID)
+                    endedSenders.putIfAbsent(snapshot.groupID, snapshot)
+                }
+                handled += snapshots.size
+                log.info("比赛监听恢复：比赛 {} 已结束，跳过 {} 个监听者", matchID, snapshots.size)
+                return@matchLoop
+            }
+
+            var restored = 0
+
+            snapshots.forEach snapshotLoop@ { snapshot ->
+                // 上一次恢复已经处理过（resume 失败重试时避免重复添加）。
+                val exists = listenerData.any {
+                    it.groupID == snapshot.groupID &&
+                        it.userID == snapshot.userID &&
+                        it.listener.matchID == matchID
+                }
+                if (exists) {
+                    handled++
+                    return@snapshotLoop
+                }
+
+                val event = try {
+                    RecoverableService.restoreGroupMessageEvent(
+                        botContainer = botContainer,
+                        botID = snapshot.botID,
+                        groupID = snapshot.groupID,
+                        senderID = snapshot.userID,
+                        senderName = snapshot.senderName,
+                    )
+                } catch (e: Exception) {
+                    log.warn("比赛监听恢复：构造群 {} 的消息事件失败", snapshot.groupID, e)
+                    null
+                }
+
+                // 机器人还没进群时先跳过，保留任务等待下一次机器人上线。
+                if (event == null) {
+                    log.debug("比赛监听恢复：等待机器人进入群 {}，matchID={}", snapshot.groupID, matchID)
+                    return@snapshotLoop
+                }
+
+                val adapter = MatchAdapterImpl(
+                    beatmapApiService, calculateApiService, imageService, event, matchID, snapshot.skip
+                )
+
+                listeners.computeIfAbsent(matchID) {
+                    MatchListener(match, matchApiService, adapter).apply {
+                        beforeGame = this@MatchListenerService::initBeatmapAndUser
+                        start()
+                    }
+                }.addListener(adapter)
+
+                listenerData.add(ListenerData(snapshot.groupID, snapshot.userID, adapter))
+                restored++
+                handled++
+            }
+
+            log.info("比赛监听恢复：比赛 {} 已恢复 {}/{} 个监听者", matchID, restored, snapshots.size)
+        }
+
+        if (handled > 0) {
+            log.info("比赛监听恢复：成功恢复 {}/{} 个监听者", handled, state.listeners.size)
+        }
+
+        notifyEndedListeners(recoverable, endedByGroup, endedSenders)
+
+        return handled == state.listeners.size
+    }
+
+    /**
+     * 通知目标群：恢复的监听对应的比赛已经结束。
+     *
+     * 同一个群里即使有多个已结束的监听，也只发送一条合并消息；
+     * 恢复失败重试时通过 [endedNoticeKeys] 避免重复发送。
+     */
+    private fun notifyEndedListeners(
+        recoverable: Recoverable,
+        endedByGroup: Map<Long, List<Long>>,
+        senders: Map<Long, ListenerSnapshot>,
+    ) {
+        if (endedByGroup.isEmpty()) return
+
+        // 任务 ID 在重试时保持不变；没有落库 ID 时退化为对象身份，同样能去重。
+        val taskKey = recoverable.id?.toString() ?: "local-${System.identityHashCode(recoverable)}"
+
+        endedByGroup.forEach { (groupID, matchIDs) ->
+            val key = "$taskKey:$groupID"
+            if (!endedNoticeKeys.add(key)) return@forEach
+
+            val snapshot = senders[groupID]
+            if (snapshot == null) {
+                endedNoticeKeys.remove(key)
+                return@forEach
+            }
+
+            val event = try {
+                RecoverableService.restoreGroupMessageEvent(
+                    botContainer = botContainer,
+                    botID = snapshot.botID,
+                    groupID = groupID,
+                    senderID = snapshot.userID,
+                    senderName = snapshot.senderName,
+                )
+            } catch (e: Exception) {
+                log.warn("比赛监听恢复：通知群 {} 比赛已结束失败", groupID, e)
+                endedNoticeKeys.remove(key)
+                return@forEach
+            }
+
+            if (event == null) {
+                log.debug("比赛监听恢复：机器人不在群 {}，暂时无法通知比赛已结束", groupID)
+                endedNoticeKeys.remove(key)
+                return@forEach
+            }
+
+            val distinctIDs = matchIDs.distinct()
+            event.replyAsync(MatchException.NormalOperate.RecoverEnded(distinctIDs))
+            log.info("比赛监听恢复：已在群 {} 提示 {} 个比赛已结束", groupID, distinctIDs.size)
+        }
+    }
+
+    private fun Recoverable.state(): MatchListenerState? {
+        return param?.let { JacksonUtil.parseObject<MatchListenerState>(it) }
+    }
+
+    /** 停机快照的根节点 */
+    data class MatchListenerState(
+        val listeners: List<ListenerSnapshot> = emptyList(),
+    )
+
+    /**
+     * 单个监听者的停机快照。
+     *
+     * 不保存 [MatchListener] 和 [MatchAdapterImpl] 本身，恢复时按 [matchID]
+     * 重新拉取比赛并重建监听器。
+     */
+    data class ListenerSnapshot(
+        val groupID: Long = 0L,
+        val userID: Long = 0L,
+        val matchID: Long = 0L,
+        val skip: Int = 0,
+        val botID: Long? = null,
+        val senderName: String? = null,
+    )
 
     enum class Operation { INFO, START, STOP, END }
     data class ListenerParam(val id: Long, val operate: Operation = Operation.END, val skip: Int = 0)

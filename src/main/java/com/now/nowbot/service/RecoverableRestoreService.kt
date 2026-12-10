@@ -18,6 +18,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.random.Random
 
 /**
  * 可恢复任务的上线恢复服务。
@@ -51,8 +52,11 @@ class RecoverableRestoreService(
             return instance?.findBotForGroup(groupID)
         }
 
-        /** 两条恢复提示之间的间隔，避免超速 */
-        private const val NOTICE_INTERVAL_MILLIS = 1500L
+        /** 两条恢复提示之间的基础间隔，实际还会加上随机抖动 */
+        private const val NOTICE_BASE_INTERVAL_MILLIS = 1500L
+
+        /** 随机抖动上限：不超过 1 秒 */
+        private const val NOTICE_JITTER_MILLIS = 1000L
 
         private const val MAX_RESUME_ATTEMPTS = 3
 
@@ -420,8 +424,10 @@ class RecoverableRestoreService(
     }
 
     private fun sleepNotice() {
+        val delay = NOTICE_BASE_INTERVAL_MILLIS + Random.nextLong(NOTICE_JITTER_MILLIS + 1)
+
         try {
-            Thread.sleep(NOTICE_INTERVAL_MILLIS)
+            Thread.sleep(delay)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }

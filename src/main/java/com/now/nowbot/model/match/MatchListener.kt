@@ -251,6 +251,9 @@ class MatchListener(
         return f != null && !f.isDone && !f.isCancelled
     }
 
+    /** 是否仍在轮询，用于停机时判断哪些监听任务需要保存快照。 */
+    fun isRunning(): Boolean = isStart()
+
     private fun addUsers(events: List<Match.MatchEvent>) {
         events
             .filter { it.round != null }

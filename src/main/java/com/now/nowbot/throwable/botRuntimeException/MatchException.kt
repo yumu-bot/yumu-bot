@@ -31,6 +31,15 @@ open class MatchException(message: String) : TipsRuntimeException(message), BotE
             停止监听 ${matchID}：${stopType.tips}。
         """.trimIndent())
 
+        /** 重启恢复监听时，比赛已经结束：同一个群只发一条，合并所有已结束的比赛 */
+        class RecoverEnded(matchIDs: Collection<Any>): NormalOperate(
+            StringBuilder("""
+                恢复比赛监听时，以下比赛已经结束，已自动停止监听：
+                
+                """.trimIndent()
+            ).append(matchIDs.collectionToString()).toString()
+        )
+
         class StopGroup(matchIDs: Collection<Any>): NormalOperate(
             StringBuilder("""
                 已完全停止当前群聊中所有对局监听实例！

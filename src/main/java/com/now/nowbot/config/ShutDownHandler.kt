@@ -33,7 +33,7 @@ class ShutdownHandler(
                     }
                     val j2 = launch {
                         try {
-                            GuessService.stopAllGamesFromReboot()
+                            guessService.awaitRebootNotification(10_000L)
                         } catch (e: Exception) {
                             log.error("关闭猜词游戏失败", e)
                         }

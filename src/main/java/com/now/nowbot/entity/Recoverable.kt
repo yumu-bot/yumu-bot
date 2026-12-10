@@ -66,7 +66,7 @@ class Recoverable(
         get() = LocalDateTime.now().isAfter(time.plusSeconds(expire ?: DEFAULT_EXPIRE_SECONDS))
 
     companion object {
-        /** 默认 7 天 */
-        const val DEFAULT_EXPIRE_SECONDS: Long = 7L * 24 * 60 * 60
+        /** 默认 1 天 */
+        const val DEFAULT_EXPIRE_SECONDS: Long = 1L * 24 * 60 * 60
     }
 }
