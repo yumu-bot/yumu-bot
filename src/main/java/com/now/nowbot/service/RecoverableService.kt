@@ -54,6 +54,14 @@ interface RecoverableService {
      */
     fun resume(recoverable: Recoverable): Boolean
 
+    /**
+     * 返回这条任务涉及的群号。
+     *
+     * 机器人上线后，恢复服务会拿它所在的群聊和这里做匹配；只有匹配上的任务才会
+     * 在目标群发送恢复提示并执行 [resume]。默认返回空集合，表示不按群聊自动恢复。
+     */
+    fun targetGroups(recoverable: Recoverable): Set<Long> = emptySet()
+
     companion object {
         /**
          * 根据任务快照里的机器人 / 群聊信息，恢复一个可以继续发送消息的群聊事件。
@@ -74,7 +82,10 @@ interface RecoverableService {
             senderName: String? = null,
             rawMessage: String = "",
         ): GroupMessageEvent? {
-            val trueBot = botID?.let { botContainer.robots[it] }
+            // 同一个群可能有多个机器人，优先让当前在线且位于该群的机器人接手，
+            // 不再强绑定暂停时的 botID。
+            val trueBot = RecoverableRestoreService.findBotForGroup(groupID)
+                ?: botID?.let { botContainer.robots[it] }
                 ?: botContainer.robots.values.firstOrNull { bot ->
                     bot.groupList.data?.any { it.groupId == groupID } == true
                 }

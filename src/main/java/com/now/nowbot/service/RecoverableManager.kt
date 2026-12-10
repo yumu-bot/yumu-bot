@@ -4,7 +4,6 @@ import com.now.nowbot.dao.RecoverableDao
 import com.now.nowbot.entity.Recoverable
 import com.now.nowbot.model.enums.RecoverableStatus
 import org.slf4j.LoggerFactory
-import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.ApplicationContext
 import org.springframework.context.event.ContextClosedEvent
 import org.springframework.context.event.EventListener
@@ -15,10 +14,13 @@ import org.springframework.stereotype.Service
 /**
  * 可恢复任务管理器。
  *
- * - 启动：读取所有未结束的 [Recoverable]，按 [Recoverable.name] 找到对应的
- *   [RecoverableService]，调用 [RecoverableService.resume]；
- * - 停机：对所有 [RecoverableService] 调用 [RecoverableService.pause]，
- *   把返回的实体保存为中断状态，供下次启动恢复。
+ * 启动后的任务恢复由 [RecoverableRestoreService] 负责：它会等待机器人上线，
+ * 拿到机器人所在的群聊，匹配到目标群之后才发送恢复提示并调用
+ * [RecoverableService.resume]。
+ *
+ * 本管理器只负责：
+ * - 任务结束/失败的状态更新；
+ * - 停机时调用各服务的 [RecoverableService.pause]，把当前状态保存为快照。
  *
  * 服务的 Bean 名称就是任务名称，因此实现 [RecoverableService] 时务必使用
  * 稳定的 Bean 名称，例如 `@Service("MATCH_LISTENER")`。
@@ -29,6 +31,7 @@ import org.springframework.stereotype.Service
 @Service
 class RecoverableManager(
     private val recoverableDao: RecoverableDao,
+    private val recoverableRestoreService: RecoverableRestoreService,
     private val applicationContext: ApplicationContext,
 ) {
     companion object {
@@ -54,60 +57,6 @@ class RecoverableManager(
     }
 
     /**
-     * 启动完成后恢复未结束的任务。
-     */
-    @EventListener(ApplicationReadyEvent::class)
-    fun restore() {
-        val tasks = try {
-            recoverableDao.findUnfinished()
-        } catch (e: Exception) {
-            log.error("读取未完成的可恢复任务失败", e)
-            return
-        }
-
-        if (tasks.isEmpty()) return
-
-        val services = try {
-            serviceMap
-        } catch (e: Throwable) {
-            log.error("获取可恢复服务列表失败，跳过任务恢复", e)
-            return
-        }
-
-        log.info("发现 {} 个未完成的可恢复任务，开始恢复...", tasks.size)
-
-        tasks.forEach { task ->
-            val taskID = task.id
-            if (taskID == null) {
-                log.warn("可恢复任务的 id 为空，跳过: name={}", task.name)
-                return@forEach
-            }
-
-            val service = services[task.name]
-            if (service == null) {
-                log.error("没有找到可恢复服务: id={}, name={}，标记为失败", taskID, task.name)
-                runCatching { recoverableDao.fail(taskID) }
-                return@forEach
-            }
-
-            try {
-                task.status = RecoverableStatus.RUNNING.name
-                recoverableDao.updateStatus(taskID, RecoverableStatus.RUNNING)
-
-                if (service.resume(task)) {
-                    log.info("可恢复任务恢复成功: id={}, name={}", taskID, task.name)
-                } else {
-                    log.warn("可恢复服务拒绝恢复任务: id={}, name={}", taskID, task.name)
-                    recoverableDao.fail(taskID)
-                }
-            } catch (e: Throwable) {
-                log.error("可恢复任务恢复失败: id={}, name={}", taskID, task.name, e)
-                runCatching { recoverableDao.fail(taskID) }
-            }
-        }
-    }
-
-    /**
      * 停机时暂停所有可恢复服务。
      *
      * 对每个服务调用 [RecoverableService.pause]：
@@ -115,13 +64,38 @@ class RecoverableManager(
      * - 返回 null：说明任务已经正常结束，把旧快照标记为完成；
      * - 抛出异常：保留旧快照，避免因为一次暂停失败而丢掉任务。
      *
+     * 如果某个服务还有尚未恢复成功的任务（例如机器人一直没上线），
+     * 则跳过该服务的快照替换，保留数据库里的原任务。
+     *
      * 放在最高优先级，保证在其它服务开始清理任务之前先落库。
      */
     @EventListener(ContextClosedEvent::class)
     @Order(Ordered.HIGHEST_PRECEDENCE)
     fun pauseAll() {
+        recoverableRestoreService.shutdown()
+
+        val pendingNames = try {
+            recoverableDao.findUnfinished()
+                .asSequence()
+                .filter { it.id != null && !recoverableRestoreService.isRestored(it.id!!) }
+                .map { it.name }
+                .toSet()
+        } catch (e: Exception) {
+            log.error("停机：读取未完成任务失败，保留所有未完成快照", e)
+            null
+        }
+
+        if (pendingNames == null) {
+            return
+        }
+
         try {
             serviceMap.forEach { (name, service) ->
+                if (name in pendingNames) {
+                    log.warn("停机：服务 {} 仍有未恢复的任务，保留旧快照", name)
+                    return@forEach
+                }
+
                 try {
                     val snapshot = service.pause(service)
 

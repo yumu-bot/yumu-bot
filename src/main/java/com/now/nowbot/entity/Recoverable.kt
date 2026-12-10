@@ -9,6 +9,7 @@ import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.Table
+import jakarta.persistence.Transient
 import org.hibernate.annotations.Type
 import java.time.LocalDateTime
 
@@ -39,6 +40,14 @@ class Recoverable(
     @Column(name = "time", nullable = false, updatable = false)
     var time: LocalDateTime = LocalDateTime.now(),
 
+    /**
+     * 过期时间，单位秒，从 [time] 开始计算。
+     *
+     * 为空时使用 [DEFAULT_EXPIRE_SECONDS]。
+     */
+    @Column(name = "expire", nullable = true)
+    var expire: Long? = null,
+
     /** 任务名称，启动时按它查找对应的处理器 */
     @Column(name = "name", nullable = false, length = 64)
     var name: String = "",
@@ -51,4 +60,13 @@ class Recoverable(
     @Type(JsonBinaryType::class)
     @Column(name = "param", columnDefinition = "JSONB", nullable = true)
     var param: String? = null,
-)
+) {
+    @get:Transient
+    val expired: Boolean
+        get() = LocalDateTime.now().isAfter(time.plusSeconds(expire ?: DEFAULT_EXPIRE_SECONDS))
+
+    companion object {
+        /** 默认 7 天 */
+        const val DEFAULT_EXPIRE_SECONDS: Long = 7L * 24 * 60 * 60
+    }
+}

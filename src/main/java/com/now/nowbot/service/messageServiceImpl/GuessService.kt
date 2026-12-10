@@ -1360,12 +1360,19 @@ class GuessService(
         )
     }
 
+    override fun targetGroups(recoverable: Recoverable): Set<Long> {
+        val state = recoverable.param
+            ?.let { JacksonUtil.parseObject<GuessState>(it) }
+            ?: return emptySet()
+
+        return state.games.map { it.groupID }.toSet()
+    }
+
     override fun resume(recoverable: Recoverable): Boolean {
         val state = recoverable.param
             ?.let { JacksonUtil.parseObject<GuessState>(it) }
             ?: return false
         if (state.games.isEmpty()) return true
-
         var restored = 0
 
         for (snapshot in state.games) {
@@ -1377,7 +1384,7 @@ class GuessService(
                 senderName = snapshot.senderName,
             )
             if (event == null) {
-                log.warn("猜歌恢复：找不到机器人或群聊，groupID={}", snapshot.groupID)
+                log.debug("猜歌恢复：等待机器人或群聊，groupID={}", snapshot.groupID)
                 continue
             }
 
