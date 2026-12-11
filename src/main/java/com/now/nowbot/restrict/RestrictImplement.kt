@@ -216,13 +216,13 @@ class RestrictImplement(
 
                 val data = MessageService.DataValue<Any>()
 
-                if (service.isHandle(event, messageText, data)) {
-                    // 核心拦截校验
-                    if (isBlocked(uid, gid, name)) {
-                        log.debug("请求被权限拦截: 服务名={}, 用户={}, 群组={}", name, uid, gid)
-                        continue
-                    }
+                // 核心拦截校验
+                if (isBlocked(uid, gid, name)) {
+                    log.debug("请求被权限拦截: 服务名={}, 用户={}, 群组={}", name, uid, gid)
+                    continue
+                }
 
+                if (service.isHandle(event, messageText, data)) {
                     service.handleMessage(event, data.value!!)
                     break
                 }

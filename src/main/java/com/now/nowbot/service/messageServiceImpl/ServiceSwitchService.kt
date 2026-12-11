@@ -54,7 +54,23 @@ class ServiceSwitchService(
         ),
 
         PLAYER(listOf("p", "player", "players", "user", "users", "玩家", "用户"),
-            listOf("info", "info_card", "uu_info", "i_mapper", "friend", "mutual", "skill", "pp_minus", "team", "badge", "guest_difficulty", "get_id", "get_name", "pp_plus")
+            listOf(
+                "info",
+                "info_card",
+                "uu_info",
+                "i_mapper",
+                "friend",
+                "mutual",
+                "skill",
+                "pp_minus",
+                "team",
+                "badge",
+                "guest_difficulty",
+                "get_id",
+                "get_name",
+                "pp_plus",
+                "elite_duel_rating"
+            )
         ),
 
         BEATMAP(listOf("b", "beatmap", "maps", "beatmaps", "谱面", "图"),
