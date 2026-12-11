@@ -120,6 +120,14 @@ interface UserStatisticsHistoryProjection {
     val pp: Float
     val totalHits: Long
     val playCount: Long
+    val playTime: Long
+    val accuracy: Float
+    val rankedScore: Long
+    val totalScore: Long
+    val maxCombo: Int
+    val countSS: Long
+    val countS: Long
+    val countA: Int
 }
 
 interface UserStatisticsProjection {

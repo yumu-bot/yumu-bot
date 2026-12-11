@@ -137,7 +137,13 @@ interface UserStatisticsRepository: JpaRepository<UserStatisticsLite, Long> {
     @Query(
         """
         SELECT endpoint.day AS "date", s.pp,
-               s.total_hits AS "totalHits", s.play_count AS "playCount"
+               s.total_hits AS "totalHits", s.play_count AS "playCount",
+               s.play_time AS "playTime", s.accuracy,
+               s.ranked_score AS "rankedScore", s.total_score AS "totalScore",
+               s.max_combo AS "maxCombo",
+               s.grade_ss::bigint + s.grade_ssh::bigint AS "countSS",
+               s.grade_s::bigint + s.grade_sh::bigint AS "countS",
+               s.grade_a AS "countA"
         FROM user_statistics s
         CROSS JOIN LATERAL (
             SELECT GREATEST(s.created_at, CAST(:from AS date)) AS day
@@ -148,6 +154,7 @@ interface UserStatisticsRepository: JpaRepository<UserStatisticsLite, Long> {
           AND s.created_at <= :to AND s.updated_at >= :from
           AND s.created_at <= s.updated_at
           AND s.pp > '-Infinity'::real AND s.pp < 'Infinity'::real
+          AND s.accuracy > '-Infinity'::real AND s.accuracy < 'Infinity'::real
         ORDER BY endpoint.day, s.created_at, s.updated_at, s.id
     """, nativeQuery = true
     )

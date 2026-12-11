@@ -1,7 +1,5 @@
 # Score Expression 使用手册
 
-适用于 Nowbot 的 `ScoreExpressionEngine`。基于 `dev.cel:cel`，包含项目自定义扩展，并非完整 Kotlin 或标准 CEL 的全部功能。
-
 ## 1. 快速开始
 
 ```cel

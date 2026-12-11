@@ -21,7 +21,9 @@ class UserStatisticsService(private val repository: UserStatisticsRepository) {
     }
 
     enum class Metric(val unit: String) {
-        PP("pp"), TOTAL_HITS("hits"), PLAY_COUNT("plays"), DAY("epochDay")
+        PP("pp"), TOTAL_HITS("hits"), PLAY_COUNT("plays"), DAY("epochDay"),
+        PLAY_TIME("seconds"), ACCURACY("percent"), RANKED_SCORE("score"), TOTAL_SCORE("score"),
+        MAX_COMBO("combo"), COUNT_SS("count"), COUNT_S("count"), COUNT_A("count")
     }
 
     enum class ChartType(val y: Metric, val x: Metric) {
@@ -29,7 +31,19 @@ class UserStatisticsService(private val repository: UserStatisticsRepository) {
         PP_DAY(Metric.PP, Metric.DAY),
         TTH_DAY(Metric.TOTAL_HITS, Metric.DAY),
         PC_DAY(Metric.PLAY_COUNT, Metric.DAY),
-        TTH_PC(Metric.TOTAL_HITS, Metric.PLAY_COUNT)
+        TTH_PC(Metric.TOTAL_HITS, Metric.PLAY_COUNT),
+        PP_PC(Metric.PP, Metric.PLAY_COUNT),
+        PP_PT(Metric.PP, Metric.PLAY_TIME),
+        PT_DAY(Metric.PLAY_TIME, Metric.DAY),
+        ACC_DAY(Metric.ACCURACY, Metric.DAY),
+        RS_DAY(Metric.RANKED_SCORE, Metric.DAY),
+        TS_DAY(Metric.TOTAL_SCORE, Metric.DAY),
+        COMBO_DAY(Metric.MAX_COMBO, Metric.DAY),
+        SS_DAY(Metric.COUNT_SS, Metric.DAY),
+        S_DAY(Metric.COUNT_S, Metric.DAY),
+        A_DAY(Metric.COUNT_A, Metric.DAY),
+        TTH_PT(Metric.TOTAL_HITS, Metric.PLAY_TIME),
+        PC_PT(Metric.PLAY_COUNT, Metric.PLAY_TIME)
     }
 
     data class Point(val x: Double, val y: Double, val date: LocalDate)
@@ -70,7 +84,9 @@ class UserStatisticsService(private val repository: UserStatisticsRepository) {
         for (row in rows) {
             val date = row.date
             val values = doubleArrayOf(
-                row.pp.toDouble(), row.totalHits.toDouble(), row.playCount.toDouble(), date.toEpochDay().toDouble()
+                row.pp.toDouble(), row.totalHits.toDouble(), row.playCount.toDouble(), date.toEpochDay().toDouble(),
+                row.playTime.toDouble(), row.accuracy.toDouble(), row.rankedScore.toDouble(), row.totalScore.toDouble(),
+                row.maxCombo.toDouble(), row.countSS.toDouble(), row.countS.toDouble(), row.countA.toDouble()
             )
             snapshots.add(Snapshot(date, values))
             for (index in values.indices) {
