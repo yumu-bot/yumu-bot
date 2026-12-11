@@ -2,12 +2,15 @@ package com.now.nowbot.service
 
 import com.now.nowbot.controller.RenderWebSocketHandler
 import com.now.nowbot.entity.IDUser
+import com.now.nowbot.model.YearPanelResponse
+import com.now.nowbot.model.YearSummary
 import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.model.ppminus.PPMinus
 import com.now.nowbot.throwable.botRuntimeException.NetworkException
+import com.now.nowbot.util.JacksonUtil
 import com.now.nowbot.util.command.REGEX_CRLF
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -16,6 +19,8 @@ import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
+import java.nio.ByteBuffer
+import java.util.*
 import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -44,6 +49,33 @@ class ImageService(
         val headers = defaultHeader
         val httpEntity = HttpEntity(any, headers)
         return doPost("panel_$name", httpEntity)
+    }
+
+    fun getPanelYear(summary: YearSummary): List<ByteArray> {
+        val bytes = doPost("panel_Year", HttpEntity(summary, defaultHeader))
+        val response = try {
+            val json = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+            JacksonUtil.mapper.readValue(json, YearPanelResponse::class.java)
+        } catch (_: Exception) {
+            throw NetworkException.RenderModuleException("年度总结渲染响应不是有效的 UTF-8 JSON.")
+        }
+        if (response == null || response.status != "ok" || response.images == null) {
+            throw NetworkException.RenderModuleException("年度总结渲染响应格式错误或渲染失败.")
+        }
+        return response.images.map { image ->
+            if (image == null || image.mode == null || image.mode !in 0..3 ||
+                image.mime != "image/png" || image.base64.isNullOrBlank()
+            ) {
+                throw NetworkException.RenderModuleException("年度总结渲染返回的图片信息无效.")
+            }
+            val decoded = try {
+                Base64.getDecoder().decode(image.base64)
+            } catch (_: IllegalArgumentException) {
+                throw NetworkException.RenderModuleException("年度总结图片 Base64 解码失败.")
+            }
+            if (decoded.isEmpty()) throw NetworkException.RenderModuleException.NoContent()
+            decoded
+        }
     }
 
     /**
