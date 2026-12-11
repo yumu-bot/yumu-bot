@@ -60,6 +60,23 @@ class YearSummaryService(
                 timeline, sessions, retries, start, cutoff, asOf, previousTop[mode] ?: 0.0,
             )
         }
+        val evidenceIDs = modes.flatMap { it.candidates }.flatMap { it.evidenceScoreIDs }.toHashSet()
+        val evidenceScores = (timeline + history).distinctBy { it.id }.filter { it.id in evidenceIDs }.map { score ->
+            YearSummaryEvidenceScore(
+                scoreID = score.id,
+                beatmapID = score.beatmapID,
+                mode = score.mode,
+                endedAt = score.endedAt,
+                mods = score.modsKey.substringBefore('|').split(',').filter { it.isNotBlank() },
+                pp = score.pp.takeIf { it.isFinite() },
+                accuracy = score.accuracy.takeIf { it.isFinite() },
+                combo = score.combo,
+                misses = score.misses,
+                passed = score.passed,
+                perfect = score.perfect,
+                beatmap = score.beatmap,
+            )
+        }
         return YearSummary(
             userID,
             profile.username,
@@ -72,6 +89,7 @@ class YearSummaryService(
             requestedModes.filterNot { it in eligibleModes }.map { mode ->
                 YearSummarySkippedMode(mode, annual.count { it.mode == mode }, "年内成绩不足 $MIN_SCORES 条")
             },
+            scores = evidenceScores,
         )
     }
 
@@ -130,7 +148,7 @@ class YearSummaryService(
             val days = plays.map { it.day() }.distinct().size
             add(
                 YearStoryType.MOST_PLAYED, plays, mapOf("attempts" to plays.size.toDouble(), "days" to days.toDouble()),
-                "这张图你挑战了 ${plays.size} 次, 分布在 $days 个不同的日子.",
+                "${plays.size} 条成绩, $days 个活跃日.",
                 25.0 + strength(plays.size.toDouble(), 100.0) * 35 + strength(days.toDouble(), 20.0) * 15
             )
         }
@@ -139,18 +157,18 @@ class YearSummaryService(
             val night = time.hour < 6
             add(
                 YearStoryType.LATEST_PLAY, listOf(latest), mapOf("localSecondOfDay" to time.toSecondOfDay().toDouble()),
-                "你最晚的一次成绩结束于 ${latest.endedAt.atZone(ZONE).format(TIME_FORMAT)}.",
+                "最晚成绩结束时间: ${latest.endedAt.atZone(ZONE).format(TIME_FORMAT)}.",
                 if (night) 55.0 + time.hour * 4 else 25.0,
-                notes = listOf("游戏日从北京时间 06:00 开始; 结束时间不代表入睡时间")
+                notes = listOf("游戏日以北京时间 06:00 为界; 成绩结束时间不代表入睡时间")
             )
         }
         scores.filter { it.competitive() && it.nearFullCombo() && it.pp >= ppThreshold }.forEach { score ->
             add(
                 YearStoryType.MOST_REGRETFUL, listOf(score),
                 mapOf("misses" to score.misses!!.toDouble(), "pp" to score.pp, "accuracy" to score.accuracy),
-                "${number(score.pp)}pp, ${number(score.accuracy * 100)}% 准确率, 差了 ${score.misses} 个 Miss.",
+                "${number(score.pp)} PP, 准确率 ${number(score.accuracy * 100)}%, ${score.misses} miss.",
                 60.0 + (4 - score.misses) * 5 + strength(score.pp, max(ppThreshold, 1.0)) * 10,
-                notes = listOf("仅表示少 Miss 的高 pp 通关, 不等同于只差这些 Miss 就能 FC; 不估算修复 pp")
+                notes = listOf("少 miss 高 PP 通关, 不保证消除 miss 即可 FC; 不估算修复 PP")
             )
         }
 
@@ -163,9 +181,9 @@ class YearSummaryService(
             add(
                 YearStoryType.MOST_RETRIES, segment,
                 mapOf("attempts" to segment.size.toDouble(), "elapsedMinutes" to minutes),
-                "从 ${first.endedAt.atZone(ZONE).format(TIME_FORMAT)} 到 ${
+                "${first.endedAt.atZone(ZONE).format(TIME_FORMAT)} 至 ${
                     last.endedAt.atZone(ZONE).format(TIME_FORMAT)
-                }, 你连续挑战了 ${segment.size} 次.",
+                }, 连续 ${segment.size} 条成绩.",
                 45 + strength(segment.size.toDouble(), 30.0) * 45
             )
             if (segment.size >= 5 && best?.id == last.id && passed.dropLast(1)
@@ -173,7 +191,7 @@ class YearSummaryService(
             ) {
                 add(
                     YearStoryType.LAST_TRY_BEST, segment, mapOf("attempts" to segment.size.toDouble()),
-                    "年内这段挑战的前 ${segment.size - 1} 次都不是结局, 第 ${segment.size} 次才打出这一轮最高准确率.",
+                    "年内本段 ${segment.size} 条成绩, 末次通关准确率 ${number(last.accuracy * 100)}%, 为本段通关最高.",
                     60 + strength(segment.size.toDouble(), 30.0) * 35
                 )
             }
@@ -184,9 +202,9 @@ class YearSummaryService(
                     if (baseline != null && baseline.endedAt < best.endedAt) best.accuracy - baseline.accuracy else 0.0
                 if ((!first.passed && failedBefore >= 2) || gain >= 0.02) {
                     val description = if (!first.passed && failedBefore >= 2) {
-                        "这一轮经历了 $failedBefore 次失败, 你最终打出 ${number(best.accuracy * 100)}% 的通关."
+                        "本段最高准确率通关前失败 $failedBefore 次, 通关准确率 ${number(best.accuracy * 100)}%."
                     } else {
-                        "同一轮挑战中, 准确率从 ${number((baseline?.accuracy ?: best.accuracy) * 100)}% 提升到 ${
+                        "本段通关准确率 ${number((baseline?.accuracy ?: best.accuracy) * 100)}% -> ${
                             number(
                                 best.accuracy * 100
                             )
@@ -210,9 +228,9 @@ class YearSummaryService(
                     add(
                         YearStoryType.IMMEDIATE_RETRY, listOf(before, after),
                         mapOf("estimatedRestartSeconds" to gap, "misses" to before.misses!!.toDouble()),
-                        "上一次只差 ${before.misses} 个 Miss, 紧接着的成绩仍是这张图, 这次你以 ${number(after.accuracy * 100)}% 通过了.",
+                        "前次 ${before.misses} miss, 下一条为同图同 Mod 通关, 准确率 ${number(after.accuracy * 100)}%.",
                         60 + (60 - gap) / 6,
-                        notes = listOf("重开间隔由下一条通关成绩结束时间减谱面时长估算, 无开始时间时不能证明在一分钟内重开")
+                        notes = listOf("重开间隔按下一次通关结束时间减谱面时长估算; 无开始时间, 不能证明一分钟内重开")
                     )
                 }
             }
@@ -226,7 +244,7 @@ class YearSummaryService(
                 add(
                     YearStoryType.CLOCK_OUT, session,
                     mapOf("attempts" to session.size.toDouble(), "recordPpGain" to records.getValue(last.id)),
-                    "这一段的第 ${session.size} 次成绩刷新了同图同 Mod 的 pp 纪录, 随后至少 6 小时没有任何模式的新成绩.",
+                    "本段第 ${session.size} 条成绩刷新同图同 Mod PP 纪录, 随后所有模式至少 6 小时无新成绩.",
                     65 + strength(session.size.toDouble(), 30.0) * 25
                 )
             }
@@ -235,7 +253,7 @@ class YearSummaryService(
                 if (streak.size >= 3) {
                     add(
                         YearStoryType.PP_STREAK, streak.toList(), mapOf("recordCount" to streak.size.toDouble()),
-                        "连续 ${streak.size} 张不同的图, 都刷新了各自同 Mod 的 pp 纪录.",
+                        "连续 ${streak.size} 张不同谱面刷新各自同 Mod PP 纪录.",
                         65 + strength(streak.size.toDouble(), 8.0) * 30, beatmapID = null
                     )
                 }
@@ -272,14 +290,14 @@ class YearSummaryService(
         return YearModeSummary(
             mode, scores.size, scores.count { it.passed }, scores.map { it.beatmapID }.distinct().size,
             scores.map { it.day() }.distinct().size, modeSessions.size, retries.size,
-            comment(selected, scores), retained, selected,
+            comment(scores), retained, selected,
             listOf(
-                "全部日期按北京时间; 年内不少于 $MIN_SCORES 条成绩才生成",
-                "游玩段和 RE 段按结束时间推断, 不把空开始时间视为 0; 跨年连续段只统计年内部分",
-                "少 Miss 故事要求至少 100 个判定, Miss 占比不超过 1%, 准确率至少 95%(catch 为 99%), 不保证仅差这些 Miss 就能 FC",
-                "切换模式会打断 RE 和连击; 收工判断检查所有模式, 且必须观察到后续 6 小时",
-                "单日 pp 为同谱面最高 pp 的正向提升合计, 未加权且不等于账户 pp 净增",
-                "个人纪录仅指库内历史纪录; 年初前会查询相关谱面的历史成绩",
+                "日期均为北京时间; 年内至少 $MIN_SCORES 条成绩",
+                "游玩段和 RE 段按结束时间推断, 空开始时间不按 0 处理; 跨年段仅计年内成绩",
+                "少 miss: 判定至少 100, miss 占比不超过 1%, 准确率至少 95%(catch 99%); 不保证消除 miss 即可 FC",
+                "切换模式打断 RE 和连续纪录; 段末纪录后的无成绩时段检查所有模式, 观察至少 6 小时",
+                "单日 PP 为同谱面最高 PP 正向增量合计, 未加权, 非账户 PP 净增",
+                "个人纪录仅限库内历史; 包含相关谱面年初前成绩",
             ),
         )
     }
@@ -301,7 +319,7 @@ class YearSummaryService(
                 if (days >= 30) emit(
                     add, YearStoryType.REVENGE, listOf(failures.first(), lastFailure, firstPass),
                     mapOf("previousFailures" to failures.size.toDouble(), "daysAway" to days.toDouble()),
-                    "曾经 ${failures.size} 次没能通过, 隔了 $days 天再见, 你终于通关了.",
+                    "首次通关前失败 ${failures.size} 次, 距上次失败 $days 天, 通关准确率 ${number(firstPass.accuracy * 100)}%.",
                     65 + strength(days.toDouble(), 180.0) * 15 + strength(failures.size.toDouble(), 20.0) * 15
                 )
             }
@@ -316,7 +334,11 @@ class YearSummaryService(
                                 "initialAttempts" to (firstPassIndex + 1).toDouble(), "daysAway" to days.toDouble(),
                                 "accuracyGain" to comeback.accuracy - firstPass.accuracy
                             ),
-                            "当初第 ${firstPassIndex + 1} 次才通过的图, 隔了 $days 天回访, 你第一遍就以更高准确率通过了.",
+                            "首次通关为第 ${firstPassIndex + 1} 条成绩; 距上次成绩 $days 天, 通关准确率 ${
+                                number(
+                                    firstPass.accuracy * 100
+                                )
+                            }% -> ${number(comeback.accuracy * 100)}%.",
                             65 + strength(
                                 failures.size.toDouble(),
                                 20.0
@@ -336,7 +358,7 @@ class YearSummaryService(
                     emit(
                         add, YearStoryType.FINAL_STEP, listOf(plays[near], score),
                         mapOf("attemptsAfterNear" to (index - near).toDouble(), "targetFullCombo" to 1.0),
-                        "第一次打到少 Miss 后, 你又挑战了 ${index - near} 次, 终于留下了 FC.",
+                        "首次少 miss 后第 ${index - near} 条成绩达成 FC.",
                         60 + strength((index - near).toDouble(), 40.0) * 35
                     )
                 }
@@ -377,7 +399,11 @@ class YearSummaryService(
                             "missesReduced" to (previous.misses - score.misses).toDouble(),
                             "ppChange" to score.pp - previous.pp
                         ),
-                        "pp 没有增加, 但你把 ${previous.misses} 个 Miss 变成了 ${score.misses} 个, 准确率也提高了.",
+                        "PP 未增加, miss ${previous.misses} -> ${score.misses}, 准确率 ${number(previous.accuracy * 100)}% -> ${
+                            number(
+                                score.accuracy * 100
+                            )
+                        }%.",
                         65 + strength((previous.misses - score.misses).toDouble(), 10.0) * 25
                     )
                 }
@@ -395,9 +421,9 @@ class YearSummaryService(
                     "unsuccessfulChallenges" to challenges.toDouble(), "recordPp" to record.pp,
                     "daysUnbroken" to Duration.between(record.endedAt, last.endedAt).toDays().toDouble()
                 ),
-                "你又回来挑战了 $challenges 次, ${
+                "$challenges 次后续尝试未超过 ${
                     record.endedAt.atZone(ZONE).format(DATE_FORMAT)
-                } 的 ${number(record.pp)}pp 仍未被自己超越.",
+                } 的 ${number(record.pp)} PP 纪录.",
                 60 + strength(challenges.toDouble(), 40.0) * 30
             )
         }
@@ -405,7 +431,7 @@ class YearSummaryService(
             if (attempts.size >= 3) emit(
                 add, YearStoryType.REPEATED_MISS, attempts,
                 mapOf("misses" to misses!!.toDouble(), "repetitions" to attempts.size.toDouble()),
-                "这张图, 你打出了 ${attempts.size} 次 $misses Miss, 反复差在这几下.",
+                "同图同 Mod 共 ${attempts.size} 次 $misses miss 通关.",
                 50 + strength(attempts.size.toDouble(), 15.0) * 40
             )
         }
@@ -420,7 +446,7 @@ class YearSummaryService(
                 emit(
                     add, YearStoryType.TWO_SELVES, listOf(worst, best),
                     mapOf("accuracyGain" to gain, "attemptsThatDay" to plays.size.toDouble()),
-                    "同一张图, 同一天, 准确率从 ${number(worst.accuracy * 100)}% 走到了 ${number(best.accuracy * 100)}%.",
+                    "同图同 Mod 单日通关准确率 ${number(worst.accuracy * 100)}% -> ${number(best.accuracy * 100)}%.",
                     55 + strength(gain, 0.12) * 35
                 )
             }
@@ -444,10 +470,10 @@ class YearSummaryService(
                 YearStoryType.BEST_PP_DAY,
                 plays,
                 mapOf("unweightedRecordPpGain" to gain, "recordCount" to plays.size.toDouble()),
-                "$day, 你的同谱面最高 pp 正向提升合计为 ${number(gain)}pp.",
+                "$day, 同谱面最高 PP 正向增量合计 ${number(gain)} PP.",
                 50 + strength(plays.size.toDouble(), 10.0) * 20 + strength(gain, 500.0) * 20,
                 beatmapID = null,
-                notes = listOf("北京时间自然日, 同谱面跨 Mod 取最高 pp; 新谱面从 0 起计, 未加权, 不是账户 pp 净增")
+                notes = listOf("北京时间自然日, 同谱面跨 Mod 取最高 PP; 新谱面从 0 计, 未加权, 非账户 PP 净增")
             )
         }
     }
@@ -465,9 +491,9 @@ class YearSummaryService(
                 emit(
                     add, YearStoryType.BARELY_CROSSED, listOf(crossing),
                     mapOf("targetPp" to target.toDouble(), "excessPp" to excess),
-                    "${number(crossing.pp)}pp, 多出来的 ${number(excess)}pp, 刚好够你跨过 $target.",
+                    "${number(crossing.pp)} PP, 超出 $target PP ${number(excess)} PP.",
                     70 + (5 - excess) * 4,
-                    notes = listOf("首次跨档按库内历史判断, 不代表未收录历史中的生涯首次")
+                    notes = listOf("首次跨档仅据库内历史, 不代表生涯首次")
                 )
             }
             val nearIndex = competitive.indexOfFirst { it.pp >= target * 0.95 && it.pp < target }
@@ -478,9 +504,9 @@ class YearSummaryService(
                         "targetPp" to target.toDouble(),
                         "passedAttemptsAfterNear" to (crossingIndex - nearIndex).toDouble()
                     ),
-                    "今年第一次接近 $target pp 后, 又留下 ${crossingIndex - nearIndex} 条有效 pp 通关成绩, 你终于跨过了它.",
+                    "年内首次达到 $target PP 的 95% 后, 第 ${crossingIndex - nearIndex} 条有效 PP 通关成绩达到 $target PP.",
                     60 + strength((crossingIndex - nearIndex).toDouble(), 100.0) * 35,
-                    beatmapID = null, notes = listOf("此处尝试数只计有正 pp 的有效通关, 跨谱面统计")
+                    beatmapID = null, notes = listOf("次数跨谱面统计, 仅计正 PP 有效通关")
                 )
             }
         }
@@ -503,7 +529,7 @@ class YearSummaryService(
                         emit(
                             add, YearStoryType.SHORTEST_RECORD, listOf(previous, score),
                             mapOf("recordLifetimeSeconds" to elapsed, "ppGain" to score.pp - previous.pp),
-                            "刚刷出的同图同 Mod pp 纪录, ${elapsed.toLong()} 秒后又被你自己打破了.",
+                            "同图同 Mod PP 纪录间隔 ${elapsed.toLong()} 秒, 提高 ${number(score.pp - previous.pp)} PP.",
                             65 + (1 - elapsed / 1800) * 25
                         )
                     }
@@ -579,21 +605,10 @@ class YearSummaryService(
         return selected
     }
 
-    private fun comment(stories: List<YearStory>, scores: List<YearSummaryScore>): String {
-        val lead = stories.firstOrNull()
-        val opening = when (lead?.type?.category) {
-            YearStoryCategory.PERSISTENCE -> "你这一年的特色, 是愿意在同一件事上再试一次."
-            YearStoryCategory.BREAKTHROUGH -> "你这一年的亮点, 藏在一次次把旧结果改写的时刻里."
-            YearStoryCategory.REGRET -> "这一年有些差一点, 也留下了值得记住的成绩."
-            YearStoryCategory.TIME -> "这一年的成绩单, 还记下了你与时间有关的小习惯."
-            YearStoryCategory.RECORD -> "这一年, 你留下了一个很有个人特色的纪录瞬间."
-            null -> "这一年, 你留下了 ${scores.size} 次尝试, 走过 ${
-                scores.map { it.beatmapID }.distinct().size
-            } 张不同的图."
-        }
-        val evidence = stories.take(2).joinToString(" ") { it.description }
-        return if (evidence.isEmpty()) opening else "$opening $evidence"
-    }
+    private fun comment(scores: List<YearSummaryScore>): String =
+        "${scores.size} 条成绩, ${scores.map { it.beatmapID }.distinct().size} 张谱面, ${
+            scores.map { it.day() }.distinct().size
+        } 个活跃日."
 
     private fun YearSummaryScore.key() = beatmapID to modsKey
     private fun YearSummaryScore.day() = endedAt.atZone(ZONE).toLocalDate()

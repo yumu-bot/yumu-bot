@@ -10,6 +10,7 @@ import com.now.nowbot.service.MessageService
 import com.now.nowbot.service.MessageService.DataValue
 import com.now.nowbot.service.messageServiceImpl.AnnualSummaryService.AnnualSummaryParam
 import com.now.nowbot.throwable.TipsException
+import com.now.nowbot.util.ContextUtil
 import com.now.nowbot.util.Instruction
 import com.now.nowbot.util.command.ExtractType
 import com.now.nowbot.util.command.FLAG_DATA
@@ -26,6 +27,7 @@ class AnnualSummaryService(
     data class AnnualSummaryParam(val userID: Long, val username: String, val mode: OsuMode)
 
     override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<AnnualSummaryParam>): Boolean {
+        if (!ContextUtil.isTestUser) return false
         val matcher = Instruction.ANNUAL_SUMMARY.matcher(messageText)
         if (!matcher.matches()) return false
 

@@ -19,6 +19,7 @@ data class YearSummary(
     val ruleVersion: Int,
     val modes: List<YearModeSummary>,
     val skippedModes: List<YearSummarySkippedMode>,
+    val scores: List<YearSummaryEvidenceScore> = emptyList(),
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -44,25 +45,25 @@ enum class YearStoryCategory {
 }
 
 enum class YearStoryType(val title: String, val category: YearStoryCategory) {
-    MOST_PLAYED("打得最多", YearStoryCategory.PERSISTENCE),
-    MOST_RETRIES("年度 RE", YearStoryCategory.PERSISTENCE),
-    LATEST_PLAY("最晚还在玩", YearStoryCategory.TIME),
-    MOST_REGRETFUL("最可惜的成绩", YearStoryCategory.REGRET),
-    BEST_PP_DAY("单日谱面纪录 pp 提升", YearStoryCategory.BREAKTHROUGH),
-    CLOCK_OUT("年度收工之战", YearStoryCategory.BREAKTHROUGH),
-    IMMEDIATE_RETRY("不甘心的重开", YearStoryCategory.PERSISTENCE),
-    COMEBACK("年度逆袭", YearStoryCategory.BREAKTHROUGH),
-    LAST_TRY_BEST("最后一次才是结局", YearStoryCategory.PERSISTENCE),
-    REVENGE("回来报仇的一天", YearStoryCategory.BREAKTHROUGH),
-    FORMER_LIMIT("曾经的极限", YearStoryCategory.BREAKTHROUGH),
-    PP_STREAK("年度 pp 连击", YearStoryCategory.BREAKTHROUGH),
-    FINAL_STEP("最漫长的最后一步", YearStoryCategory.PERSISTENCE),
-    BARELY_CROSSED("压线突破", YearStoryCategory.RECORD),
-    TWO_SELVES("同一天的两个自己", YearStoryCategory.BREAKTHROUGH),
-    UNBROKEN_RECORD("年度白月光", YearStoryCategory.REGRET),
-    SHORTEST_RECORD("最短的纪录寿命", YearStoryCategory.RECORD),
-    INVISIBLE_PROGRESS("进步不一定是 pp", YearStoryCategory.BREAKTHROUGH),
-    REPEATED_MISS("年度命运数字", YearStoryCategory.REGRET),
+    MOST_PLAYED("游玩次数最多", YearStoryCategory.PERSISTENCE),
+    MOST_RETRIES("连续重试最多", YearStoryCategory.PERSISTENCE),
+    LATEST_PLAY("最晚游玩时间", YearStoryCategory.TIME),
+    MOST_REGRETFUL("高 PP 少 Miss 成绩", YearStoryCategory.REGRET),
+    BEST_PP_DAY("单日谱面 PP 提升", YearStoryCategory.BREAKTHROUGH),
+    CLOCK_OUT("结束前刷新纪录", YearStoryCategory.BREAKTHROUGH),
+    IMMEDIATE_RETRY("少 Miss 后重试", YearStoryCategory.PERSISTENCE),
+    COMEBACK("连续游玩提升", YearStoryCategory.BREAKTHROUGH),
+    LAST_TRY_BEST("最后一次准确率最高", YearStoryCategory.PERSISTENCE),
+    REVENGE("间隔后首次通过", YearStoryCategory.BREAKTHROUGH),
+    FORMER_LIMIT("间隔后准确率提升", YearStoryCategory.BREAKTHROUGH),
+    PP_STREAK("连续刷新 PP 纪录", YearStoryCategory.BREAKTHROUGH),
+    FINAL_STEP("达标前尝试次数", YearStoryCategory.PERSISTENCE),
+    BARELY_CROSSED("首次达到 PP 档位", YearStoryCategory.RECORD),
+    TWO_SELVES("单日准确率提升", YearStoryCategory.BREAKTHROUGH),
+    UNBROKEN_RECORD("未刷新的 PP 纪录", YearStoryCategory.REGRET),
+    SHORTEST_RECORD("刷新纪录最短间隔", YearStoryCategory.RECORD),
+    INVISIBLE_PROGRESS("准确率提升与 Miss 减少", YearStoryCategory.BREAKTHROUGH),
+    REPEATED_MISS("相同 Miss 次数", YearStoryCategory.REGRET),
 }
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -85,3 +86,37 @@ data class YearStory(
     val title: String get() = type.title
     val category: YearStoryCategory get() = type.category
 }
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearSummaryEvidenceScore(
+    @get:JsonProperty("score_id")
+    val scoreID: Long,
+    @get:JsonProperty("beatmap_id")
+    val beatmapID: Long,
+    val mode: Byte,
+    @get:JsonFormat(shape = JsonFormat.Shape.STRING)
+    val endedAt: Instant,
+    val mods: List<String>,
+    val pp: Double?,
+    val accuracy: Double?,
+    val combo: Int,
+    val misses: Int?,
+    val passed: Boolean,
+    val perfect: Boolean,
+    val beatmap: YearSummaryBeatmap,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearSummaryBeatmap(
+    @get:JsonProperty("beatmap_id")
+    val beatmapID: Long,
+    @get:JsonProperty("beatmapset_id")
+    val beatmapsetID: Long?,
+    val title: String?,
+    val artist: String?,
+    val version: String?,
+    val creator: String?,
+    val starRating: Double?,
+    val coverUrl: String?,
+    val url: String,
+)

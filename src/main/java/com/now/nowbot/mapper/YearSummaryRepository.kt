@@ -1,5 +1,6 @@
 package com.now.nowbot.mapper
 
+import com.now.nowbot.model.YearSummaryBeatmap
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
@@ -25,6 +26,7 @@ data class YearSummaryScore(
     val totalHits: Long?,
     val mapLengthSeconds: Int?,
     val clockRate: Double?,
+    val beatmap: YearSummaryBeatmap,
 )
 
 data class YearSummaryMapKey(val beatmapID: Long, val mode: Byte)
@@ -99,6 +101,8 @@ class YearSummaryRepository(dataSource: DataSource) {
 
     private val scoreSelect = """
         SELECT s.id, s.beatmap_id, s.mode, s.time, s.pp, s.accuracy, s.combo, s.pass, s.fc,
+               b.map_id AS beatmapset_id, b.version, b.difficulty_rating AS star_rating,
+               ms.title, ms.artist, ms.creator, ms.cover AS cover_url,
                COALESCE((SELECT string_agg(acronym, ',' ORDER BY acronym COLLATE "C")
                          FROM (SELECT DISTINCT btrim(mod) AS acronym FROM unnest(s.mods) AS mod) acronyms), '')
                    || '|' || COALESCE(NULLIF(s.data, 'null'::jsonb), '{}'::jsonb)::text AS mods_key,
@@ -117,6 +121,7 @@ class YearSummaryRepository(dataSource: DataSource) {
         FROM tachyon_score s
         LEFT JOIN tachyon_statistics t ON t.id = s.id AND t.mode = -1
         LEFT JOIN osu_beatmap b ON b.id = s.beatmap_id
+        LEFT JOIN osu_mapset ms ON ms.map_id = b.map_id
         LEFT JOIN LATERAL (
             SELECT count(DISTINCT speed) AS count, min(speed) AS speed
             FROM (
@@ -146,6 +151,17 @@ class YearSummaryRepository(dataSource: DataSource) {
             totalHits = (rs.getObject("total_hits") as? Number)?.toLong(),
             mapLengthSeconds = (rs.getObject("map_length_seconds") as? Number)?.toInt(),
             clockRate = (rs.getObject("clock_rate") as? Number)?.toDouble(),
+            beatmap = YearSummaryBeatmap(
+                beatmapID = rs.getLong("beatmap_id"),
+                beatmapsetID = (rs.getObject("beatmapset_id") as? Number)?.toLong(),
+                title = rs.getString("title")?.takeIf { it.isNotBlank() },
+                artist = rs.getString("artist")?.takeIf { it.isNotBlank() },
+                version = rs.getString("version")?.takeIf { it.isNotBlank() },
+                creator = rs.getString("creator")?.takeIf { it.isNotBlank() },
+                starRating = (rs.getObject("star_rating") as? Number)?.toDouble()?.takeIf { it.isFinite() },
+                coverUrl = rs.getString("cover_url")?.takeIf { it.isNotBlank() },
+                url = "https://osu.ppy.sh/b/${rs.getLong("beatmap_id")}",
+            ),
         )
     }
 }
