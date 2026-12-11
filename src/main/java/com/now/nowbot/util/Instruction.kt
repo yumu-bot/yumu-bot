@@ -1091,6 +1091,11 @@ enum class Instruction(val pattern: Pattern) {
         appendRange()
     }),
 
+    PLAYER_CHART(CommandPatternBuilder.create {
+        appendCommands("chart(?=\\s|:|$)")
+        appendCaptureGroup(FLAG_DATA, PATTERN_ANYTHING, ANY)
+    }),
+
     PLAY_STATISTIC(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("ppst")
     }),
