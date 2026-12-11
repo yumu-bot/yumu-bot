@@ -13,9 +13,9 @@ import kotlin.math.max
 @Service
 class UserStatisticsService(private val repository: UserStatisticsRepository) {
     companion object {
-        const val DEFAULT_WIDTH = 480
-        const val DEFAULT_HEIGHT = 240
-        const val POINT_SPACING = 8.0
+        const val DEFAULT_WIDTH = 1920
+        const val DEFAULT_HEIGHT = 1080
+        const val POINT_SPACING = 2.0
         private const val MIN_SAMPLE_POINTS = 5
         private const val AXIS_PADDING = 0.05
     }
@@ -26,25 +26,7 @@ class UserStatisticsService(private val repository: UserStatisticsRepository) {
         MAX_COMBO("combo"), COUNT_SS("count"), COUNT_S("count"), COUNT_A("count")
     }
 
-    enum class ChartType(val y: Metric, val x: Metric) {
-        PP_TTH(Metric.PP, Metric.TOTAL_HITS),
-        PP_DAY(Metric.PP, Metric.DAY),
-        TTH_DAY(Metric.TOTAL_HITS, Metric.DAY),
-        PC_DAY(Metric.PLAY_COUNT, Metric.DAY),
-        TTH_PC(Metric.TOTAL_HITS, Metric.PLAY_COUNT),
-        PP_PC(Metric.PP, Metric.PLAY_COUNT),
-        PP_PT(Metric.PP, Metric.PLAY_TIME),
-        PT_DAY(Metric.PLAY_TIME, Metric.DAY),
-        ACC_DAY(Metric.ACCURACY, Metric.DAY),
-        RS_DAY(Metric.RANKED_SCORE, Metric.DAY),
-        TS_DAY(Metric.TOTAL_SCORE, Metric.DAY),
-        COMBO_DAY(Metric.MAX_COMBO, Metric.DAY),
-        SS_DAY(Metric.COUNT_SS, Metric.DAY),
-        S_DAY(Metric.COUNT_S, Metric.DAY),
-        A_DAY(Metric.COUNT_A, Metric.DAY),
-        TTH_PT(Metric.TOTAL_HITS, Metric.PLAY_TIME),
-        PC_PT(Metric.PLAY_COUNT, Metric.PLAY_TIME)
-    }
+    data class ChartType(val y: Metric, val x: Metric)
 
     data class Point(val x: Double, val y: Double, val date: LocalDate)
 
@@ -79,8 +61,6 @@ class UserStatisticsService(private val repository: UserStatisticsRepository) {
 
         val rows = repository.getHistory(userID, mode.modeValue, from, to)
         val snapshots = ArrayList<Snapshot>(rows.size)
-        val minima = DoubleArray(Metric.entries.size) { Double.POSITIVE_INFINITY }
-        val maxima = DoubleArray(Metric.entries.size) { Double.NEGATIVE_INFINITY }
         for (row in rows) {
             val date = row.date
             val values = doubleArrayOf(
@@ -89,10 +69,6 @@ class UserStatisticsService(private val repository: UserStatisticsRepository) {
                 row.maxCombo.toDouble(), row.countSS.toDouble(), row.countS.toDouble(), row.countA.toDouble()
             )
             snapshots.add(Snapshot(date, values))
-            for (index in values.indices) {
-                minima[index] = minOf(minima[index], values[index])
-                maxima[index] = maxOf(maxima[index], values[index])
-            }
         }
         val limit = (hypot(width.toDouble(), height.toDouble()) / POINT_SPACING).toInt()
             .coerceAtLeast(MIN_SAMPLE_POINTS)
@@ -102,7 +78,10 @@ class UserStatisticsService(private val repository: UserStatisticsRepository) {
                 if (snapshots.isEmpty()) {
                     Chart(null, null, emptyList(), 0)
                 } else {
-                    buildChart(snapshots, type, minima, maxima, limit)
+                    val ordered = snapshots.asReversed()
+                        .distinctBy { it.value(type.x) }
+                        .sortedBy { it.value(type.x) }
+                    buildChart(ordered, type, limit)
                 }
             }
         }
@@ -111,8 +90,6 @@ class UserStatisticsService(private val repository: UserStatisticsRepository) {
     private fun buildChart(
         snapshots: List<Snapshot>,
         type: ChartType,
-        minima: DoubleArray,
-        maxima: DoubleArray,
         limit: Int
     ): Chart {
         val indices = IntArray(snapshots.size)
@@ -138,8 +115,8 @@ class UserStatisticsService(private val repository: UserStatisticsRepository) {
             Point(snapshot.value(type.x), snapshot.value(type.y), snapshot.date)
         }
         return Chart(
-            axis(type.x, minima[type.x.ordinal], maxima[type.x.ordinal]),
-            axis(type.y, minima[type.y.ordinal], maxima[type.y.ordinal]),
+            axis(type.x, snapshots.first().value(type.x), snapshots.last().value(type.x)),
+            axis(type.y, snapshots[indices[minIndex]].value(type.y), snapshots[indices[maxIndex]].value(type.y)),
             points,
             count
         )
