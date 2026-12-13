@@ -22,7 +22,8 @@ class PerformancePlusConfig {
 
     /**
      * 路由版本，可选 `auto` / `0` / `1` / `v0` / `v1`：
-     * - `auto`：先请求新版路由，404 时自动回退旧版路由（结果会缓存）
+     * - `auto`：用 `/api/calculators/osu/info` 探测一次（该端点只有 v1.0.0 及以后才有），
+     *   404 则回退旧版路由；探测结果会被缓存，不会每个请求都探测
      * - `1` / `v1`：只使用带 `/api/calculators/osu` 前缀的新版路由（difficalcy-performanceplus >= 1.0.0）
      * - `0` / `v0`：只使用不带前缀的旧版路由（difficalcy-performanceplus <= 0.13.0）
      */

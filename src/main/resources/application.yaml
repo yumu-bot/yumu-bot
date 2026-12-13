@@ -67,7 +67,8 @@ yumu:
     url: "http://localhost:5000"
     # 路由版本, 可选 auto / 0 / 1 / v0 / v1
     # 该服务在 v1.0.0 把路由从 /api/* 挪到了 /api/calculators/osu/*
-    # auto: 先请求新路由, 404 时自动回退旧路由（探测结果会缓存, 不会每次都试）
+    # auto: 用 /api/calculators/osu/info 探测一次（只有 v1 有该端点），404 则回退旧路由
+    #       探测结果会缓存, 不会每个请求都探测
     # 1 / v1: 只使用 /api/calculators/osu/*（difficalcy-performanceplus >= 1.0.0）
     # 0 / v0: 只使用 /api/*（difficalcy-performanceplus <= 0.13.0）
     version: auto

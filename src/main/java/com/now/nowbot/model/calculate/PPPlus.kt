@@ -3,7 +3,12 @@ package com.now.nowbot.model.calculate
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
+import tools.jackson.core.JsonParser
+import tools.jackson.core.JsonToken
+import tools.jackson.databind.DeserializationContext
 import tools.jackson.databind.PropertyNamingStrategies
+import tools.jackson.databind.ValueDeserializer
+import tools.jackson.databind.annotation.JsonDeserialize
 import tools.jackson.databind.annotation.JsonNaming
 import kotlin.math.pow
 
@@ -32,6 +37,9 @@ class PPPlus {
     )
 
     var accuracy: Double? = null
+
+    // 契约允许 combo 是非有限值字符串（"NaN" / "Infinity" / "-Infinity"），要能容忍
+    @field:JsonDeserialize(using = LenientComboDeserializer::class)
     var combo: Int? = null
     var difficulty: Stats? = null
     var performance: Stats? = null
@@ -75,5 +83,26 @@ class PPPlus {
                 99999.0,
                 99999.0
             )
+    }
+}
+
+/**
+ * 把 PP+ 返回的 combo 宽容地收窄成 Int，非有限值（"NaN" / "Infinity" / "-Infinity"）一律当成 0。
+ *
+ * 说明：实现里 combo 只有两个用途，且都会被覆盖（用户面板=距上次快照的小时数，谱面面板=谱面最大连击），
+ * 所以这里收窄不会影响展示，只是避免一条坏数据把整个批量响应解析炸掉。
+ */
+internal class LenientComboDeserializer : ValueDeserializer<Int?>() {
+    override fun deserialize(p: JsonParser, ctxt: DeserializationContext): Int? {
+        if (p.hasToken(JsonToken.VALUE_NULL)) return null
+        if (p.hasToken(JsonToken.VALUE_NUMBER_INT)) return p.getIntValue()
+        if (p.hasToken(JsonToken.VALUE_NUMBER_FLOAT)) return p.getDoubleValue().toInt()
+
+        val text = p.getValueAsString()?.trim().orEmpty()
+        text.toIntOrNull()?.let { return it }
+
+        // "Infinity".toDoubleOrNull() 会得到 ±Infinity，"NaN" 会得到 NaN，都要收窄成 0
+        val number = text.toDoubleOrNull()
+        return if (number == null || !number.isFinite()) 0 else number.toInt()
     }
 }
