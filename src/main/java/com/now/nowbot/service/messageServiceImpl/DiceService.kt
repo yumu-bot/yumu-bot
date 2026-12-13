@@ -535,7 +535,15 @@ import kotlin.time.Duration.Companion.seconds
             var rightFormat: String
             var split: Split? = null
 
-            for (sp in Split.entries) {
+            // 真正的 A 不 A 问句（比如“过不过”）要优先用 WHETHER 处理，
+            // 否则会被 CHOICE 按空格拆成两个选项（“明天过不过reform 10dan”）。
+            val splitOrder = if (isAbaQuestion(s)) {
+                listOf(WHETHER) + Split.entries.filter { it != WHETHER }
+            } else {
+                Split.entries
+            }
+
+            for (sp in splitOrder) {
                 val hasC3 = sp == BETTER || sp.onlyC3
                 val matcher = sp.pattern.matcher(s)
 
@@ -674,7 +682,7 @@ import kotlin.time.Duration.Companion.seconds
                         }
 
                         WHETHER -> {
-                            left.replace(ADVERB_BEFORE_ABA_REGEX, "")
+                            left = left.replace(ADVERB_BEFORE_ABA_REGEX, "")
 
                             iis = matcher.group("c3")
                             not = matcher.group("m3")
@@ -853,7 +861,10 @@ import kotlin.time.Duration.Companion.seconds
 
                 // 临时修改，还没有更好的解决方法
                 // 也就是说，如果这里列出的枚举可以匹配，就不进入多选择模式
-                if (split != TIME && split != COULD && split != QUESTION && (leftHas || rightHas)) {
+                // WHETHER（A不A）左侧/右侧可能包含空格（如英文或数字），不能当成空格分隔的多个选项
+                if (split != TIME && split != COULD && split != QUESTION && split != WHETHER &&
+                    (leftHas || rightHas)
+                ) {
                     return chooseMultiple(s) // LR一样的
                 }
             }
@@ -1022,6 +1033,26 @@ import kotlin.time.Duration.Companion.seconds
 
             val r = round(getRandom(strings.size) - 1.0).toInt()
             return String.format("当然%s啦！", changeCase(strings[r])) // lr format一样的
+        }
+
+        /**
+         * 是否为真正的 A 不 A（或 A 没 A）问句，即 WHETHER 匹配到的前后字相同。
+         *
+         * @param s 输入
+         * @return 是真正的 A 不 A 问句
+         */
+        private fun isAbaQuestion(s: String): Boolean {
+            val m = WHETHER.pattern.matcher(s)
+
+            if (!isPerfectMatch(m, true, true)) {
+                return false
+            }
+
+            return try {
+                m.group("c2") == m.group("c3")
+            } catch (_: RuntimeException) {
+                false
+            }
         }
 
         /**
