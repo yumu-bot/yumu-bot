@@ -61,6 +61,16 @@ yumu:
     # rosu（详见 https://github.com/MaxOhn/rosu-pp/ 项目，但是这个是我们本地编译的，您可以删去，并 rosu: false，避免出问题）
     # cosu（详见 yumubot/osuApiWrap 项目）
     priority: [LOCAL_DATABASE, OFFICIAL_API, R_OSU, C_OSU]
+  pp-plus: # 表现分加（PP+）计算服务，详见 README
+    # 服务地址, 带协议, 需要端口就写端口, 也可以带路径前缀
+    # 用 docker 起 ghcr.io/syriiin/difficalcy-performanceplus:latest 默认是 http://localhost:5000
+    url: "http://localhost:5000"
+    # 路由版本, 可选 auto / 0 / 1 / v0 / v1
+    # 该服务在 v1.0.0 把路由从 /api/* 挪到了 /api/calculators/osu/*
+    # auto: 先请求新路由, 404 时自动回退旧路由（探测结果会缓存, 不会每次都试）
+    # 1 / v1: 只使用 /api/calculators/osu/*（difficalcy-performanceplus >= 1.0.0）
+    # 0 / v0: 只使用 /api/*（difficalcy-performanceplus <= 0.13.0）
+    version: auto
   qq-image: # 官方 Bot 素材上传, 用于把「文字 + 图片」的普通消息转成带图 Markdown 消息
 
     # token 有效期一般 2 小时, 填了它就不会再去换 token, 过期后素材接口会被拒绝

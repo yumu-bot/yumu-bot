@@ -92,8 +92,11 @@
     - 在终端打开根目录，运行：```just --list```，尝试：```just run```
   - 如果你不想启用 cosu，可以去 application.yaml，将 cosu 移出 yumu.osu.priority
 - pp-plus 表现分加算法
-  - 注意保证 5000 端口可用（你可以自行修改）
+  - 注意保证 5000 端口可用（可以在 `yumu.pp-plus.url` 里自行修改地址和端口）
   - 可以使用 docker 运行。地址：```ghcr.io/syriiin/difficalcy-performanceplus:latest```
+  - `yumu.pp-plus.version` 用来指定路由版本，可填 `auto` / `0` / `1` / `v0` / `v1`。该服务从 v1.0.0 起把接口从
+    `/api/*` 挪到了 `/api/calculators/osu/*`，默认的 `auto` 会先请求新路由，404 时自动回退旧路由并缓存结果，
+    所以新旧镜像都能直接跑
   - 如果你不想使用 pp+，直接禁用掉特定的功能即可。
 
 ### 配置文件
