@@ -56,8 +56,8 @@ class PerformancePlusStatsLite(
     var total: Float = 0f,
 ) {
     data class PerformancePlusStatsKey(
-        val beatmapID: Long = 0L,
-        val scoreID: Long = 0L,
+        var beatmapID: Long = 0L,
+        var scoreID: Long = 0L,
     ) : Serializable
 
     fun toModel(): PPPlus.Stats {
