@@ -75,24 +75,35 @@ object YumuServer : YumuService {
         }
 
         val api = TencentBotListener.safeOpenApi
-        val markdown = if (api != null) {
-            // 按钮(keyboard)只在 Markdown 消息上渲染, 带按钮的单图消息也必须转 Markdown
-            val hasKeyboard = messageChain.keyboard != null
-            val canUpload = imageList.isNotEmpty() &&
-                    (imageList.size > 1 || textList.isNotEmpty() || hasKeyboard) &&
-                    messageChain.messageList.all { it is TextMessage || it is ImageMessage || it is KeyboardMessage }
-            if (canUpload) runBlocking { TencentMarkdownUploader(api).upload(messageChain) } else null
+        // 按钮(keyboard)只在 Markdown 消息上渲染, 带按钮的单图消息也必须转 Markdown
+        val hasKeyboard = messageChain.keyboard != null
+        val canUpload = imageList.isNotEmpty() &&
+                (imageList.size > 1 || textList.isNotEmpty() || hasKeyboard) &&
+                messageChain.messageList.all { it is TextMessage || it is ImageMessage || it is KeyboardMessage }
+
+        if (api != null) {
+            val markdown = if (canUpload) runBlocking { TencentMarkdownUploader(api).upload(messageChain) } else null
+            markdown?.let {
+                return Command.Response(
+                    it,
+                    image = null,
+                    isUrl = false,
+                    isMarkdown = true,
+                    keyboard = keyboard
+                )
+            }
+        } else if (canUpload) {
+            return buildWsMarkdownResponse(messageChain, keyboard)
         } else {
-            imageMarkdownConverter?.convert(messageChain)?.markdown
-        }
-        markdown?.let {
-            return Command.Response(
-                it,
-                image = null,
-                isUrl = false,
-                isMarkdown = true,
-                keyboard = keyboard
-            )
+            imageMarkdownConverter?.convert(messageChain)?.markdown?.let {
+                return Command.Response(
+                    it,
+                    image = null,
+                    isUrl = false,
+                    isMarkdown = true,
+                    keyboard = keyboard
+                )
+            }
         }
 
         var text = textList.joinToString { it.toString() }
@@ -118,5 +129,47 @@ object YumuServer : YumuService {
             keyboard = keyboard
         )
         return result
+    }
+
+    private fun buildWsMarkdownResponse(messageChain: MessageChain, keyboard: String?): Command.Response {
+        val markdownImages = mutableListOf<Command.MarkdownImage>()
+        val content = buildString {
+            for (part in messageChain.messageList) {
+                when (part) {
+                    is TextMessage -> append(TencentMarkdownUploader.replaceBindingPlaceholder(part.message))
+                    is ImageMessage -> {
+                        val placeholder = "{{md_img_${markdownImages.size}}}"
+                        val image = if (part.isUrl && !part.path.isNullOrBlank()) {
+                            Command.MarkdownImage(
+                                placeholder = placeholder,
+                                data = part.path!!,
+                                isUrl = true,
+                            )
+                        } else {
+                            val base64 = if (part.data != null) {
+                                QQMsgUtil.byte2str(part.data)
+                            } else {
+                                QQMsgUtil.byte2str(runBlocking { TencentMarkdownUploader.readBytes(part) })
+                            }
+                            Command.MarkdownImage(
+                                placeholder = placeholder,
+                                data = base64,
+                                isUrl = false,
+                            )
+                        }
+                        markdownImages += image
+                        append("\n\n$placeholder\n\n")
+                    }
+                }
+            }
+        }
+        return Command.Response(
+            text = content,
+            image = null,
+            isUrl = false,
+            isMarkdown = true,
+            keyboard = keyboard,
+            markdownImages = markdownImages,
+        )
     }
 }
