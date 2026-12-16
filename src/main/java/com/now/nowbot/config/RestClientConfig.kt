@@ -239,6 +239,19 @@ class RestClientConfig(
                 .withJsonConverter(JacksonJsonHttpMessageConverter(config.objectMapper()))
         }
         .build()
+
+    /**
+     * 本地背景镜像站专用客户端：不走代理、不重试，避免镜像站未启动时拖慢背景指令的降级。
+     */
+    @Bean("backgroundRestClient")
+    fun backgroundRestClient(): RestClient =
+        noRetryClientBuilder(
+            HttpClients.custom()
+                .setDefaultRequestConfig(imageRequestConfig)
+                .setConnectionManager(imageConnectionPoolManager)
+                .build()
+        ).build()
+
     @Bean("tencentApiRestClient")
     fun tencentApiRestClient(config: QQImageApiConfig): RestClient = clientBuilder(httpClients)
         .baseUrl(config.apiUrl)

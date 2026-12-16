@@ -15,6 +15,12 @@ yumu:
   mirror: # 谱面镜像站的设定
     url: ~
     api: ~
+  background: # 谱面背景镜像站的设定
+    # 请求 GET {url}{endpoint}，endpoint 中的 {bid} 会替换为谱面 ID
+    url: ~
+    endpoint: "/api/beatmaps/{bid}/background"
+    # 请求头 Authentication: Bearer {token}
+    token: ~
   group:
     # osu! 新人杀手群
     killerGroup: -1
