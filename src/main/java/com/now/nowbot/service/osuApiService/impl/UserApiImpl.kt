@@ -132,6 +132,10 @@ import java.util.concurrent.CancellationException
         }
     }
 
+    override fun isBotTokenAvailable(): Boolean {
+        return base.isBotTokenAvailable()
+    }
+
     override fun syncUserToken(user: BindUser, isFirstTime: Boolean): String? {
         return base.syncUserToken(user, isFirstTime)
     }

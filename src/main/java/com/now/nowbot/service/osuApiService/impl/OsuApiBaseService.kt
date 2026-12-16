@@ -153,6 +153,20 @@ class OsuApiBaseService(
         return botAccessToken!!
     }
 
+    /**
+     * 实时检查当前机器是否有可用的机器人全局令牌。
+     * 令牌缺失或已过期时会尝试重新获取，获取失败返回 false，不抛出异常。
+     */
+    fun isBotTokenAvailable(): Boolean {
+        return try {
+            getBotToken()
+            true
+        } catch (e: Exception) {
+            log.warn("获取机器人全局令牌失败，当前没有可用的全局令牌：{}", e.message)
+            false
+        }
+    }
+
     private data class TokenResponse(
         @field:JsonProperty("access_token")
         val accessToken: String,

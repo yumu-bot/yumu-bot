@@ -33,6 +33,11 @@ interface OsuUserApiService {
     @CanIgnoreReturnValue
     fun getUserTokenOrBotToken(user: BindUser): String?
 
+    /**
+     * 实时检查当前机器是否有可用的机器人全局令牌。
+     */
+    fun isBotTokenAvailable(): Boolean
+
     fun syncUserToken(user: BindUser, isFirstTime: Boolean): String?
 
     fun applyBindUserDetails(user: BindUser)
