@@ -76,7 +76,10 @@ object YumuServer : YumuService {
 
         val api = TencentBotListener.safeOpenApi
         val markdown = if (api != null) {
-            val canUpload = imageList.isNotEmpty() && (imageList.size > 1 || textList.isNotEmpty()) &&
+            // 按钮(keyboard)只在 Markdown 消息上渲染, 带按钮的单图消息也必须转 Markdown
+            val hasKeyboard = messageChain.keyboard != null
+            val canUpload = imageList.isNotEmpty() &&
+                    (imageList.size > 1 || textList.isNotEmpty() || hasKeyboard) &&
                     messageChain.messageList.all { it is TextMessage || it is ImageMessage || it is KeyboardMessage }
             if (canUpload) runBlocking { TencentMarkdownUploader(api).upload(messageChain) } else null
         } else {

@@ -24,7 +24,7 @@ import java.util.*
  * 触发条件（任一不满足就返回 null，让 [YumuServer] 走原来的普通消息逻辑）：
  * - `yumu.qq-image.auto-markdown` 为 true；
  * - 素材接口可用（[TencentTransitApiService.isAvailable]）；
- * - 消息里至少有一张图片和一段文字（纯图片消息保持原样，避免影响出图命令）；
+ * - 消息里至少有一张图片，并且有文字或按钮（纯图片无按钮消息保持原样，避免影响出图命令）；
  * - 没有 Markdown / At / 语音 / 文件等 Markdown 表达不了的元素；
  * - 所有图片都能读出来并上传成功。
  *
@@ -78,8 +78,9 @@ class QQImageMarkdownConverter(
         val text = messages.filterIsInstance<TextMessage>()
             .joinToString("\n") { it.message.trim() }
             .trim()
-        // 纯图片消息保持原样; OAUTH_BIND_TIP 是绑定过期的占位符, 交给上层替换成提示
-        if (text.isEmpty() || text.contains(OAUTH_BIND_TIP)) return null
+        // 纯图片消息保持原样, 但带按钮时必须转 Markdown (按钮只在 Markdown 消息上渲染);
+        // OAUTH_BIND_TIP 是绑定过期的占位符, 交给上层替换成提示
+        if ((text.isEmpty() && chain.keyboard == null) || text.contains(OAUTH_BIND_TIP)) return null
 
         val parts = mutableListOf<String>()
         val imageIds = mutableListOf<String>()

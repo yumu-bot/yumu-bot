@@ -44,7 +44,8 @@ class TencentMessageSender(
                     )
                 }
 
-                images.size == 1 && text.isEmpty() -> ordinaryImage(images.single())
+                // 按钮只在 Markdown 消息上渲染, 带按钮的单图消息不能走普通图片消息
+                images.size == 1 && text.isEmpty() && chain.keyboard == null -> ordinaryImage(images.single())
                 else -> markdownMessage(TencentMarkdownUploader(api).upload(chain))
             }
         }
