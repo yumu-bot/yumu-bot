@@ -55,13 +55,25 @@ class AliasDao(
     fun getAliasesByNormalizedTitles(normalizedTitles: Collection<String>): Map<String, List<String>> {
         val keys = normalizedTitles.toSet()
 
-        // 缓存里只放「库里查到的标题」，所以 getIfPresent == null 就是还没查过的
-        val missed = keys.filter { aliasCache.getIfPresent(it) == null }
-
-        // 命中缓存的先收下，缺的那些等会儿一次 IN 查询补齐
         val result = HashMap<String, List<String>>(keys.size)
-        keys.forEach { cached ->
-            aliasCache.getIfPresent(cached)?.let { result[cached] = it }
+        val missed = ArrayList<String>()
+
+        // 每个 key 只读一次缓存。
+        //
+        // 这里不能再先读一次算 missed、再读一次填 result：如果同一个 key 在两次读取之间
+        // 刚好过期、被淘汰或被其他线程 invalidate，第一次读命中（不在 missed 里），
+        // 第二次读返回 null（不在 result 里），这个 key 就会既不回源数据库、也不在结果中，
+        // 最终被当成「没有别名」，表现为库里明明有别名、applyAlias 却拿不到。
+        keys.forEach { key ->
+            val cached = aliasCache.getIfPresent(key)
+
+            // 空列表一律当作未命中回源。否则一旦某个时刻把「还没有已审核别名」的标题
+            // 缓存成空列表，即使之后别名已经通过审核（或直接写库），在 TTL 内也会一直拿空。
+            if (cached != null && cached.isNotEmpty()) {
+                result[key] = cached
+            } else {
+                missed += key
+            }
         }
 
         if (missed.isNotEmpty()) {
@@ -71,7 +83,11 @@ class AliasDao(
 
                 // 直接拿查询结果填充返回值，绝不要在查完之后再从缓存回读
                 result[title.name] = aliases
-                aliasCache.put(title.name, aliases)
+
+                // 只缓存非空结果：空列表不进入缓存，避免负缓存把后续新增的别名挡在数据库外面
+                if (aliases.isNotEmpty()) {
+                    aliasCache.put(title.name, aliases)
+                }
             }
         }
 
