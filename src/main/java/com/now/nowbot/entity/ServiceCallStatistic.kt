@@ -126,4 +126,5 @@ class ServiceHeritage(
     val sids: List<Long>? = null,
     val uids: List<Long>? = null,
     val mids: List<Long>? = null,
+    val rids: List<Long>? = null,
 )

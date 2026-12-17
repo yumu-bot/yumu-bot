@@ -80,6 +80,14 @@ import java.time.LocalDateTime
         return serviceCallStatisticRepository.getLastAvailableMatchIDByGroup(groupID, from, to)
     }
 
+    fun getLastRoomID(
+        groupID: Long,
+        from: LocalDateTime,
+        to: LocalDateTime = LocalDateTime.now()
+    ): Long? {
+        return serviceCallStatisticRepository.getLastAvailableRoomIDByGroup(groupID, from, to)
+    }
+
     fun getLastBeatmapID(
         event: MessageEvent,
         name: String? = null,
@@ -145,12 +153,14 @@ import java.time.LocalDateTime
         val sids = node.get("sids")?.mapNotNull { it.asLong() }
         val uids = node.get("uids")?.mapNotNull { it.asLong() }
         val mids = node.get("mids")?.mapNotNull { it.asLong() }
+        val rids = node.get("rids")?.mapNotNull { it.asLong() }
 
         return ServiceHeritage(
             bids,
             sids,
             uids,
             mids,
+            rids,
         )
     }
 }

@@ -163,4 +163,20 @@ interface ServiceCallStatisticRepository : JpaRepository<ServiceCallStatistic, L
     ) fun getLastAvailableMatchIDByGroup(
         group: Long, from: LocalDateTime, to: LocalDateTime
     ): Long?
+
+    @Query(
+        value = """
+            SELECT (param -> 'rids' ->> 0)::bigint as first_rid
+            FROM service_call_stat
+            WHERE group_id = :group AND time BETWEEN :from AND :to
+                AND jsonb_exists(param, 'rids')
+                AND jsonb_typeof(param -> 'rids') = 'array'
+                AND jsonb_array_length(param -> 'rids') > 0
+                AND param -> 'rids' -> 0 IS NOT NULL
+                ORDER BY CASE WHEN jsonb_array_length(param -> 'rids') = 1 THEN 0 ELSE 1 END, time DESC
+            LIMIT 1;
+        """, nativeQuery = true
+    ) fun getLastAvailableRoomIDByGroup(
+        group: Long, from: LocalDateTime, to: LocalDateTime
+    ): Long?
 }

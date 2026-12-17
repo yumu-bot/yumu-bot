@@ -727,11 +727,9 @@ enum class Instruction(val pattern: Pattern) {
 
     MATCH_ROUND(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("(match)?\\s*rounds?", "ro")
-        appendMatchID()
-        appendSpace()
-        appendCaptureGroup("round", PATTERN_NUMBER, MORE)
-        appendSpace()
-        appendCaptureGroup("keyword", PATTERN_ANYTHING, MORE) // "[\\w\\s-_ %*()/|\\u4e00-\\u9fa5\\uf900-\\ufa2d]"
+        // 编号（m123 / r123 / mid=123 / rid=123 / 纯数字）和轮次、关键字都交给服务解析，
+        // 和 RA 一样使用剥离器，编号可以写在任意位置。
+        appendAny()
     }),
 
     MATCH_NOW(CommandPatternBuilder.create {

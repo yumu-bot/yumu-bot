@@ -372,7 +372,7 @@ class MatchListenerService(
             }
 
             val body = mapOf("match" to mr, "round" to round, "index" to mr.rounds.indexOf(round), "panel" to "RR")
-            renderAndReply(body, "F3")
+            renderAndReply(body, "F4")
         }
 
         private fun renderAndReply(param: Any, panelType: String, fallback: String? = null) {

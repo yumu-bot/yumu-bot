@@ -52,7 +52,9 @@ import kotlin.time.Duration.Companion.seconds
     data class MuRatingPanelParam(
         val match: Match,
         val param: MatchRating.RatingParam,
-        val isUU: Boolean = false
+        val isUU: Boolean = false,
+        /** 比赛数据是不是通过新版房间接口（getRoom）拿到的。 */
+        val isRoom: Boolean = false,
     )
 
     override fun isHandle(
@@ -108,7 +110,8 @@ import kotlin.time.Duration.Companion.seconds
         }
         return ServiceCallStatistic.building(event) {
             setParam(mapOf(
-                "mids" to listOf(mr.match.id),
+                // 按房间查到的结果记录房间编号，避免和真正的比赛编号混在同一个字段里
+                (if (param.isRoom) "rids" else "mids") to listOf(mr.match.id),
                 "uids" to mr.players.keys.distinct(),
                 "bids" to mr.rounds.map { it.beatmapID }.distinct(),
                 "sids" to mr.rounds.mapNotNull { it.beatmap?.beatmapsetID }.distinct(),
@@ -224,16 +227,25 @@ import kotlin.time.Duration.Companion.seconds
         ): MuRatingPanelParam {
             val parsed = parseMuRating(matcher.group(FLAG_ANY).orEmpty())
 
+            var target = parsed.target
+
             val matchID = parsed.matchID ?: dao?.getLastMatchID(
                 groupID = event.subject.contactID,
                 from = LocalDateTime.now().minusHours(24L)
-            ) ?: throw IllegalArgumentException.WrongException.MatchID()
+            ) ?: run {
+                // 最近 24 小时没有旧版比赛记录时，再按房间记录兜底
+                target = MatchTarget.ROOM
+                dao?.getLastRoomID(
+                    groupID = event.subject.contactID,
+                    from = LocalDateTime.now().minusHours(24L)
+                )
+            } ?: throw IllegalArgumentException.WrongException.MatchID()
 
             // 只有用户自己输入的编号才值得为歧义问一次；从群记录里翻出来的编号不打断用户
-            val match: Match = fetchMatch(
+            val (match, actualTarget) = fetchMatch(
                 event = event,
                 id = matchID,
-                target = parsed.target,
+                target = target,
                 matchApiService = matchApiService,
                 askWhenAmbiguous = allowAsk && parsed.matchID != null,
             )
@@ -248,6 +260,7 @@ import kotlin.time.Duration.Companion.seconds
                     rematch = parsed.rematch,
                 ),
                 isUU,
+                isRoom = actualTarget == MatchTarget.ROOM,
             )
         }
 
@@ -364,16 +377,16 @@ import kotlin.time.Duration.Companion.seconds
             target: MatchTarget?,
             matchApiService: OsuMatchApiService,
             askWhenAmbiguous: Boolean,
-        ): Match {
+        ): Pair<Match, MatchTarget> {
             when (target) {
                 MatchTarget.MATCH -> return try {
-                    matchApiService.getMatch(id, 10)
+                    matchApiService.getMatch(id, 10) to MatchTarget.MATCH
                 } catch (_: NetworkException.MatchException.NotFound) {
                     throw NoSuchElementException.Match(id)
                 }
 
                 MatchTarget.ROOM -> return try {
-                    matchApiService.getRoom(id, fetchAllEvents = true).toMatch()
+                    matchApiService.getRoom(id, fetchAllEvents = true).toMatch() to MatchTarget.ROOM
                 } catch (_: NetworkException.MatchException.NotFound) {
                     throw NoSuchElementException.Room(id)
                 }
@@ -399,8 +412,8 @@ import kotlin.time.Duration.Companion.seconds
 
             return try {
                 when (chosen) {
-                    MatchTarget.MATCH -> matchApiService.getMatch(id, 10)
-                    MatchTarget.ROOM -> matchApiService.getRoom(id, fetchAllEvents = true).toMatch()
+                    MatchTarget.MATCH -> matchApiService.getMatch(id, 10) to MatchTarget.MATCH
+                    MatchTarget.ROOM -> matchApiService.getRoom(id, fetchAllEvents = true).toMatch() to MatchTarget.ROOM
                 }
             } catch (_: NetworkException.MatchException.NotFound) {
                 // 探测和取数据之间比赛刚好过期

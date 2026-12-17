@@ -498,6 +498,8 @@ class ScoreApiImpl(
 
         // 空列表有概率是接口或代理抖动导致的空响应（会被 exchangeToBodies 解析成空列表），
         // 若直接返回，会让上层把第二页（BP101+）当成第一页展示，因此这里重试。
+        // 但玩家可能根本没有 100 条以上的 BP，offset 超出实际数量时返回空是正常现象，
+        // 只在请求一整页（limit == 100）时重试，避免对不存在的分页做无意义的重试和错误日志。
         for (attempt in 0..EMPTY_RETRY_TIMES) {
             bests = request { client ->
                 client.get()
@@ -513,7 +515,7 @@ class ScoreApiImpl(
                     .exchangeToBodies<LazerScore>()
             }
 
-            if (bests.isNotEmpty() || limit <= 0) break
+            if (bests.isNotEmpty() || limit != 100) break
 
             if (attempt < EMPTY_RETRY_TIMES) {
                 log.warn(
