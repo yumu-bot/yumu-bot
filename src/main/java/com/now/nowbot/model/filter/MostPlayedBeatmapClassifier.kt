@@ -115,24 +115,35 @@ enum class MostPlayedBeatmapClassifier(
             return when (filter) {
                 HOST -> fit(operator, s.creator, str)
 
-                MAPPER -> b.mappers.any { mapper -> fitMapper(operator, mapper, long, str) }
+                MAPPER -> fitAny(operator, b.mappers) { mapper, op -> fitMapper(op, mapper, long, str) }
 
                 GUEST -> {
-                    val isHost = (s.creatorID == long) || fit(operator, s.creator, str)
+                    val guests = b.mappers.filter { it.userID != s.creatorID }
 
-                    !isHost && b.mappers.any { mapper -> fitMapper(operator, mapper, long, str) }
+                    fitAny(operator, guests) { mapper, op -> fitMapper(op, mapper, long, str) }
                 }
 
                 BID -> fit(operator, b.beatmapID, long)
                 SID -> fit(operator, s.beatmapsetID, long)
-                TITLE -> (fit(operator, s.title, str) || fit(operator, s.titleUnicode, str))
-                ARTIST -> (fit(operator, s.artist, str) || fit(operator, s.artistUnicode, str))
+                TITLE -> fitAnyMatch(
+                    operator,
+                    { op -> fit(op, s.title, str) },
+                    { op -> fit(op, s.titleUnicode, str) },
+                )
+                ARTIST -> fitAnyMatch(
+                    operator,
+                    { op -> fit(op, s.artist, str) },
+                    { op -> fit(op, s.artistUnicode, str) },
+                )
                 SOURCE -> fit(operator, s.source, str)
-                ANY -> fit(operator, s.title, str)
-                        || fit(operator, s.titleUnicode, str)
-                        || fit(operator, s.artist, str)
-                        || fit(operator, s.artistUnicode, str)
-                        || fit(operator, s.source, str)
+                ANY -> fitAnyMatch(
+                    operator,
+                    { op -> fit(op, s.title, str) },
+                    { op -> fit(op, s.titleUnicode, str) },
+                    { op -> fit(op, s.artist, str) },
+                    { op -> fit(op, s.artistUnicode, str) },
+                    { op -> fit(op, s.source, str) },
+                )
                 DIFFICULTY -> fit(operator, b.difficultyName, str)
                 STAR -> fit(operator, b.starRating.toBigDecimal(), decimal)
                 LENGTH -> {

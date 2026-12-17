@@ -142,7 +142,7 @@ fun StripContext.hasCondition(classifiers: Collection<CommandClassifier>): Boole
  * 与 [ScoreClassifier] 的 `classify` 保持同一套语义：
  * - [StripContext.syntaxes] 的键为 `(分类器名, 运算符)`，值为该条件的所有取值；
  * - 同一个键下的多个值：范围型参数（DECIMAL/INTEGER/TIME）在 `>`、`>=`、`<`、`<=`、`!=`
- *   下取交集，在 `=`、`==` 下取并集；非范围型参数始终取并集；
+ *   下取交集，在 `=`、`==` 下取并集；非范围型参数在 `!=` 下取交集，其余取并集；
  * - 不同键之间始终取交集。
  *
  * 各分类器只需要提供 `fit(item, operator, classifier, condition)` 即可复用这套规则。
@@ -194,8 +194,8 @@ private fun <T, C : CommandClassifier> parseClassifyPredicates(
 
         if (conditions.isEmpty()) continue
 
-        val intersection = classifier.valueType.isRangeType &&
-            operator != Operator.EQ && operator != Operator.XQ
+        val intersection = operator == Operator.NE ||
+            (classifier.valueType.isRangeType && operator != Operator.EQ && operator != Operator.XQ)
 
         predicates.add { item ->
             if (intersection) {
@@ -344,19 +344,55 @@ private fun compareDecimals(
     }
 }
 
+/**
+ * 对一组候选值使用同一个条件匹配。
+ *
+ * `!=` 表示「没有任何一个候选值匹配」，因此这里用 `none { fit(EQ, ...) }`，
+ * 而不是 `any { fit(NE, ...) }`（后者只要有一个候选值不匹配就会通过）。
+ */
+internal fun <T> fitAny(
+    operator: Operator,
+    items: Iterable<T>,
+    match: (T, Operator) -> Boolean,
+): Boolean {
+    return if (operator == Operator.NE) {
+        items.none { match(it, Operator.EQ) }
+    } else {
+        items.any { match(it, operator) }
+    }
+}
+
+/**
+ * 多个字段/条件分组之间默认取并集；`!=` 时取「没有任何一组匹配」。
+ */
+internal fun fitAnyMatch(
+    operator: Operator,
+    vararg matches: (Operator) -> Boolean,
+): Boolean {
+    return if (operator == Operator.NE) {
+        matches.none { it(Operator.EQ) }
+    } else {
+        matches.any { it(operator) }
+    }
+}
+
 fun fitTags(operator: Operator, tags: String, to: String): Boolean {
-    if (tags.isBlank() || to.isBlank()) return false
+    if (to.isBlank()) return false
 
     val tagList = tags.replace('_', ' ')
         .split(REGEX_SPACE_MORE)
         .filter { it.isNotEmpty() }
+
+    // 空标签列表不包含任何值：>= 等条件不成立，但 != 应成立
+    if (tagList.isEmpty()) return operator == Operator.NE
+
     val toList = to.split(REGEX_SPACE_MORE)
         .filter { it.isNotEmpty() }
 
     return when {
         toList.size == 1 -> {
             val target = toList.first()
-            tagList.any { tag -> fit(operator, tag, target) }
+            fitAny(operator, tagList) { tag, op -> fit(op, tag, target) }
         }
 
         else -> {
@@ -371,11 +407,13 @@ fun fitTags(operator: Operator, tags: String, to: String): Boolean {
  * @param aliases 谱面集上挂的别名列表；为 null 或空时视为不匹配
  */
 fun fitAlias(operator: Operator, aliases: List<String>?, string: String): Boolean {
-    if (aliases.isNullOrEmpty()) return false
+    if (aliases.isNullOrEmpty()) return operator == Operator.NE
 
     val to = string.formatted().removeParticle()
 
-    return aliases.any { alias -> fit(operator, alias.formatted().removeParticle(), to) }
+    return fitAny(operator, aliases) { alias, op ->
+        fit(op, alias.formatted().removeParticle(), to)
+    }
 }
 
 /**
@@ -384,7 +422,11 @@ fun fitAlias(operator: Operator, aliases: List<String>?, string: String): Boolea
  * 只有输入了 UID 时才比较 UID，用户名始终参与比较，因此 `c=名字` 和 `c=123456` 都能命中。
  */
 internal fun fitMapper(operator: Operator, mapper: IDUser, long: Long, str: String): Boolean {
-    return (long > 0L && fit(operator, mapper.userID, long)) || fit(operator, mapper.username, str)
+    return if (operator == Operator.NE) {
+        !((long > 0L && fit(Operator.EQ, mapper.userID, long)) || fit(Operator.EQ, mapper.username, str))
+    } else {
+        (long > 0L && fit(operator, mapper.userID, long)) || fit(operator, mapper.username, str)
+    }
 }
 
 /**

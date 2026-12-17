@@ -120,89 +120,72 @@ enum class BeatmapsetFilter(@param:Language("RegExp") val regex: Regex) {
                 MAPPER -> if (bs.isEmpty()) {
                     fit(operator, s.creator, str)
                 } else {
-                    bs.any { beatmap ->
-                        beatmap.mappers.any { mapper -> fitMapper(operator, mapper, long, str) }
+                    fitAny(operator, bs.flatMap { it.mappers }) { mapper, op ->
+                        fitMapper(op, mapper, long, str)
                     }
                 }
 
                 GUEST -> if (bs.isEmpty()) {
-                    false
+                    operator == Operator.NE
                 } else {
-                    val isHost = (s.creatorID == long) || fit(operator, s.creator, str)
-
-                    !isHost && bs.any { beatmap ->
-                        beatmap.mappers.any { mapper -> fitMapper(operator, mapper, long, str) }
+                    val guests = bs.flatMap { beatmap ->
+                        beatmap.mappers.filter { it.userID != s.creatorID }
                     }
+
+                    fitAny(operator, guests) { mapper, op -> fitMapper(op, mapper, long, str) }
                 }
                 
-                BID -> bs.map {
-                    fit(operator, it.beatmapID, long)
-                }.contains(true)
+                BID -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.beatmapID, long) }
                 SID -> fit(operator, s.beatmapsetID, long)
-                TITLE -> fit(operator, s.title, str) || fit(operator, s.titleUnicode, str)
-                ARTIST -> fit(operator, s.artist, str) || fit(operator, s.artistUnicode, str)
+                TITLE -> fitAnyMatch(
+                    operator,
+                    { op -> fit(op, s.title, str) },
+                    { op -> fit(op, s.titleUnicode, str) },
+                )
+                ARTIST -> fitAnyMatch(
+                    operator,
+                    { op -> fit(op, s.artist, str) },
+                    { op -> fit(op, s.artistUnicode, str) },
+                )
                 SOURCE -> fit(operator, s.source, str)
                 TAG -> fitTags(operator, s.tags, str)
 
-                ANY -> {
-                    fitTags(operator, s.tags, str)
-                            || fit(operator, s.title, str)
-                            || fit(operator, s.titleUnicode, str)
-                            || fit(operator, s.artist, str)
-                            || fit(operator, s.artistUnicode, str)
-                            || fit(operator, s.source, str)
-                }
+                ANY -> fitAnyMatch(
+                    operator,
+                    { op -> fitTags(op, s.tags, str) },
+                    { op -> fit(op, s.title, str) },
+                    { op -> fit(op, s.titleUnicode, str) },
+                    { op -> fit(op, s.artist, str) },
+                    { op -> fit(op, s.artistUnicode, str) },
+                    { op -> fit(op, s.source, str) },
+                )
                 GENRE -> fit(operator, s.genreID.toInt(), OsuGenre.getByte(str)?.toInt() ?: return false)
                 LANGUAGE -> fit(operator, s.languageID.toInt(), OsuLanguage.getByte(str)?.toInt() ?: return false)
-                DIFFICULTY -> bs.map {
-                    fit(operator, it.difficultyName, str)
-                }.contains(true)
-                STAR -> bs.map {
-                    fit(operator, it.starRating.toBigDecimal(), decimal)
-                }.contains(true)
-                MODE -> bs.map {
-                    fit(operator, it.modeInt!!, str.toOsuMode().modeValue)
-                }.contains(true)
-                CATEGORY -> bs.map {
-                    fit(operator, it.ranked, DataUtil.getStatusByte(str) ?: return false)
-                }.contains(true)
-                AR -> bs.map {
-                    fit(operator, it.ar?.toBigDecimal(), decimal)
-                }.contains(true)
-                CS -> bs.map {
-                    fit(operator, it.cs?.toBigDecimal(), decimal)
-                }.contains(true)
-                OD -> bs.map {
-                    fit(operator, it.od?.toBigDecimal(), decimal)
-                }.contains(true)
-                HP -> bs.map {
-                    fit(operator, it.hp?.toBigDecimal(), decimal)
-                }.contains(true)
+                DIFFICULTY -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.difficultyName, str) }
+                STAR -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.starRating.toBigDecimal(), decimal) }
+                MODE -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.modeInt!!, str.toOsuMode().modeValue) }
+                CATEGORY -> {
+                    val status = DataUtil.getStatusByte(str) ?: return false
+
+                    fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.ranked, status) }
+                }
+                AR -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.ar?.toBigDecimal(), decimal) }
+                CS -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.cs?.toBigDecimal(), decimal) }
+                OD -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.od?.toBigDecimal(), decimal) }
+                HP -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.hp?.toBigDecimal(), decimal) }
                 LENGTH -> {
                     val seconds = TimeParser.parseDurationSeconds(str)
 
-                    bs.map {
-                        fit(operator, it.totalLength.toLong(), seconds)
-                    }.contains(true)
+                    fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.totalLength.toLong(), seconds) }
                 }
-                BPM -> bs.map {
-                    fit(operator, it.bpm, decimal)
-                }.contains(true)
-                CIRCLE -> bs.map {
-                    fit(operator, it.circles!!.toLong(), long)
-                }.contains(true)
-                SLIDER -> bs.map {
-                    fit(operator, it.sliders!!.toLong(), long)
-                }.contains(true)
-                SPINNER -> bs.map {
-                    fit(operator, it.spinners!!.toLong(), long)
-                }.contains(true)
-                TOTAL -> {
-                    bs.map {
-                        val total = it.totalNotes
+                BPM -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.bpm, decimal) }
+                CIRCLE -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.circles!!.toLong(), long) }
+                SLIDER -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.sliders!!.toLong(), long) }
+                SPINNER -> fitAny(operator, bs) { beatmap, op -> fit(op, beatmap.spinners!!.toLong(), long) }
+                TOTAL -> fitAny(operator, bs) { beatmap, op ->
+                    val total = beatmap.totalNotes
 
-                        total != 0 && fit(operator, total, long)
-                    }.contains(true)
+                    total != 0 && fit(op, total, long)
                 }
                 CREATED_TIME -> fitTime(operator, s.submittedDate.atZoneSameInstant(ZoneOffset.UTC).toEpochSecond(), str)
                 RANKED_TIME -> fitTime(operator, s.rankedDate?.atZoneSameInstant(ZoneOffset.UTC)?.toEpochSecond() ?: return false, str)

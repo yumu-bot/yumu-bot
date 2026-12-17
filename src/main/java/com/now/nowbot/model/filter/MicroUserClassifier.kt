@@ -158,12 +158,18 @@ enum class MicroUserClassifier(
                 }
                 MUTUAL -> fit(operator, it.isMutual, boolean)
                 TEAM -> if (long >= 0L) {
-                    fit(operator, it.team?.id?.toLong(), long)
-                            || fit(operator, it.team?.name, str)
-                            || fit(operator, it.team?.shortName, str)
+                    fitAnyMatch(
+                        operator,
+                        { op -> fit(op, it.team?.id?.toLong(), long) },
+                        { op -> fit(op, it.team?.name, str) },
+                        { op -> fit(op, it.team?.shortName, str) },
+                    )
                 } else {
-                    fit(operator, it.team?.name, str)
-                            || fit(operator, it.team?.shortName, str)
+                    fitAnyMatch(
+                        operator,
+                        { op -> fit(op, it.team?.name, str) },
+                        { op -> fit(op, it.team?.shortName, str) },
+                    )
                 }
 
                 SUPPORT_LEVEL -> fit(operator, (it.supportLevel ?: (-1).toByte()).toLong(), long)

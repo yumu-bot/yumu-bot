@@ -219,11 +219,12 @@ enum class ScoreClassifier(
          * 将 [StripContext.syntaxes] 解析为一组可复用的谓词函数 (Score -> Boolean)。
          *
          * 同一个键（同一分类器 + 同一运算符）下的多个值：
+         * - 运算符为 `!=` 时取交集，例如 `title!=A title!=B` 表示同时排除 A 和 B；
          * - 范围型（[FilterValueType.DECIMAL]、[FilterValueType.INTEGER]、[FilterValueType.TIME]）
-         *   且运算符为 `>`、`>=`、`<`、`<=`、`!=` 时取交集，
+         *   且运算符为 `>`、`>=`、`<`、`<=` 时取交集，
          *   例如 `pp>=600 pp>=700` 等价于 `pp>=700`；
          * - 范围型但运算符为 `=`、`==` 时取并集，例如 `bid=1 bid=2` 表示两个谱面都可以；
-         * - 非范围型始终取并集，例如 `title=A title=B`、`mod=HD mod=HR`。
+         * - 其他非范围型取并集，例如 `title=A title=B`、`mod=HD mod=HR`。
          *
          * 不同键各生成一个谓词，最终在 [classify] 中取交集。
          */
@@ -239,8 +240,8 @@ enum class ScoreClassifier(
 
                 if (conditions.isEmpty()) continue
 
-                val intersection = filter.valueType.isRangeType &&
-                    operator != Operator.EQ && operator != Operator.XQ
+                val intersection = operator == Operator.NE ||
+                    (filter.valueType.isRangeType && operator != Operator.EQ && operator != Operator.XQ)
 
                 predicates.add { score ->
                     if (intersection) {
@@ -265,59 +266,58 @@ enum class ScoreClassifier(
                 HOST -> fit(operator, it.beatmapset.creator, str)
 
                 MAPPER -> if (it.beatmap.owners.isNullOrEmpty().not()) {
-                    if (long > 0L) {
-                        val ids = it.beatmap.owners!!.map { fit(operator, it.userID, long) }.toSet()
-                        val names = it.beatmap.owners!!.map { fit(operator, it.username, str) }.toSet()
-
-                        ids.contains(element = true) || names.contains(element = true)
-                    } else {
-                        val names = it.beatmap.owners!!.map { fit(operator, it.username, str) }.toSet()
-
-                        names.contains(element = true)
+                    fitAny(operator, it.beatmap.owners!!) { owner, op ->
+                        fitMapper(op, owner, long, str)
                     }
                 } else {
                     fit(operator, it.beatmapset.creator, str)
                 }
 
                 GUEST -> if (it.beatmap.owners.isNullOrEmpty().not()) {
-                    val isHost = (it.beatmapset.creatorID == long) || fit(operator, it.beatmapset.creator, str)
+                    val guests = it.beatmap.owners!!.filter { owner ->
+                        owner.userID != it.beatmapset.creatorID
+                    }
 
-                    !isHost && if (long > 0L) {
-                        val ids = it.beatmap.owners!!.map { fit(operator, it.userID, long) }.toSet()
-                        val names = it.beatmap.owners!!.map { fit(operator, it.username, str) }.toSet()
-
-                        ids.contains(element = true) || names.contains(element = true)
-                    } else {
-                        val names = it.beatmap.owners!!.map { fit(operator, it.username, str) }.toSet()
-
-                        names.contains(element = true)
+                    fitAny(operator, guests) { owner, op ->
+                        fitMapper(op, owner, long, str)
                     }
                 } else {
                     false
                 }
 
-                PLAYER -> fit(operator, it.userID, long) || fit(operator, it.user.username, str)
+                PLAYER -> fitAnyMatch(
+                    operator,
+                    { op -> fit(op, it.userID, long) },
+                    { op -> fit(op, it.user.username, str) },
+                )
 
                 BID -> fit(operator, it.beatmapID, long)
                 SID -> fit(operator, it.beatmapset.beatmapsetID, long)
                 SCORE_ID -> fit(operator, it.scoreID, long)
-                TITLE -> (fitAlias(operator, it.beatmapset.aliases, condition.string)
-                        || fit(operator, it.beatmapset.title, str)
-                        || fit(operator, it.beatmapset.titleUnicode, str))
-                ARTIST -> (fit(operator, it.beatmapset.artist, str)
-                        || fit(operator, it.beatmapset.artistUnicode, str))
+                TITLE -> fitAnyMatch(
+                    operator,
+                    { op -> fitAlias(op, it.beatmapset.aliases, condition.string) },
+                    { op -> fit(op, it.beatmapset.title, str) },
+                    { op -> fit(op, it.beatmapset.titleUnicode, str) },
+                )
+                ARTIST -> fitAnyMatch(
+                    operator,
+                    { op -> fit(op, it.beatmapset.artist, str) },
+                    { op -> fit(op, it.beatmapset.artistUnicode, str) },
+                )
                 SOURCE -> fit(operator, it.beatmapset.source, str)
                 TAG -> fitTags(operator, it.beatmapset.tags, str)
 
-                ANY -> {
-                    fitAlias(operator, it.beatmapset.aliases, condition.string)
-                            || fitTags(operator, it.beatmapset.tags, str)
-                            || fit(operator, it.beatmapset.title, str)
-                            || fit(operator, it.beatmapset.titleUnicode, str)
-                            || fit(operator, it.beatmapset.artist, str)
-                            || fit(operator, it.beatmapset.artistUnicode, str)
-                            || fit(operator, it.beatmapset.source, str)
-                }
+                ANY -> fitAnyMatch(
+                    operator,
+                    { op -> fitAlias(op, it.beatmapset.aliases, condition.string) },
+                    { op -> fitTags(op, it.beatmapset.tags, str) },
+                    { op -> fit(op, it.beatmapset.title, str) },
+                    { op -> fit(op, it.beatmapset.titleUnicode, str) },
+                    { op -> fit(op, it.beatmapset.artist, str) },
+                    { op -> fit(op, it.beatmapset.artistUnicode, str) },
+                    { op -> fit(op, it.beatmapset.source, str) },
+                )
 
                 GENRE -> fit(operator, it.beatmapset.genreID.toInt(), OsuGenre.getByte(str)?.toInt() ?: return false)
                 LANGUAGE -> fit(operator, it.beatmapset.languageID.toInt(), OsuLanguage.getByte(str)?.toInt() ?: return false)
