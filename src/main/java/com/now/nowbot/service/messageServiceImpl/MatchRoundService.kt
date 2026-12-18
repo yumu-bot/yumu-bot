@@ -15,10 +15,10 @@ import com.now.nowbot.service.MessageService.DataValue
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
 import com.now.nowbot.service.osuApiService.OsuMatchApiService
-import com.now.nowbot.throwable.botException.MatchRoundException
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NetworkException
+import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.BeatmapUtil
 import com.now.nowbot.util.Instruction
 import com.now.nowbot.util.MatchUtil.toMatch
@@ -65,7 +65,7 @@ import java.util.regex.Matcher
                 groupID = event.subject.contactID,
                 from = LocalDateTime.now().minusHours(24L)
             )
-        } ?: throw MatchRoundException(MatchRoundException.Type.MR_MatchID_NotFound)
+        } ?: throw NoSuchElementException.MatchOrRoom()
 
         val mrParam = getParam(matchID, parsed.round, parsed.keyword, target)
 
@@ -116,7 +116,7 @@ import java.util.regex.Matcher
         }
     }
 
-    @Throws(MatchRoundException::class) fun getParam(
+    fun getParam(
         matchID: Long,
         index: Int,
         keyword: String?,
@@ -137,7 +137,7 @@ import java.util.regex.Matcher
         val rounds = mr.rounds
 
         if (rounds.isEmpty()) {
-            throw MatchRoundException(MatchRoundException.Type.MR_Round_Empty)
+            throw NoSuchElementException.MatchRound()
         }
 
         if (i < 0 || i >= rounds.size) {
@@ -147,12 +147,12 @@ import java.util.regex.Matcher
                 // 没有指定轮次时默认取最后一场
                 rounds.lastIndex
             } else {
-                throw MatchRoundException(MatchRoundException.Type.MR_Round_NotFound)
+                throw NoSuchElementException.MatchRoundSelected(i)
             }
         }
 
         if (i == -1 && hasKeyword) {
-            throw MatchRoundException(MatchRoundException.Type.MR_KeyWord_NotFound)
+            throw NoSuchElementException.MatchRoundKeyword()
         }
 
         val round = rounds[i]
@@ -207,7 +207,7 @@ import java.util.regex.Matcher
         if (explicit != null) {
             target = if (explicitMatchID != null) MatchTarget.MATCH else MatchTarget.ROOM
             matchID = explicit.toLongOrNull()
-                ?: throw MatchRoundException(MatchRoundException.Type.MR_MatchID_RangeError)
+                ?: throw IllegalArgumentException.ExceedException.MatchID()
         }
 
         var rest = context.text.trim()
@@ -217,7 +217,7 @@ import java.util.regex.Matcher
             val (first, after) = splitFirst(rest)
             if (first.all { it.isDigit() }) {
                 matchID = first.toLongOrNull()
-                    ?: throw MatchRoundException(MatchRoundException.Type.MR_MatchID_RangeError)
+                    ?: throw IllegalArgumentException.ExceedException.MatchID()
                 rest = after.orEmpty()
             }
         }
@@ -229,7 +229,7 @@ import java.util.regex.Matcher
             val (first, after) = splitFirst(rest)
             if (first.all { it.isDigit() }) {
                 round = first.toIntOrNull()?.minus(1)
-                    ?: throw MatchRoundException(MatchRoundException.Type.MR_Round_RangeError)
+                    ?: throw NoSuchElementException.MatchRound()
                 keyword = after
             } else {
                 keyword = rest
@@ -257,13 +257,13 @@ import java.util.regex.Matcher
             MatchTarget.MATCH -> return try {
                 matchApiService.getMatch(id, 10) to MatchTarget.MATCH
             } catch (_: NetworkException.MatchException.NotFound) {
-                throw MatchRoundException(MatchRoundException.Type.MR_MatchID_NotFound)
+                throw NoSuchElementException.Match(id)
             }
 
             MatchTarget.ROOM -> return try {
                 matchApiService.getRoom(id, fetchAllEvents = true).toMatch() to MatchTarget.ROOM
             } catch (_: NetworkException.MatchException.NotFound) {
-                throw MatchRoundException(MatchRoundException.Type.MR_MatchID_NotFound)
+                throw NoSuchElementException.Room(id)
             }
 
             null -> {}
@@ -275,7 +275,7 @@ import java.util.regex.Matcher
             try {
                 matchApiService.getRoom(id, fetchAllEvents = true).toMatch() to MatchTarget.ROOM
             } catch (_: NetworkException.MatchException.NotFound) {
-                throw MatchRoundException(MatchRoundException.Type.MR_MatchID_NotFound)
+                throw NoSuchElementException.Room(id)
             }
         }
     }

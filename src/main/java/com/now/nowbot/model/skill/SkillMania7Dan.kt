@@ -61,12 +61,12 @@ object SkillMania7Dan {
             danName = "underjoy",
             metric = Metric.LN_MEAN,
             grades = listOf(
-                "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+                "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
                 "11 Yoake", "12 Yuugure", "13 Yoru",
             ),
-            levels = (1..13).map { it.toDouble() },
+            levels = (0..13).map { it.toDouble() },
             values = listOf(
-                3.5, 4.5, 5.5, 5.8, 6.2, 6.4, 6.7, 7.0, 7.3, 7.6,
+                0.0, 3.5, 4.5, 5.5, 5.8, 6.2, 6.4, 6.7, 7.0, 7.3, 7.6,
                 8.0, 8.2, 8.4,
             ),
         ),

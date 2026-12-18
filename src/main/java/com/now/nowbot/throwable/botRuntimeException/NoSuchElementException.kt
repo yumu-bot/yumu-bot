@@ -148,14 +148,22 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
     /**
      * 纯数字的编号在旧版比赛和新版房间两边都没查到。
      */
-    class MatchOrRoom(id: Any):
-        NoSuchElementException("""
+    class MatchOrRoom(id: Any? = null):
+        NoSuchElementException(
+            if (id == null) "没有找到比赛和房间。"
+            else """
             没有找到编号为 $id 的比赛，也没有找到同编号的房间。
             请检查编号是否正确、记录是否已经过期！
         """.trimIndent())
 
     class MatchRound:
         NoSuchElementException("没有找到比赛里的对局。")
+
+    class MatchRoundSelected(round: Any):
+        NoSuchElementException("没有找到比赛里的对局 $round。")
+
+    class MatchRoundKeyword:
+        NoSuchElementException("没有找到含有此关键字的对局...")
 
     class MostPlayed:
         NoSuchElementException("没有找到您的最多游玩谱面。")

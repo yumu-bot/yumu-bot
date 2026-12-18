@@ -16,6 +16,9 @@ open class IllegalArgumentException(message: String?): TipsRuntimeException(mess
         class StarRating:
             WrongException("可能这个是特殊图？还是说你在滥用功能...")
 
+        class MatchID:
+            WrongException("输入的房间号范围错误！")
+
         /*
         class FilteredScore(count: Int?):
             ExceedException("符合筛选要求的成绩太多了${if (count == null) "" else "($count 个)"}！请缩小查询范围。")
