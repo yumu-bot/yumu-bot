@@ -20,6 +20,8 @@ import com.now.nowbot.qq.message.MessageChain.MessageChainBuilder
 import com.now.nowbot.qq.tencent.TencentMessageService
 import com.now.nowbot.service.ImageService
 import com.now.nowbot.service.MessageService
+import com.now.nowbot.service.RecoverableManager
+import com.now.nowbot.service.RecoverableResumeResult
 import com.now.nowbot.service.RecoverableService
 import com.now.nowbot.service.messageServiceImpl.GuessService.GuessGame.Hint.*
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
@@ -72,13 +74,17 @@ class GuessService(
     private val groupDao: GroupDao,
     private val guessDao: GuessDao,
     private val botContainer: BotContainer,
+    private val recoverableManager: RecoverableManager,
 ): MessageService<GuessService.GuessParam>, TencentMessageService<GuessService.GuessParam>, RecoverableService {
     private val rebootNotification = CompletableFuture<Void>()
     private val rebootNotificationStarted = AtomicBoolean(false)
+    private val recoverableLock = Any()
 
     companion object {
         private val KALEI_DX_SCOPE = CoroutineScope(Dispatchers.IO + SupervisorJob())
         private val CURRENT_GAMES = ConcurrentHashMap<Long, GuessGame>()
+        /** 已经完整恢复过的猜歌；恢复过程中的任务结束由 resume 末尾统一校准快照。 */
+        private val managedRecoverableIDs = ConcurrentHashMap.newKeySet<Long>()
 
         // 1. 括号匹配正则（支持圆括号、方括号、尖括号等）
         private val BRACKET_REGEX = Regex("[(\\[<【{《].*?[》})\\]>】]")
@@ -393,6 +399,7 @@ class GuessService(
 
             if (game.timeout) {
                 iterator.remove()
+                onGameFinished(game)
 
                 // 结算需要渲染并上传结果图，比较耗时，不能卡住共用的调度线程
                 KALEI_DX_SCOPE.launch {
@@ -453,6 +460,9 @@ class GuessService(
         val mode: OsuMode = user.mode,
         val startTime: LocalDateTime = LocalDateTime.now(),
     ) {
+        /** 从数据库快照恢复出来时所属的 Recoverable 记录；运行期间新建的游戏为空。 */
+        var recoverableID: Long? = null
+
         val revealedLetters: ConcurrentHashMap.KeySetView<Char, Boolean> = ConcurrentHashMap.newKeySet<Char>()
         val standardisedLetters: ConcurrentHashMap.KeySetView<String, Boolean> = ConcurrentHashMap.newKeySet<String>()
 
@@ -1309,7 +1319,9 @@ class GuessService(
             game.event.replyGuess(game, text)
         }
 
-        CURRENT_GAMES.remove(this.subject.contactID)
+        if (CURRENT_GAMES.remove(this.subject.contactID, game)) {
+            onGameFinished(game)
+        }
 
         // 没猜出，或是根本没猜的就不放进去了
         return if (decryptedSetIDs.isNotEmpty()) {
@@ -1370,9 +1382,18 @@ class GuessService(
     }
 
     override fun pause(current: RecoverableService): Recoverable? {
-        if (CURRENT_GAMES.isEmpty()) return null
+        return buildSnapshot(CURRENT_GAMES.entries.toList())
+    }
 
-        val games = CURRENT_GAMES.map { (groupID, game) ->
+    /**
+     * 把仍在运行的一组猜歌压缩成停机快照。
+     *
+     * [entries] 只会传入属于同一个 Recoverable 记录的猜歌，供部分任务结束时刷新使用。
+     */
+    private fun buildSnapshot(entries: Collection<Map.Entry<Long, GuessGame>>): Recoverable? {
+        if (entries.isEmpty()) return null
+
+        val games = entries.map { (groupID, game) ->
             GuessGameSnapshot(
                 groupID = groupID,
                 botID = game.event.bot?.getBotID(),
@@ -1405,6 +1426,29 @@ class GuessService(
         )
     }
 
+    /**
+     * 猜歌自然结束（猜完、手动结束、超时）后同步 Recoverable 记录。
+     *
+     * 同一个快照里还有别的猜歌在运行时，只刷新 param 去掉已经结束的猜歌；
+     * 最后一个猜歌也结束时把记录标记为 FINISHED，避免下次启动把它恢复回来。
+     */
+    private fun onGameFinished(game: GuessGame) {
+        val taskID = game.recoverableID ?: return
+
+        synchronized(recoverableLock) {
+            if (taskID !in managedRecoverableIDs) return@synchronized
+
+            val remaining = CURRENT_GAMES.entries.filter { it.value.recoverableID == taskID }
+            if (remaining.isEmpty()) {
+                recoverableManager.finish(taskID)
+                managedRecoverableIDs.remove(taskID)
+            } else {
+                val snapshot = buildSnapshot(remaining) ?: return@synchronized
+                recoverableManager.updateSnapshot(taskID, snapshot)
+            }
+        }
+    }
+
     override fun targetGroups(recoverable: Recoverable): Set<Long> {
         val state = recoverable.param
             ?.let { JacksonUtil.parseObject<GuessState>(it) }
@@ -1413,14 +1457,23 @@ class GuessService(
         return state.games.map { it.groupID }.toSet()
     }
 
-    override fun resume(recoverable: Recoverable): Boolean {
+    override fun resume(recoverable: Recoverable): RecoverableResumeResult {
         val state = recoverable.param
             ?.let { JacksonUtil.parseObject<GuessState>(it) }
-            ?: return false
-        if (state.games.isEmpty()) return true
-        var restored = 0
+            ?: return RecoverableResumeResult.RETRY
+        if (state.games.isEmpty()) return RecoverableResumeResult.FINISHED
+
+        // 先构造出全部猜歌，全部成功后再一起放进 CURRENT_GAMES。
+        // 这样可以避免部分恢复后重试时重复恢复，也不会对未恢复的任务误写快照。
+        val pending = mutableListOf<Pair<Long, GuessGame>>()
 
         for (snapshot in state.games) {
+            val existing = CURRENT_GAMES[snapshot.groupID]
+            if (existing != null) {
+                log.warn("猜歌恢复：群 {} 已经有进行中的猜歌，跳过", snapshot.groupID)
+                continue
+            }
+
             val event = RecoverableService.restoreGroupMessageEvent(
                 botContainer = botContainer,
                 botID = snapshot.botID,
@@ -1507,19 +1560,39 @@ class GuessService(
                 ?: startTime
             game.reminded.set(snapshot.reminded)
 
-            if (CURRENT_GAMES.putIfAbsent(snapshot.groupID, game) != null) {
-                log.warn("猜歌恢复：群 {} 已经有进行中的猜歌，跳过", snapshot.groupID)
-                continue
+            pending.add(snapshot.groupID to game)
+        }
+
+        if (pending.size != state.games.size) return RecoverableResumeResult.RETRY
+
+        val inserted = mutableListOf<Pair<Long, GuessGame>>()
+        for ((groupID, game) in pending) {
+            if (CURRENT_GAMES.putIfAbsent(groupID, game) != null) {
+                inserted.forEach { (gid, g) -> CURRENT_GAMES.remove(gid, g) }
+                log.warn("猜歌恢复：群 {} 已经有进行中的猜歌，回滚本次恢复", groupID)
+                return RecoverableResumeResult.RETRY
             }
-
-            restored++
+            inserted.add(groupID to game)
         }
 
-        if (restored > 0) {
-            log.info("猜歌恢复：成功恢复 {}/{} 个任务", restored, state.games.size)
+        inserted.forEach { (_, game) -> game.recoverableID = recoverable.id }
+        log.info("猜歌恢复：成功恢复 {}/{} 个任务", inserted.size, state.games.size)
+
+        val taskID = recoverable.id ?: return RecoverableResumeResult.RESUMED
+        synchronized(recoverableLock) {
+            val remaining = buildSnapshot(
+                CURRENT_GAMES.entries.filter { it.value.recoverableID == taskID }
+            )
+            if (remaining == null) {
+                return RecoverableResumeResult.FINISHED
+            }
+            if (remaining.param != recoverable.param) {
+                recoverableManager.updateSnapshot(taskID, remaining)
+            }
+            managedRecoverableIDs.add(taskID)
         }
 
-        return restored == state.games.size
+        return RecoverableResumeResult.RESUMED
     }
 
     private fun LocalDateTime.toEpochMillis(): Long {

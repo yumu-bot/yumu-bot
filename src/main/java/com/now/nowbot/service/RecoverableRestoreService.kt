@@ -146,6 +146,14 @@ class RecoverableRestoreService(
      */
     fun isRestored(id: Long): Boolean = id in restoredIDs
 
+    /**
+     * 任务已经进入终态，之后不需要再按“已恢复任务”对待。
+     */
+    fun forget(id: Long) {
+        restoredIDs.remove(id)
+        queuedIDs.remove(id)
+    }
+
     fun shutdown() {
         if (running.compareAndSet(true, false)) {
             if (instance === this) {
@@ -388,12 +396,23 @@ class RecoverableRestoreService(
                 return
             }
 
-            if (service.resume(job.task)) {
-                recoverableDao.updateStatus(taskID, RecoverableStatus.RUNNING)
-                restoredIDs.add(taskID)
-                log.info("可恢复任务恢复成功: id={}, name={}", taskID, job.task.name)
-            } else {
-                retry(job, "服务拒绝恢复")
+            when (service.resume(job.task)) {
+                RecoverableResumeResult.RESUMED -> {
+                    if (recoverableDao.updateStatus(taskID, RecoverableStatus.RUNNING)) {
+                        restoredIDs.add(taskID)
+                        log.info("可恢复任务恢复成功: id={}, name={}", taskID, job.task.name)
+                    } else {
+                        // 恢复期间任务已经自己结束并被标记完成，不能再改回 RUNNING。
+                        log.info("可恢复任务在恢复期间已结束: id={}, name={}", taskID, job.task.name)
+                    }
+                }
+
+                RecoverableResumeResult.FINISHED -> {
+                    recoverableDao.finish(taskID)
+                    log.info("可恢复任务已结束，标记完成: id={}, name={}", taskID, job.task.name)
+                }
+
+                RecoverableResumeResult.RETRY -> retry(job, "服务拒绝恢复")
             }
         } catch (e: Throwable) {
             retry(job, e.message ?: e::class.java.simpleName)

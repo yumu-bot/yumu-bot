@@ -14,6 +14,8 @@ import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.restrict.RestrictUtils.isSuperAdmin
 import com.now.nowbot.service.ImageService
 import com.now.nowbot.service.MessageService
+import com.now.nowbot.service.RecoverableManager
+import com.now.nowbot.service.RecoverableResumeResult
 import com.now.nowbot.service.RecoverableService
 import com.now.nowbot.service.messageServiceImpl.MatchMapService.PanelE7Param
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
@@ -51,6 +53,7 @@ class MatchListenerService(
     private val userApiService: OsuUserApiService,
     private val imageService: ImageService,
     private val botContainer: BotContainer,
+    private val recoverableManager: RecoverableManager,
 ) : MessageService<MatchListenerService.ListenerParam>, RecoverableService
 {
 
@@ -76,7 +79,16 @@ class MatchListenerService(
          */
         private val endedNoticeKeys = ConcurrentHashMap.newKeySet<String>()
 
+        /** 停机时由 RecoverableManager 负责保存快照，监听器清理不能再把刚保存的快照完成掉。 */
+        @Volatile
+        private var shutdownInProgress = false
+
+        /** 已经完整恢复过的监听任务；恢复过程中的任务结束由 resume 末尾统一校准快照。 */
+        private val managedRecoverableIDs = ConcurrentHashMap.newKeySet<Long>()
+
         suspend fun stopAllListenerFromReboot() {
+            shutdownInProgress = true
+
             val items = listeners.values
 
             log.info("开始停止 ${items.size} 个监听器...")
@@ -106,6 +118,8 @@ class MatchListenerService(
             log.info("所有监听器已清理完毕")
         }
     }
+
+    private val recoverableLock = Any()
 
     override fun isHandle(
         event: MessageEvent,
@@ -265,8 +279,48 @@ class MatchListenerService(
     private fun cleanupStoppedListener(listener: MatchListener) {
         val matchID = listener.match.id
         listeners.remove(matchID, listener)
-        listenerData.removeIf {
+        removeListenerData {
             it.listener.matchID == matchID && listener.containsAdapter(it.listener)
+        }
+    }
+
+    /**
+     * 从内存索引里移除监听者，并同步对应 Recoverable 快照。
+     *
+     * 停机清理时由 [shutdownInProgress] 拦住，避免把 pause 刚保存的快照标记完成。
+     */
+    private fun removeListenerData(predicate: (ListenerData) -> Boolean): List<ListenerData> {
+        val removed = listenerData.filter(predicate)
+        if (removed.isNotEmpty()) {
+            listenerData.removeAll(removed.toSet())
+        }
+
+        if (!shutdownInProgress) {
+            removed.mapNotNull { it.recoverableID }.distinct().forEach(::syncRecoverableAfterTaskEnd)
+        }
+        return removed
+    }
+
+    /**
+     * 监听者结束后同步它所属的 Recoverable 记录。
+     *
+     * 同一个快照里还有别的监听者在运行时，只保留它们并刷新 param；
+     * 最后一个监听者也结束时把记录标记为 FINISHED，避免下次启动重新恢复。
+     */
+    private fun syncRecoverableAfterTaskEnd(taskID: Long) {
+        synchronized(recoverableLock) {
+            if (taskID !in managedRecoverableIDs) return@synchronized
+
+            val remaining = listenerData.filter { it.recoverableID == taskID }
+            val snapshot = buildSnapshot(remaining)
+
+            if (snapshot == null) {
+                recoverableManager.finish(taskID)
+                managedRecoverableIDs.remove(taskID)
+            } else {
+                recoverableManager.updateSnapshot(taskID, snapshot)
+            }
+            endedNoticeKeys.removeIf { it.startsWith("$taskID:") }
         }
     }
 
@@ -465,7 +519,7 @@ class MatchListenerService(
         }.distinct()
 
         // 3. 清理全局群组索引
-        listenerData.removeIf { it.groupID == groupID }
+        removeListenerData { it.groupID == groupID }
 
         return removedMatchIDs
     }
@@ -473,9 +527,13 @@ class MatchListenerService(
     private fun stopAllListenerFromSuper(): List<Long> {
         val ids = listeners.keys().toList()
 
+        val removedData = listenerData.toList()
         listenerData.clear()
         listeners.forEach { (_, u) -> u.stop(MatchListener.StopType.SUPER_STOP) }
         listeners.clear()
+        if (!shutdownInProgress) {
+            removedData.mapNotNull { it.recoverableID }.distinct().forEach(::syncRecoverableAfterTaskEnd)
+        }
 
         return ids
     }
@@ -495,7 +553,7 @@ class MatchListenerService(
                 }
             }
 
-        listenerData.removeIf { it.groupID == groupID && it.listener.matchID == matchID }
+        removeListenerData { it.groupID == groupID && it.listener.matchID == matchID }
     }
 
     // --- 可恢复服务 ---
@@ -507,7 +565,16 @@ class MatchListenerService(
      * 这样快照很小，也不会把过期的 API 数据带回来。
      */
     override fun pause(current: RecoverableService): Recoverable? {
-        val snapshots = listenerData.mapNotNull { data ->
+        return buildSnapshot(listenerData)
+    }
+
+    /**
+     * 把仍在运行的监听者压缩成停机快照。
+     *
+     * [source] 只传入属于同一个 Recoverable 记录的监听者，部分任务结束时更新快照使用。
+     */
+    private fun buildSnapshot(source: Collection<ListenerData>): Recoverable? {
+        val snapshots = source.mapNotNull { data ->
             val listener = listeners[data.listener.matchID]
             if (listener == null || !listener.isRunning()) return@mapNotNull null
             data.listener.toSnapshot(data.groupID, data.userID)
@@ -529,9 +596,9 @@ class MatchListenerService(
         return recoverable.state()?.listeners?.map { it.groupID }?.toSet() ?: emptySet()
     }
 
-    override fun resume(recoverable: Recoverable): Boolean {
-        val state = recoverable.state() ?: return false
-        if (state.listeners.isEmpty()) return true
+    override fun resume(recoverable: Recoverable): RecoverableResumeResult {
+        val state = recoverable.state() ?: return RecoverableResumeResult.RETRY
+        if (state.listeners.isEmpty()) return RecoverableResumeResult.FINISHED
 
         var handled = 0
 
@@ -594,7 +661,12 @@ class MatchListenerService(
                 val adapter = MatchAdapterImpl(
                     beatmapApiService, calculateApiService, imageService, event, matchID, snapshot.skip
                 )
-                val data = ListenerData(snapshot.groupID, snapshot.userID, adapter)
+                val data = ListenerData(
+                    snapshot.groupID,
+                    snapshot.userID,
+                    adapter,
+                    recoverable.id,
+                )
 
                 listenerData.add(data)
                 try {
@@ -616,7 +688,24 @@ class MatchListenerService(
 
         notifyEndedListeners(recoverable, endedByGroup, endedSenders)
 
-        return handled == state.listeners.size
+        if (handled != state.listeners.size) return RecoverableResumeResult.RETRY
+
+        val taskID = recoverable.id ?: return RecoverableResumeResult.RESUMED
+        synchronized(recoverableLock) {
+            val remaining = buildSnapshot(listenerData.filter { it.recoverableID == taskID })
+            if (remaining == null) {
+                endedNoticeKeys.removeIf { it.startsWith("$taskID:") }
+                return RecoverableResumeResult.FINISHED
+            }
+
+            if (remaining.param != recoverable.param) {
+                recoverableManager.updateSnapshot(taskID, remaining)
+            }
+            managedRecoverableIDs.add(taskID)
+            endedNoticeKeys.removeIf { it.startsWith("$taskID:") }
+        }
+
+        return RecoverableResumeResult.RESUMED
     }
 
     /**
@@ -697,5 +786,11 @@ class MatchListenerService(
 
     enum class Operation { INFO, START, STOP, END }
     data class ListenerParam(val id: Long, val operate: Operation = Operation.END, val skip: Int = 0)
-    data class ListenerData(val groupID: Long, val userID: Long, val listener: MatchAdapterImpl)
+    data class ListenerData(
+        val groupID: Long,
+        val userID: Long,
+        val listener: MatchAdapterImpl,
+        /** 从数据库快照恢复出来时所属的 Recoverable 记录；运行期间新建的监听者为空。 */
+        val recoverableID: Long? = null,
+    )
 }

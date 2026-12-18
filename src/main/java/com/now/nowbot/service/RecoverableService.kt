@@ -9,6 +9,20 @@ import com.now.nowbot.qq.onebot.contact.Group as OneBotGroup
 import com.now.nowbot.qq.onebot.contact.GroupContact as OneBotGroupContact
 
 /**
+ * [RecoverableService.resume] 的结果。
+ */
+enum class RecoverableResumeResult {
+    /** 已经接管快照，任务继续运行。 */
+    RESUMED,
+
+    /** 快照里的任务都已经结束，不需要再恢复，管理端应把记录标记为完成。 */
+    FINISHED,
+
+    /** 暂时无法恢复，保留快照稍后重试。 */
+    RETRY,
+}
+
+/**
  * 可恢复服务。
  *
  * 需要跨重启继续运行的服务实现该接口。实现类必须指定稳定的 Bean 名称，
@@ -17,11 +31,11 @@ import com.now.nowbot.qq.onebot.contact.GroupContact as OneBotGroupContact
  *
  * 方法形状参考 [com.now.nowbot.qq.tencent.TencentMessageService]：
  * - [pause] 类似 accept，返回 null 表示当前没有需要保存的任务；
- * - [resume] 类似 reply，返回 true 表示当前服务已经接管。
+ * - [resume] 返回 [RecoverableResumeResult]，表示已接管、已经结束或稍后重试。
  *
  * [pause] 只会在应用停机时调用一次，不会在每条消息到达时调用。只有仍然持有
  * 进行中任务的服务才需要返回 [Recoverable]；没有任务时返回 null，管理器不会
- * 为它写入任何记录。
+ * 为它生成新快照，只会把旧记录标记完成并清空参数。
  */
 interface RecoverableService {
     /**
@@ -50,9 +64,10 @@ interface RecoverableService {
      * [com.now.nowbot.model.recoverable.recoverableData] 简化解析。
      * 如果需要重建群聊消息事件，可以使用 [restoreGroupMessageEvent]。
      *
-     * @return true 表示当前服务已经接管并开始恢复
+     * @return 见 [RecoverableResumeResult]；只有 [RecoverableResumeResult.RESUMED] 会继续运行，
+     * [RecoverableResumeResult.FINISHED] 会由管理端把任务标记为完成
      */
-    fun resume(recoverable: Recoverable): Boolean
+    fun resume(recoverable: Recoverable): RecoverableResumeResult
 
     /**
      * 返回这条任务涉及的群号。

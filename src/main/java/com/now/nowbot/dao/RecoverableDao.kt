@@ -28,7 +28,30 @@ class RecoverableDao(
     @Transactional
     fun updateStatus(id: Long, status: RecoverableStatus): Boolean {
         val task = recoverableRepository.findById(id).getOrNull() ?: return false
+        if (status == RecoverableStatus.RUNNING && task.status !in RecoverableStatus.RESUMABLE) {
+            // 已经结束的任务不能再被恢复流程改回 RUNNING，否则会“死灰复燃”。
+            return false
+        }
         task.status = status.name
+        // 终态不再保存任务快照，避免已经结束的任务留下用户/群聊/游戏数据。
+        if (status == RecoverableStatus.FINISHED || status == RecoverableStatus.FAILED) {
+            task.param = null
+        }
+        recoverableRepository.save(task)
+        return true
+    }
+
+    /**
+     * 快照里还有别的任务在运行时，用剩余任务的新参数替换旧参数。
+     *
+     * 只允许刷新仍可恢复的记录，不能把已经完成/失败的任务重新变成可恢复状态。
+     */
+    @Transactional
+    fun updateSnapshot(id: Long, snapshot: Recoverable): Boolean {
+        val task = recoverableRepository.findById(id).getOrNull() ?: return false
+        if (task.status !in RecoverableStatus.RESUMABLE) return false
+
+        task.param = snapshot.param
         recoverableRepository.save(task)
         return true
     }
@@ -88,7 +111,10 @@ class RecoverableDao(
     private fun finishAll(tasks: List<Recoverable>) {
         if (tasks.isEmpty()) return
 
-        tasks.forEach { it.status = RecoverableStatus.FINISHED.name }
+        tasks.forEach {
+            it.status = RecoverableStatus.FINISHED.name
+            it.param = null
+        }
         recoverableRepository.saveAll(tasks)
     }
 }

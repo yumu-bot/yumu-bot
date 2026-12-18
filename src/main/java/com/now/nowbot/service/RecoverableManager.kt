@@ -45,11 +45,23 @@ class RecoverableManager(
     fun finish(id: Long?) {
         val taskID = id ?: return
         recoverableDao.finish(taskID)
+        recoverableRestoreService.forget(taskID)
     }
 
     fun fail(id: Long?) {
         val taskID = id ?: return
         recoverableDao.fail(taskID)
+        recoverableRestoreService.forget(taskID)
+    }
+
+    /**
+     * 同一个快照里只有部分任务结束时，刷新 param，只保留仍在运行的任务。
+     *
+     * @return false 表示记录已经不在可恢复状态，或记录不存在
+     */
+    fun updateSnapshot(id: Long?, snapshot: Recoverable): Boolean {
+        val taskID = id ?: return false
+        return recoverableDao.updateSnapshot(taskID, snapshot)
     }
 
     fun find(id: Long): Recoverable? {
