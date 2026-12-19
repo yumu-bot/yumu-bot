@@ -8,6 +8,7 @@ import com.now.nowbot.service.MessageService
 import com.now.nowbot.service.MessageService.DataValue
 import com.now.nowbot.service.messageServiceImpl.AudioService.AudioParam
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
+import com.now.nowbot.service.osuApiService.OsuBeatmapMirrorApiService
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.Instruction
@@ -21,10 +22,15 @@ import kotlin.math.absoluteValue
 @Service("AUDIO")
 class AudioService(
     private val beatmapApiService: OsuBeatmapApiService,
+    private val beatmapMirrorApiService: OsuBeatmapMirrorApiService,
     private val dao: ServiceCallStatisticsDao,
 ) : MessageService<AudioParam> {
 
-    data class AudioParam(var id: Long = 0, var type: IDType = IDType.BeatmapID)
+    data class AudioParam(
+        var id: Long = 0,
+        var type: IDType = IDType.BeatmapID,
+        var full: Boolean = false,
+    )
 
     @Throws(Exception::class)
     override fun isHandle(
@@ -32,9 +38,20 @@ class AudioService(
         messageText: String,
         data: DataValue<AudioParam>,
     ): Boolean {
-        val matcher = Instruction.AUDIO.matcher(messageText)
-        if (!matcher.find()) {
-            return false
+        val audioMatcher = Instruction.AUDIO.matcher(messageText)
+        val songMatcher = Instruction.SONG.matcher(messageText)
+
+        val full: Boolean
+        val matcher = when {
+            audioMatcher.find() -> {
+                full = false
+                audioMatcher
+            }
+            songMatcher.find() -> {
+                full = true
+                songMatcher
+            }
+            else -> return false
         }
 
         val (inputType, inputID) = IDType.parse(matcher.group(FLAG_TYPE), matcher.group(FLAG_ID))
@@ -54,12 +71,20 @@ class AudioService(
             type = inputType
         }
 
-        data.value = AudioParam(id, type)
+        data.value = AudioParam(id, type, full)
         return true
     }
 
     @Throws(Throwable::class)
     override fun handleMessage(event: MessageEvent, param: AudioParam): ServiceCallStatistic? {
+        if (param.full) {
+            return handleSong(event, param)
+        }
+
+        return handlePreview(event, param)
+    }
+
+    private fun handlePreview(event: MessageEvent, param: AudioParam): ServiceCallStatistic? {
         var type: IDType = param.type
 
         val voice = when (param.type) {
@@ -87,6 +112,43 @@ class AudioService(
             IDType.BeatmapID -> ServiceCallStatistic.build(event, beatmapID = param.id)
             IDType.BeatmapsetID -> ServiceCallStatistic.build(event, beatmapsetID = param.id)
 
+        }
+    }
+
+    private fun handleSong(event: MessageEvent, param: AudioParam): ServiceCallStatistic? {
+        val song = try {
+            val beatmap = beatmapApiService.getBeatmapFromAnyID(param.type, param.id) {
+                dao.getLastBeatmapID(event)
+            }
+            val full = beatmapMirrorApiService.getOsuAudio(beatmap.beatmapID)
+
+            if (full == null) {
+                log.info("整首歌曲：无法获取 ${param.type.abbr}${param.id} 的音频，回退到试听音频")
+                null
+            } else {
+                beatmap to full
+            }
+        } catch (e: Exception) {
+            log.warn("整首歌曲：获取 ${param.type.abbr}${param.id} 的音频失败，回退到试听音频：${e.message}")
+            null
+        }
+
+        if (song == null) {
+            return handlePreview(event, param)
+        }
+
+        val (beatmap, full) = song
+
+        return try {
+            event.replyVoice(full)
+            ServiceCallStatistic.build(
+                event,
+                beatmapID = beatmap.beatmapID,
+                beatmapsetID = beatmap.beatmapsetID,
+            )
+        } catch (e: Exception) {
+            log.error("整首歌曲：发送失败", e)
+            null
         }
     }
 

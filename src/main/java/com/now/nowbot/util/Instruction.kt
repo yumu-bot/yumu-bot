@@ -426,7 +426,13 @@ enum class Instruction(val pattern: Pattern) {
 
     // #4 osu! 谱面指令
     AUDIO(CommandPatternBuilder.create {
-        appendCommandsIgnoreAll("audio", "song", "a")
+        appendCommandsIgnoreAll("audio", "a")
+        appendSpace()
+        appendBIDOrSID()
+    }),
+
+    SONG(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("song")
         appendSpace()
         appendBIDOrSID()
     }),
