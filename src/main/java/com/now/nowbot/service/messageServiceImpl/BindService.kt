@@ -287,7 +287,7 @@ class BindService(
 
         // 检查该 Osu 账号是否已被绑定
         val existQQLite = bindDao.getQQLiteFromUserID(bindUser.userID)
-        if (existQQLite != null) {
+        if (existQQLite != null && !fromCaptcha) {
             if (existQQLite.qq == event.sender.contactID) throw BindException.BoundException.YouBound()
             else throw BindException.BoundException.UserBound(bindUser.username, existQQLite.qq)
         }
