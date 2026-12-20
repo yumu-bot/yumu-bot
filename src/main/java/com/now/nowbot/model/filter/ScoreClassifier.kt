@@ -11,9 +11,6 @@ import com.now.nowbot.util.TimeParser
 import com.now.nowbot.util.command.LEVEL_MAYBE
 import com.now.nowbot.util.command.PATTERN_DURATION_NUMBER
 import com.now.nowbot.util.command.PATTERN_LANGUAGE_VALUE
-import com.now.nowbot.util.command.PATTERN_NAME
-import com.now.nowbot.util.command.PATTERN_NUMBER_MORE
-import com.now.nowbot.util.command.PATTERN_OPERATOR_WITH_SPACE
 import com.now.nowbot.util.command.PATTERN_STAR
 import com.now.nowbot.util.command.StripContext
 import org.intellij.lang.annotations.Language
@@ -36,7 +33,7 @@ enum class ScoreClassifier(
     GUEST("((gd(er)?|guest\\s*diff(er)?)|guest|gu|客串(谱师)?|客)".toRegex(), FilterValueType.NAME),
 
     // U
-    PLAYER("(((us|play)ers?)|u|玩家)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NAME)".toRegex(), FilterValueType.NAME),
+    PLAYER("(((us|play)ers?)|u|玩家)".toRegex(), FilterValueType.NAME),
 
     // B
     BID("((beatmap\\s*)?id|bid|b|(谱面)?编?号)".toRegex(), FilterValueType.INTEGER),
@@ -44,7 +41,8 @@ enum class ScoreClassifier(
     // S
     SID("((beatmap\\s*)?setid|sid|s|(谱面)?集编号)".toRegex(), FilterValueType.INTEGER),
 
-    SCORE_ID("(score[\\s_]*id|eid|(成绩)(编号|号)?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_MORE)".toRegex(),
+    // E
+    SCORE_ID("(score[\\s_]*id|eid|e|(成绩)(编号|号)?)".toRegex(),
         FilterValueType.INTEGER
     ),
 
@@ -79,8 +77,7 @@ enum class ScoreClassifier(
     // R
     STAR("(stars?|rating|sr|r|星数?)".toRegex(), FilterValueType.DECIMAL, "$PATTERN_STAR$LEVEL_MAYBE".toRegex()),
 
-    // E
-    SCORE("(scores?|sc|ss|e|分数?)".toRegex(), FilterValueType.DECIMAL),
+    SCORE("(scores?|sc|ss|分数?)".toRegex(), FilterValueType.DECIMAL),
 
     // J
     REPLAY("(replay|re?p|journal|j|回放|录像|记录)".toRegex(), FilterValueType.WORD),

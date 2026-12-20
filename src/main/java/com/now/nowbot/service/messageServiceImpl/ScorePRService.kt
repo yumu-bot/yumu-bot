@@ -6,9 +6,13 @@ import com.now.nowbot.model.filter.ScoreClassifier
 import com.now.nowbot.model.filter.ScoreClassifier.Companion.classify
 import com.now.nowbot.model.filter.hasCondition
 import com.now.nowbot.model.osu.Covers.Companion.CoverType
+import com.now.nowbot.model.osu.LazerMod.Companion.toAcronyms
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.qq.event.MessageEvent
+import com.now.nowbot.qq.interactions.ButtonActionType
+import com.now.nowbot.qq.interactions.ButtonStyle
+import com.now.nowbot.qq.interactions.keyboardMessage
 import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.tencent.TencentMessageService
 import com.now.nowbot.service.ImageService
@@ -16,6 +20,8 @@ import com.now.nowbot.service.MessageService
 import com.now.nowbot.service.MessageService.DataValue
 import com.now.nowbot.service.NewbieRestrictService
 import com.now.nowbot.service.messageServiceImpl.ScorePRService.ScorePRParam
+import com.now.nowbot.service.messageServiceImpl.ScoreService.ScoreParam
+import com.now.nowbot.service.messageServiceImpl.ScoreVSService.ScoreVSParam
 import com.now.nowbot.service.messageServiceImpl.UUPRService.Companion.getUUScore
 import com.now.nowbot.service.messageServiceImpl.UUPRService.Companion.getUUScores
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
@@ -38,6 +44,7 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.util.regex.Matcher
+import kotlin.collections.firstOrNull
 
 @Service("SCORE_PR")
 class ScorePRService(
@@ -147,12 +154,15 @@ class ScorePRService(
         }
 
         val scores = param.scores.toList()
+        // 只有单成绩才记录成绩 id；多成绩不记录
+        val scoreIDs = scores.singleOrNull()?.second?.scoreID?.takeIf { it > 0 }?.let { listOf(it) }
 
         return ServiceCallStatistic.builds(
             event,
             beatmapIDs = scores.map { it.second.beatmapID }.distinct(),
             userIDs = listOf(param.user.userID),
             modes = listOf(param.user.mode),
+            scoreIDs = scoreIDs,
         )
     }
 
@@ -209,9 +219,62 @@ class ScorePRService(
         return param
     }
 
+    private fun LazerScore.rebuildQuery(): String {
+        val sb = StringBuilder()
+
+        sb.append(":${this.mode.safeModeValue}")
+        sb.append(' ').append(this.beatmapID)
+
+        if (this.mods.isNotEmpty()) {
+            sb.append(' ').append("+${this.mods.toAcronyms()}")
+        }
+
+        return sb.toString()
+    }
+
     override fun reply(event: MessageEvent, param: ScorePRParam): MessageChain? {
-        // param.asyncImage()
-        return param.getMessageChain()
+        val result = param.getMessageChain()
+
+        if (param.scores.size > 1) {
+            result.addMessage(keyboardMessage {
+                row {
+                    if (param.isPass) {
+                        button("通过成绩", "/ps", enter = true)
+                    } else {
+                        button("最近成绩", "/rs", enter = true)
+                    }
+                    button("最好成绩", "/bs", enter = true)
+                }
+            })
+        } else {
+            val score = param.scores.entries.single().value
+
+            val query = score.rebuildQuery()
+
+            result.addMessage(keyboardMessage {
+                row {
+                    button("谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
+                    button("谱面排行", "/l $query", style = ButtonStyle.GREY, enter = true)
+                    button("谱面页面",
+                        data = "https://osu.ppy.sh/b/${score.beatmapID}",
+                        actionType = ButtonActionType.LINK,
+                        tips = "当前客户端不支持打开链接"
+                    )
+                }
+
+                row {
+                    if (param.isPass) {
+                        button("通过成绩", "/p", enter = true)
+                    } else {
+                        button("最近成绩", "/r", enter = true)
+                    }
+                    button("我的成绩", "/s $query", enter = true)
+                    button("对比成绩", "/vs e=${score.scoreID}", enter = true)
+                }
+            })
+        }
+
+        return result
     }
 
 

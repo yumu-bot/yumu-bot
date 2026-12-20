@@ -182,13 +182,18 @@ enum class Instruction(val pattern: Pattern) {
         appendRange()
     }),
 
-    SCORE(CommandPatternBuilder.create {
-        appendCommandsIgnoreAll("(score|s)", "成绩")
+    SCORE_SHOW(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("(score|s)\\s*(show|w)", "展示成绩")
         appendAny()
     }),
 
-    SCORE_SHOW(CommandPatternBuilder.create {
-        appendCommandsIgnoreAll("(score|s)\\s*(show|w)", "展示成绩")
+    SCORE_VS(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("(score|s)\\s*(vs|v)", "vs", "对比成绩")
+        appendAny()
+    }),
+
+    SCORE(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("(score|s)", "成绩")
         appendAny()
     }),
 

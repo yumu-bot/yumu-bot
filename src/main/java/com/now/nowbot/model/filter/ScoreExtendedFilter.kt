@@ -7,7 +7,7 @@ import com.now.nowbot.util.command.REGEX_OPERATOR_WITH_SPACE
 import org.intellij.lang.annotations.Language
 
 enum class ScoreExtendedFilter(@param:Language("RegExp") val regex: Regex)  {
-    SCORE_ID("((score\\s*)?(\\s_)?id|eid|id?|(成绩)(编号|号)?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_MORE)".toRegex()),
+    SCORE_ID("((score\\s*)?(\\s_)?id|eid|e|id?|(成绩)(编号|号)?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_MORE)".toRegex()),
 
     USER("(((us|play)ers?)|u|玩家)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NAME)".toRegex()),
 

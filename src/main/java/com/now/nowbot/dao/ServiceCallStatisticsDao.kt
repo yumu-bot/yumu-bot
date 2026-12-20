@@ -2,6 +2,7 @@ package com.now.nowbot.dao
 
 import com.now.nowbot.entity.ServiceCallStatistic
 import com.now.nowbot.entity.ServiceHeritage
+import com.now.nowbot.entity.ScoreVSProjection
 import com.now.nowbot.mapper.ServiceCallStatisticRepository
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.util.JacksonUtil
@@ -110,6 +111,58 @@ import java.time.LocalDateTime
         }
     }
 
+    /**
+     * 获取上一次可用于 view 的谱面查询记录。
+     *
+     * 记录必须只有一个 bid，并且同时带有 uid 和 mode 参数。
+     */
+    fun getLastProjection(
+        event: MessageEvent,
+        name: String? = null,
+        from: LocalDateTime = LocalDateTime.now().minusHours(24L),
+        to: LocalDateTime = LocalDateTime.now()
+    ): ScoreVSProjection? {
+        return getLastProjection(event.subject.contactID, name, from, to)
+    }
+
+    fun getLastProjection(
+        groupID: Long,
+        name: String? = null,
+        from: LocalDateTime = LocalDateTime.now().minusHours(24L),
+        to: LocalDateTime = LocalDateTime.now()
+    ): ScoreVSProjection? {
+        return if (name.isNullOrEmpty()) {
+            serviceCallStatisticRepository.getLastScoreProjectionByGroup(groupID, from, to)
+        } else {
+            serviceCallStatisticRepository.getLastScoreProjectionByGroupAndName(groupID, name, from, to)
+        }
+    }
+
+    /**
+     * 获取上一次只记录了单个成绩 ID 的查询记录中的成绩 ID。
+     */
+    fun getLastScoreID(
+        event: MessageEvent,
+        name: String? = null,
+        from: LocalDateTime = LocalDateTime.now().minusHours(24L),
+        to: LocalDateTime = LocalDateTime.now()
+    ): Long? {
+        return getLastScoreID(event.subject.contactID, name, from, to)
+    }
+
+    fun getLastScoreID(
+        groupID: Long,
+        name: String? = null,
+        from: LocalDateTime = LocalDateTime.now().minusHours(24L),
+        to: LocalDateTime = LocalDateTime.now()
+    ): Long? {
+        return if (name.isNullOrEmpty()) {
+            serviceCallStatisticRepository.getLastScoreIDByGroup(groupID, from, to)
+        } else {
+            serviceCallStatisticRepository.getLastScoreIDByGroupAndName(groupID, name, from, to)
+        }
+    }
+
     fun getLastMaiSongID(
         groupID: Long,
         name: String?,
@@ -154,6 +207,8 @@ import java.time.LocalDateTime
         val uids = node.get("uids")?.mapNotNull { it.asLong() }
         val mids = node.get("mids")?.mapNotNull { it.asLong() }
         val rids = node.get("rids")?.mapNotNull { it.asLong() }
+        val modes = node.get("modes")?.mapNotNull { it.asInt() }
+        val eids = node.get("eids")?.mapNotNull { it.asLong() }
 
         return ServiceHeritage(
             bids,
@@ -161,6 +216,8 @@ import java.time.LocalDateTime
             uids,
             mids,
             rids,
+            eids,
+            modes,
         )
     }
 }

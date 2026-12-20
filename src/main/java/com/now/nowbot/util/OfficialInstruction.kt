@@ -92,6 +92,11 @@ enum class OfficialInstruction(val pattern: Pattern) {
         appendAny()
     }),
 
+    SCORE_VS(CommandPatternBuilder.create {
+        appendOfficialCommandsIgnoreAll("vs", "scores?\\s*vs")
+        appendAny()
+    }),
+
     SCORES(CommandPatternBuilder.create {
         appendOfficialCommandsIgnoreAll("ss", "scores")
         appendAny()

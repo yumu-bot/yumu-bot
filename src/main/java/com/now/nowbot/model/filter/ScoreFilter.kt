@@ -41,7 +41,10 @@ enum class ScoreFilter(@param:Language("RegExp") val regex: Regex) {
 
     STAR("(stars?|rating|sr|r|星数?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_DECIMAL)$PATTERN_STAR$LEVEL_MAYBE".toRegex()),
 
-    SCORE("(scores?|sc|ss|e|分数?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_DECIMAL)".toRegex()),
+    // E
+    SCORE_ID("(score[\\s_]*id|eid|e|(成绩)(编号|号)?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_MORE)".toRegex()),
+
+    SCORE("(scores?|sc|ss|分数?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_DECIMAL)".toRegex()),
 
     REPLAY("(replay|re?p|journal|j|回放|录像|记录)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_ANYTHING_MORE)".toRegex()),
 
@@ -200,6 +203,8 @@ enum class ScoreFilter(@param:Language("RegExp") val regex: Regex) {
                 DIFFICULTY -> fit(operator, it.beatmap.difficultyName, str)
 
                 STAR -> fit(operator, it.beatmap.starRating.toBigDecimal(), decimal)
+
+                SCORE_ID -> fit(operator, it.scoreID, long)
 
                 SCORE -> fit(operator, it.score, long)
 

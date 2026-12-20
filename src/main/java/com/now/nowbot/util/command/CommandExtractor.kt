@@ -481,6 +481,40 @@ inline fun <reified E> StripContext.extractByClassifier()
 
 fun StripContext.extractByClassifiers(classifiers: Iterable<CommandClassifier>) {
     extractByHeads(classifiers.map { it.toHeadSpec() })
+    stripLooseConditions()
+}
+
+/**
+ * 未被任何 classifier 认领的 `x=y` / `x>=y` 这类结构。
+ *
+ * 只匹配包含运算符的整段 token（引号值可含空格）。玩家名合法字符里不含这些运算符，
+ * 所以可以安全地从残余里去掉，避免它们掉进用户名保底解析。
+ */
+private val LOOSE_CONDITION_REGEX: Regex by lazy {
+    val operators = Operator.allSymbols
+        .sortedByDescending { it.length }
+        .joinToString("|") { Regex.escape(it) }
+
+    Regex("""(?<![\w.])[^\s]+?\s*(?:$operators)\s*(?:"[^"]*"|'[^']*'|\S+)""")
+}
+
+/**
+ * 清掉残余文本里没被 classifier 认出来的条件结构。
+ *
+ * 例如 `x=y`、`foo>=600`、`title='My Song'` 在对应分类器不存在或值不合法时仍会留下；
+ * 它们是筛选条件而不是玩家名，应在进入 [com.now.nowbot.util.CommandUtil.getUserID] 的保底解析前移除。
+ */
+fun StripContext.stripLooseConditions() {
+    if (residual.isEmpty()) return
+
+    val ranges = LOOSE_CONDITION_REGEX.findAll(text).map { it.range }.toList()
+    if (ranges.isEmpty()) return
+
+    for (range in ranges.asReversed()) {
+        removeResidual(range.first, range.last + 1)
+    }
+
+    collapseWhitespace()
 }
 
 fun StripContext.extractBySymbols(heads: Iterable<SymbolHead>) {

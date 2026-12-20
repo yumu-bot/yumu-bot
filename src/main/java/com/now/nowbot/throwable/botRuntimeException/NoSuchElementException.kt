@@ -43,6 +43,9 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
     class BeatmapScoreFiltered(name: Any):
         NoSuchElementException("没有找到您在谱面 $name 内符合条件的成绩。")
 
+    class PlayerBeatmapScoreFiltered(name: Any, username: String):
+        NoSuchElementException("没有找到玩家 $username 在谱面 $name 内符合条件的成绩。")
+
     class BeatmapScoreRange(name: Any):
         NoSuchElementException("没有找到您在谱面 $name 内所属范围的成绩。")
 

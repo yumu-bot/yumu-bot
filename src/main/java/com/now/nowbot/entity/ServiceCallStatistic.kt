@@ -64,13 +64,15 @@ class ServiceCallStatistic(
             beatmapIDs: Collection<Long>? = null,
             beatmapsetIDs: Collection<Long>? = null,
             userIDs: Collection<Long>? = null,
-            modes: Collection<OsuMode>? = null
+            modes: Collection<OsuMode>? = null,
+            scoreIDs: Collection<Long>? = null,
         ): ServiceCallStatistic {
             val map = mapOf(
                 "bids" to beatmapIDs,
                 "sids" to beatmapsetIDs,
                 "uids" to userIDs,
-                "modes" to modes?.map { it.modeValue }
+                "modes" to modes?.map { it.modeValue },
+                "eids" to scoreIDs,
             ).filterNot { it.value.isNullOrEmpty() }
 
             return if (map.isEmpty()) {
@@ -127,4 +129,15 @@ class ServiceHeritage(
     val uids: List<Long>? = null,
     val mids: List<Long>? = null,
     val rids: List<Long>? = null,
+    val eids: List<Long>? = null,
+    val modes: List<Int>? = null,
 )
+
+/**
+ * 单张谱面查询记录的轻量投影，供 ScoreVS 读取上一次 view 使用。
+ */
+interface ScoreVSProjection {
+    val bid: Long
+    val uid: Long
+    val mode: Int
+}

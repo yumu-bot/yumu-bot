@@ -131,6 +131,8 @@ import kotlin.time.Duration.Companion.seconds
         }
 
         val scores = param.scores
+        // 只有单成绩才记录成绩 id；多成绩不记录
+        val scoreIDs = scores.singleOrNull()?.scoreID?.takeIf { it > 0 }?.let { listOf(it) }
 
         return if (param.isRecordCallStatistics) {
             ServiceCallStatistic.builds(
@@ -138,6 +140,7 @@ import kotlin.time.Duration.Companion.seconds
                 beatmapIDs = scores.map { it.beatmapID }.distinct(),
                 userIDs = listOf(param.user.userID),
                 modes = listOf(param.user.mode),
+                scoreIDs = scoreIDs,
             )
         } else {
             // 部分情况下不记录 bids
@@ -145,6 +148,7 @@ import kotlin.time.Duration.Companion.seconds
                 event,
                 userIDs = listOf(param.user.userID),
                 modes = listOf(param.user.mode),
+                scoreIDs = scoreIDs,
             )
         }
     }
@@ -197,9 +201,9 @@ import kotlin.time.Duration.Companion.seconds
 
         result.addMessage(keyboardMessage {
             row {
-                button("查询信息", "/m $query", style = ButtonStyle.GREY, enter = true)
-                button("查询排行", "/l $query", style = ButtonStyle.GREY, enter = true)
-                button("访问页面",
+                button("谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
+                button("谱面排行", "/l $query", style = ButtonStyle.GREY, enter = true)
+                button("谱面页面",
                     data = "https://osu.ppy.sh/b/${param.map.beatmapID}",
                     actionType = ButtonActionType.LINK,
                     tips = "当前客户端不支持打开链接"
@@ -207,8 +211,8 @@ import kotlin.time.Duration.Companion.seconds
             }
 
             row {
-                button("查询我的成绩", "/s $query", enter = true)
-                button("查询所有成绩", "/ss $query", enter = true)
+                button("我的成绩", "/s $query", enter = true)
+                button("对比成绩", "/vs e=${param.scores.firstOrNull()?.scoreID}", enter = true)
             }
         })
 
