@@ -446,22 +446,24 @@ class ScoreVSService(
             )
         }
 
-        if (!allowSingleFallback) {
-            throw (meResult.exceptionOrNull() ?: otherResult.exceptionOrNull() ?: NoSuchElementException.Player())
+        // 我方（第一个玩家）没有成绩时直接抛出找不到成绩的错误，不能拿对方的成绩退回单成绩模式。
+        if (meSide == null) {
+            throw (meResult.exceptionOrNull() ?: NoSuchElementException.BeatmapScore(beatmap.previewName))
         }
 
-        log.warn(
-            "成绩比较：无法获取双方成绩，尝试退回单成绩。我方={}，对方={}",
-            meResult.exceptionOrNull()?.message,
-            otherResult.exceptionOrNull()?.message,
-        )
+        if (!allowSingleFallback) {
+            throw (otherResult.exceptionOrNull() ?: NoSuchElementException.BeatmapScore(beatmap.previewName))
+        }
 
-        val available = meSide ?: otherSide
-            ?: throw (meResult.exceptionOrNull() ?: otherResult.exceptionOrNull() ?: NoSuchElementException.Player())
+//        log.warn(
+//            "成绩比较：无法获取双方成绩，尝试退回单成绩。我方={}，对方={}",
+//            meResult.exceptionOrNull()?.message,
+//            otherResult.exceptionOrNull()?.message,
+//        )
 
         return ScoreVSParam(
-            available.user,
-            available.score,
+            meSide.user,
+            meSide.score,
             null,
             null,
             beatmap,
