@@ -52,7 +52,7 @@ class BindService(
             if (!om.find()) return false
 
             val captcha = om.group(FLAG_ANY)?.trim()?.toLongOrNull()
-                ?.takeIf { it in 100000L .. 999999L }
+                ?.takeIf { it in 100000L..999999L }
                 ?.toString()
 
             data.value = BindParam(
@@ -122,9 +122,9 @@ class BindService(
         val value = input.trim()
         val userID = value.toLongOrNull()
 
-        val maybeUserID = userID != null && userID !in 100000L .. 999999L
+        val maybeUserID = userID != null && userID !in 100000L..999999L
 
-        val maybeCaptcha = userID != null && userID in 100000L .. 999999L
+        val maybeCaptcha = userID != null && userID in 100000L..999999L
 
         // !oauth / !auth 只接受六位验证码
         if (captchaOnly && !maybeCaptcha) {
@@ -257,7 +257,7 @@ class BindService(
 
             // 这个 QQ 已经绑定到同一个 osu! 玩家
             if (boundUser != null && boundUser.userID == bindUser.userID) {
-                if (! fromCaptcha) {
+                if (!fromCaptcha) {
                     // 用户名 / uid 的重复绑定
                     throw BindException.BoundException.YouBound()
                 }
@@ -274,14 +274,15 @@ class BindService(
                 return
             }
 
-            // 这个 QQ 已经绑定了其他的 osu! 玩家
-            if (existQQ.qq == event.sender.contactID) {
-                throw BindException.BoundException.YouBound()
-            } else {
-                throw BindException.BoundException.UserBound(
-                    boundUser?.username ?: bindUser.username, existQQ.qq
-                )
-            }
+            if (!fromCaptcha)
+            // 这个 QQ 已经绑定了其他的 osu! 玩家, 且不是验证码绑定, 则阻止绑定
+                if (existQQ.qq == event.sender.contactID) {
+                    throw BindException.BoundException.YouBound()
+                } else {
+                    throw BindException.BoundException.UserBound(
+                        boundUser?.username ?: bindUser.username, existQQ.qq
+                    )
+                }
         }
 
         // 检查该 Osu 账号是否已被绑定
@@ -293,7 +294,14 @@ class BindService(
 
         // 执行绑定
         bindDao.bindQQ(targetID, bindUser)
-        event.replyAsync(BindException.BindResultException.BindSuccess(targetID, bindUser.userID, bindUser.username, bindUser.mode))
+        event.replyAsync(
+            BindException.BindResultException.BindSuccess(
+                targetID,
+                bindUser.userID,
+                bindUser.username,
+                bindUser.mode
+            )
+        )
     }
 
     private fun handleUnbind(event: MessageEvent, targetID: Long, input: String?): ServiceCallStatistic {
@@ -317,7 +325,7 @@ class BindService(
 
     private fun unbindQQ(qq: Long) {
         val bindUser = bindDao.getQQLiteFromQQ(qq)?.bindUser ?: throw BindException.NotBindException.UserNotBind()
-        if (! bindDao.unBindQQ(bindUser)) {
+        if (!bindDao.unBindQQ(bindUser)) {
             throw BindException.UnBindException.UnbindFailed()
         }
         throw BindException.UnBindException.UnbindSuccess()
