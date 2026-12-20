@@ -172,20 +172,17 @@ enum class OfficialInstruction(val pattern: Pattern) {
 
     PP_MINUS(CommandPatternBuilder.create {
         appendOfficialCommandsIgnoreAll("pm")
-        appendModeQQUID()
-        append2Name()
+        appendAny()
     }),
 
     PP_MINUS_VS(CommandPatternBuilder.create {
         appendOfficialCommandsIgnoreAll("pv")
-        appendModeQQUID()
-        append2Name()
+        appendAny()
     }),
 
     PP_MINUS_LEGACY(CommandPatternBuilder.create {
         appendOfficialCommandsIgnoreAll("pl")
-        appendModeQQUID()
-        append2Name()
+        appendAny()
     }),
 
     TEAM(CommandPatternBuilder.create {

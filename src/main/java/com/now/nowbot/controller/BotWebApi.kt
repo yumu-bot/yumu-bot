@@ -95,7 +95,7 @@ import kotlin.time.Duration.Companion.days
 
             val param = PPMinusService.PPMinusParam(false, me, myBests, null, null, mode, -1)
 
-            return@getImageOrThrow imageService.getPanel(param.toMap(ppMinusDao), "Gamma")
+            return@getImageOrThrow imageService.getPanel(PPMinusService.prepare(param, ppMinusDao).toMap(), "Gamma")
         }
     }
 
@@ -131,7 +131,7 @@ import kotlin.time.Duration.Companion.days
 
             val param = PPMinusService.PPMinusParam(false, me, myBest, null, null, mode, 4)
             
-            return@getImageOrThrow imageService.getPanel(param.toMap(ppMinusDao), "B1")
+            return@getImageOrThrow imageService.getPanel(PPMinusService.prepare(param, ppMinusDao).toMap(), "B1")
         }
     }
 
@@ -160,7 +160,7 @@ import kotlin.time.Duration.Companion.days
 
             val param = PPMinusService.PPMinusParam(other != null, me, myBest, other, othersBest, mode, 4)
 
-            return@getImageOrThrow imageService.getPanel(param.toMap(ppMinusDao), "B1")
+            return@getImageOrThrow imageService.getPanel(PPMinusService.prepare(param, ppMinusDao).toMap(), "B1")
         }
     }
 

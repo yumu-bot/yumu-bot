@@ -351,20 +351,17 @@ enum class Instruction(val pattern: Pattern) {
 
     PP_MINUS(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("(p?p[m\\-])", "(pp)?minus", "表现分减")
-        appendModeQQUID()
-        append2Name()
+        appendAny()
     }),
 
     PP_MINUS_VS(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("(p?pv)", "p?pm(inus)?vs", "表现分减对抗")
-        appendModeQQUID()
-        append2Name()
+        appendAny()
     }),
 
     PP_MINUS_LEGACY(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("(p?pl)", "(pp)?minus\\s*legacy")
-        appendModeQQUID()
-        append2Name()
+        appendAny()
     }),
 
     TEAM(CommandPatternBuilder.create {
