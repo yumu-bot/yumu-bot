@@ -882,11 +882,11 @@ class BeatmapApiImpl(
         if (!md5.isNullOrBlank()) {
             val entity = beatmapCountMapper.getDensityResultByBeatmapID(beatmap.beatmapID)
 
-            result = entity?.takeIf { it.hash == UUIDConverter.md5ToUUID(md5) }?.density
+            result = entity?.takeIf { it.hash == UUIDConverter.md5ToUUID(md5) }?.density?.toDensityArray()
         }
 
         if (result == null) {
-            result = beatmapCountMapper.getDensityByBeatmapID(beatmap.beatmapID)
+            result = beatmapCountMapper.getDensityByBeatmapID(beatmap.beatmapID)?.toDensityArray()
         }
 
 
@@ -898,6 +898,8 @@ class BeatmapApiImpl(
 
         return result ?: intArrayOf(0)
     }
+
+    private fun Array<Int?>.toDensityArray(): IntArray = IntArray(size) { this[it] ?: 0 }
 
     override fun getFailTime(beatmapID: Long, index: Int): Int {
         if (index <= 0) return 0

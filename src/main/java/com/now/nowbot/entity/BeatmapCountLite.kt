@@ -54,7 +54,7 @@ class BeatmapCountLite(
     }
 
     interface DensityResult {
-        val density: IntArray?
+        val density: Array<Int?>?
         val hash: UUID?
     }
 }

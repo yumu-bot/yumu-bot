@@ -23,7 +23,9 @@ interface BeatmapCountMapper : JpaRepository<BeatmapCountLite, Long> {
         where id = :beatmapID 
         limit 1
         """, nativeQuery = true)
-    fun getDensityByBeatmapID(@Param("beatmapID") beatmapID: Long): IntArray?
+    // 数据库里的 density 数组中可能存在 NULL 元素，不能直接映射到原始类型 int[]，
+    // 否则 Spring 的集合转数组转换会因 null 无法赋给 int 而抛出 ConversionFailedException。
+    fun getDensityByBeatmapID(@Param("beatmapID") beatmapID: Long): Array<Int?>?
 
     @Query("""
         SELECT b.beatmapID as beatmapID, b.delta as delta 
