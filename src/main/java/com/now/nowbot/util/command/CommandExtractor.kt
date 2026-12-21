@@ -4,6 +4,7 @@ import com.now.nowbot.model.enums.Operator
 import com.now.nowbot.model.filter.CommandClassifier
 import com.now.nowbot.model.filter.FilterValueType
 import com.now.nowbot.model.filter.ScoreClassifier
+import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException as QueryError
 
 enum class ExtractType {
     QQ,
@@ -69,6 +70,9 @@ class StripContext(
     /** 剥离前的完整文本，[residual] 里的下标都以它为准。 */
     var rawText: String = rawText
         private set
+
+    var scoreQuery: ScoreQuery? = null
+        internal set
 
     /**
      * 还没被剥掉的字符，按原文本顺序保存。
@@ -164,7 +168,14 @@ class StripContext(
      * 注意，这个 set 实质上是 add
      */
     operator fun set(pair: Pair<String, Operator>, value: String) {
+        if (scoreQuery != null) checkScoreCondition(pair.first)
         syntaxes.getOrPut(pair) { mutableListOf() }.add(value)
+    }
+
+    internal fun checkScoreCondition(name: String) {
+        if (ScoreClassifier.entries.any { it.name == name }) {
+            throw QueryError("query 不能与其他成绩筛选条件同时使用")
+        }
     }
 
     fun clearFirst(text: String) {
@@ -755,7 +766,9 @@ val StarExtractor = CommandExtractor { ctx ->
 }
 
 val ScoreClassifierExtractor = CommandExtractor { ctx ->
+    if (ctx.scoreQuery == null) ScoreQueryExtractor.process(ctx)
     ctx.extractByClassifier<ScoreClassifier>()
+    if (ctx.scoreQuery != null) ctx.syntaxes.keys.forEach { ctx.checkScoreCondition(it.first) }
 }
 
 /// === 比赛 / 房间 ===

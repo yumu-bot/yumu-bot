@@ -8,11 +8,7 @@ import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.util.DataUtil
 import com.now.nowbot.util.TimeParser
-import com.now.nowbot.util.command.LEVEL_MAYBE
-import com.now.nowbot.util.command.PATTERN_DURATION_NUMBER
-import com.now.nowbot.util.command.PATTERN_LANGUAGE_VALUE
-import com.now.nowbot.util.command.PATTERN_STAR
-import com.now.nowbot.util.command.StripContext
+import com.now.nowbot.util.command.*
 import org.intellij.lang.annotations.Language
 import java.time.ZoneOffset
 import kotlin.math.min
@@ -166,6 +162,7 @@ enum class ScoreClassifier(
          * 不同键之间始终取交集。没有任何成绩条件时返回原列表。
          */
         fun Collection<LazerScore>.classify(ctx: StripContext): List<LazerScore> {
+            ctx.scoreQuery?.let { return filter(it::matches) }
             return classify(ctx.syntaxes)
         }
 
@@ -189,6 +186,7 @@ enum class ScoreClassifier(
          * 用于「先固定位置、再筛选成绩」的场景，避免筛选后从结果反推位置而丢掉原集合的信息。
          */
         fun <K> Map<K, LazerScore>.classify(ctx: StripContext): Map<K, LazerScore> {
+            ctx.scoreQuery?.let { return filterValues(it::matches) }
             return classify(ctx.syntaxes)
         }
 

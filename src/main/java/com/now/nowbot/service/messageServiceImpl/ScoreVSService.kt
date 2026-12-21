@@ -33,11 +33,7 @@ import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.BindException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
-import com.now.nowbot.util.AsyncMethodExecutor
-import com.now.nowbot.util.BeatmapUtil
-import com.now.nowbot.util.CommandUtil
-import com.now.nowbot.util.Instruction
-import com.now.nowbot.util.OfficialInstruction
+import com.now.nowbot.util.*
 import com.now.nowbot.util.command.*
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -280,6 +276,7 @@ class ScoreVSService(
         val any: String = matcher.group(FLAG_ANY) ?: ""
 
         val pipeline = StripPipeline(any)
+            .apply(ScoreQueryExtractor)
             .apply(OsuModeExtractor)
             .apply(LazerModExtractor)
             .apply(BeatmapIDExtractor)
@@ -290,6 +287,7 @@ class ScoreVSService(
             .trim()
 
         val context = pipeline.context
+        val query = context.scoreQuery
 
         restoreColonSeparatedNames(context)
 
@@ -327,7 +325,8 @@ class ScoreVSService(
             } else {
                 commandUtil.getMode(context, event, meID).takeIfConvertable(beatmap)
             }
-            val mods = if (selectedScore != null && contextMods.isEmpty()) selectedScore.mods else contextMods
+            val mods =
+                if (query == null && selectedScore != null && contextMods.isEmpty()) selectedScore.mods else contextMods
             // 本次指令显式指定了 Mod 时，即使有 scoreID 对应的成绩，也要按 Mod 重新取一遍。
             val knownScore = selectedScore?.takeIf {
                 contextMods.isEmpty() && it.mode == mode && it.mods == mods
@@ -351,9 +350,10 @@ class ScoreVSService(
                     knownScore,
                     senderUserID,
                     allowSingleFallback = contextMods.isEmpty(),
+                    query = query,
                 )
             } else {
-                buildSingleParam(meID, beatmap, mode, mods, knownScore, senderUserID)
+                buildSingleParam(meID, beatmap, mode, mods, knownScore, senderUserID, query)
             }
         }
 
@@ -387,9 +387,10 @@ class ScoreVSService(
                     knownScore,
                     senderUserID,
                     allowSingleFallback = contextMods.isEmpty(),
+                    query = query,
                 )
             } else {
-                buildSingleParam(meID, fallback.beatmap, mode, mods, knownScore, senderUserID)
+                buildSingleParam(meID, fallback.beatmap, mode, mods, knownScore, senderUserID, query)
             }
         }
 
@@ -410,9 +411,10 @@ class ScoreVSService(
                 contextMods,
                 senderUserID = senderUserID,
                 allowSingleFallback = contextMods.isEmpty(),
+                query = query,
             )
         } else {
-            buildSingleParam(meID, beatmap, mode, contextMods, senderUserID = senderUserID)
+            buildSingleParam(meID, beatmap, mode, contextMods, senderUserID = senderUserID, query = query)
         }
     }
 
@@ -424,11 +426,12 @@ class ScoreVSService(
         mods: List<LazerMod>,
         knownScore: LazerScore? = null,
         senderUserID: Long? = null,
-        allowSingleFallback: Boolean = true,
+        allowSingleFallback: Boolean,
+        query: ScoreQuery?,
     ): ScoreVSParam {
         val (meResult, otherResult) = AsyncMethodExecutor.awaitPair(
-            { runCatching { fetchVSSide(meID, beatmap, mode, mods, knownScore, senderUserID) } },
-            { runCatching { fetchVSSide(otherID, beatmap, mode, mods, knownScore, senderUserID) } },
+            { runCatching { fetchVSSide(meID, beatmap, mode, mods, knownScore, senderUserID, query) } },
+            { runCatching { fetchVSSide(otherID, beatmap, mode, mods, knownScore, senderUserID, query) } },
         )
 
         val meSide = meResult.getOrNull()
@@ -451,7 +454,7 @@ class ScoreVSService(
             throw (meResult.exceptionOrNull() ?: NoSuchElementException.BeatmapScore(beatmap.previewName))
         }
 
-        if (!allowSingleFallback) {
+        if (query != null || !allowSingleFallback) {
             throw (otherResult.exceptionOrNull() ?: NoSuchElementException.BeatmapScore(beatmap.previewName))
         }
 
@@ -479,9 +482,10 @@ class ScoreVSService(
         mods: List<LazerMod>,
         knownScore: LazerScore? = null,
         senderUserID: Long? = null,
+        query: ScoreQuery?,
     ): ScoreVSParam {
         val side = try {
-            fetchVSSide(userID, beatmap, mode, mods, knownScore, senderUserID)
+            fetchVSSide(userID, beatmap, mode, mods, knownScore, senderUserID, query)
         } catch (e: Exception) {
             log.warn("成绩比较：无法获取单成绩：{}", e.message)
             throw e
@@ -497,12 +501,13 @@ class ScoreVSService(
         mods: List<LazerMod>,
         knownScore: LazerScore?,
         senderUserID: Long?,
+        query: ScoreQuery?,
     ): VSSide {
         val user = userApiService.getOsuUser(userID, mode)
-        val score = if (knownScore?.userID == userID) {
+        val score = if (query == null && knownScore?.userID == userID) {
             knownScore
         } else {
-            getScore(userID, beatmap, mode, mods, user.username, senderUserID)
+            getScore(userID, beatmap, mode, mods, user.username, senderUserID, query)
         }
         return VSSide(user, score)
     }
@@ -609,7 +614,17 @@ class ScoreVSService(
         mods: List<LazerMod>,
         username: String? = null,
         senderUserID: Long? = null,
+        query: ScoreQuery? = null,
     ): LazerScore {
+        fun select(scores: List<LazerScore>): LazerScore? {
+            if (query == null) return scores.filterMod(mods).maxByOrNull { it.pp }
+            if (scores.isEmpty()) return null
+            beatmapApiService.applyBeatmapExtendForSameScore(scores, beatmap)
+            calculateApiService.applyStarToScores(scores)
+            calculateApiService.applyPPToScores(scores)
+            return scores.filter(query::matches).maxByOrNull { it.pp }
+        }
+
         if (beatmap.hasLeaderBoard) {
             // 与 ScoreService 一致：用成绩列表接口获取线上成绩。
             // 单成绩接口在玩家没有对应 Mod 的成绩时会直接返回 404，无法进入本地兜底。
@@ -620,16 +635,17 @@ class ScoreVSService(
                 emptyList()
             }
 
-            online.filterMod(mods)
-                .maxByOrNull { it.pp }
-                ?.let { return it }
+            select(online)?.let { return it }
         }
 
         // 无榜，或者有榜但在线没有成绩时，从数据库获取本地成绩。
         val local = scoreDao.getBeatmapScores(userID, beatmap, mode)
-        val score = local.filterMod(mods)
-            .maxByOrNull { it.pp }
+        val score = select(local)
             ?: throw when {
+                query != null -> NoSuchElementException.PlayerBeatmapScoreFiltered(
+                    beatmap.previewName,
+                    username ?: userID.toString()
+                )
                 !beatmap.hasLeaderBoard -> NoSuchElementException.DatabaseBeatmapScore(beatmap.previewName)
                 mods.isNotEmpty() && userID == senderUserID ->
                     NoSuchElementException.BeatmapScoreFiltered(beatmap.previewName)

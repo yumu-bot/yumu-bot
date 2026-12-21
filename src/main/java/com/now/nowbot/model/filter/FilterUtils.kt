@@ -132,7 +132,7 @@ interface CommandClassifier {
  * 否则新增分类器时判定和 [classifyBy] 的实际行为会各改各的、逐渐对不上。
  */
 fun StripContext.hasCondition(classifiers: Collection<CommandClassifier>): Boolean =
-    syntaxes.any { (key, values) ->
+    (scoreQuery != null && classifiers.any { it is ScoreClassifier }) || syntaxes.any { (key, values) ->
         values.isNotEmpty() && classifiers.any { it.name == key.first }
     }
 

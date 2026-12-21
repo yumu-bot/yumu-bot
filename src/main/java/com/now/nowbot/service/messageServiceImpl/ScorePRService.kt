@@ -20,8 +20,6 @@ import com.now.nowbot.service.MessageService
 import com.now.nowbot.service.MessageService.DataValue
 import com.now.nowbot.service.NewbieRestrictService
 import com.now.nowbot.service.messageServiceImpl.ScorePRService.ScorePRParam
-import com.now.nowbot.service.messageServiceImpl.ScoreService.ScoreParam
-import com.now.nowbot.service.messageServiceImpl.ScoreVSService.ScoreVSParam
 import com.now.nowbot.service.messageServiceImpl.UUPRService.Companion.getUUScore
 import com.now.nowbot.service.messageServiceImpl.UUPRService.Companion.getUUScores
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
@@ -32,19 +30,11 @@ import com.now.nowbot.throwable.botRuntimeException.BindException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
-import com.now.nowbot.util.command.FLAG_ANY
-import com.now.nowbot.util.command.LazerModExtractor
-import com.now.nowbot.util.command.OsuModeExtractor
-import com.now.nowbot.util.command.QQExtractor
-import com.now.nowbot.util.command.RangeExtractor
-import com.now.nowbot.util.command.ScoreClassifierExtractor
-import com.now.nowbot.util.command.StripPipeline
-import com.now.nowbot.util.command.UserIDExtractor
+import com.now.nowbot.util.command.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.util.regex.Matcher
-import kotlin.collections.firstOrNull
 
 @Service("SCORE_PR")
 class ScorePRService(
@@ -293,10 +283,11 @@ class ScorePRService(
         val any: String = matcher.group(FLAG_ANY) ?: ""
 
         // 避免指令冲突
-        if (any.contains("&sb", ignoreCase = true)) return null
+        val pipeline = StripPipeline(any).apply(ScoreQueryExtractor)
+        if (pipeline.context.text.contains("&sb", ignoreCase = true)) return null
 
         // 指令已经把玩家名、模式、范围、条件全部收进 any 里，这里统一剥离。
-        val pipeline = StripPipeline(any)
+        pipeline
             .apply(OsuModeExtractor)
             .apply(LazerModExtractor)
             .apply(UserIDExtractor)

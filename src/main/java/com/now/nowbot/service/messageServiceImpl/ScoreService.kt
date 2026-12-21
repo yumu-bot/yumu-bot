@@ -7,15 +7,18 @@ import com.now.nowbot.model.enums.OsuMode.Companion.takeIfConvertable
 import com.now.nowbot.model.filter.ScoreClassifier
 import com.now.nowbot.model.filter.ScoreClassifier.Companion.classify
 import com.now.nowbot.model.filter.hasCondition
-import com.now.nowbot.model.osu.*
+import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.Covers.Companion.CoverType
+import com.now.nowbot.model.osu.LazerMod
 import com.now.nowbot.model.osu.LazerMod.Companion.toAcronyms
+import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.LazerScore.Companion.putRank
+import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.qq.interactions.ButtonActionType
 import com.now.nowbot.qq.interactions.ButtonStyle
-import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.interactions.keyboardMessage
+import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.tencent.TencentMessageService
 import com.now.nowbot.service.ImageService
 import com.now.nowbot.service.MessageService
@@ -31,18 +34,11 @@ import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.BindException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
-import com.now.nowbot.util.*
-import com.now.nowbot.util.command.BeatmapIDExtractor
-import com.now.nowbot.util.command.BeatmapsetIDExtractor
-import com.now.nowbot.util.command.ExtractType
-import com.now.nowbot.util.command.FLAG_ANY
-import com.now.nowbot.util.command.LazerModExtractor
-import com.now.nowbot.util.command.OsuModeExtractor
-import com.now.nowbot.util.command.QQExtractor
-import com.now.nowbot.util.command.RangeExtractor
-import com.now.nowbot.util.command.ScoreClassifierExtractor
-import com.now.nowbot.util.command.StripPipeline
-import com.now.nowbot.util.command.UserIDExtractor
+import com.now.nowbot.util.BeatmapUtil
+import com.now.nowbot.util.CommandUtil
+import com.now.nowbot.util.Instruction
+import com.now.nowbot.util.OfficialInstruction
+import com.now.nowbot.util.command.*
 import kotlinx.coroutines.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -223,6 +219,7 @@ import kotlin.time.Duration.Companion.seconds
         val any: String = matcher.group(FLAG_ANY) ?: ""
 
         val pipeline = StripPipeline(any)
+            .apply(ScoreQueryExtractor)
             .apply(OsuModeExtractor)
             .apply(LazerModExtractor)
             .apply(BeatmapIDExtractor)

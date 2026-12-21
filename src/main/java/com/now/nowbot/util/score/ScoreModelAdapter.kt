@@ -210,6 +210,8 @@ class ScoreModelAdapter : CelTypeProvider {
             LazerScore::class to mutableMapOf(
                 "accuracy" to "acc",
                 "endedTime" to "time",
+                "totalCombo" to "combo",
+                "totalHit" to "tth",
             ),
             Beatmap::class to mutableMapOf("starRating" to "star"),
             MicroUser::class to mutableMapOf("username" to "name"),

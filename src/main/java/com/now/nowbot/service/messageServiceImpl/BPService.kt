@@ -135,9 +135,10 @@ import java.util.regex.Matcher
         val any: String = matcher.group(FLAG_ANY) ?: ""
 
         // 避免指令冲突
-        if (any.contains("&sb", ignoreCase = true)) return null
+        val pipeline = StripPipeline(any).apply(ScoreQueryExtractor)
+        if (pipeline.context.text.contains("&sb", ignoreCase = true)) return null
 
-        val pipeline = StripPipeline(any)
+        pipeline
             .apply(OsuModeExtractor)
             .apply(LazerModExtractor)
             .apply(UserIDExtractor)
