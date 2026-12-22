@@ -26,6 +26,7 @@ class ScoreQuery(expression: String) {
     }
 }
 
+private const val SCORE_QUERY_ENABLED = false
 private val queryHead = Regex("""(?i)(?<![\w.])query\s*(?=[=<>!~:])""")
 private val quotedValue = Regex("""[=<>!~:]\s*(?:"[^"\n]*"|'[^'\n]*')""")
 private const val quotes = "\"'\u2018\u2019\u201c\u201d\uff02\uff07"
@@ -36,6 +37,7 @@ val ScoreQueryExtractor = CommandExtractor { ctx ->
     val head = queryHead.findAll(text).firstOrNull { match ->
         quotedValue.findAll(text).none { match.range.first in it.range }
     } ?: return@CommandExtractor
+    if (!SCORE_QUERY_ENABLED) throw QueryError("query 筛选暂未开放")
     if (ctx.scoreQuery != null) throw QueryError("query 只能指定一次")
     val equal = head.range.last + 1
     var i = equal + 1
