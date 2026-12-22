@@ -3,9 +3,6 @@ package com.now.nowbot.aop
 import com.now.nowbot.dao.ServiceCallStatisticsDao
 import com.now.nowbot.entity.OsuBindUserLite
 import com.now.nowbot.entity.ServiceCallStatistic
-import com.now.nowbot.entity.UserProfileLite
-import com.now.nowbot.mapper.UserProfileRepository
-import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.throwable.botRuntimeException.PermissionException
 import org.aspectj.lang.JoinPoint
@@ -24,8 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 @Component
 class CheckAspect(
     // private val serviceCall: ServiceCallRepository?,
-    private val serviceCallStatisticsDao: ServiceCallStatisticsDao,
-    private val userProfileRepository: UserProfileRepository
+    private val serviceCallStatisticsDao: ServiceCallStatisticsDao
 ) {
     //所有实现 MessageService 的 HandMessage 方法切入点
     @Pointcut("within(com.now.nowbot.service.MessageService+) &&  execution(* handleMessage(com.now.nowbot.qq.event.MessageEvent, ..))")
@@ -48,10 +44,6 @@ class CheckAspect(
                 "execution(* com.now.nowbot.service.osuApiService.OsuScoreApiService.*(..))")
     )
     fun apiService() {
-    }
-
-    @Pointcut("execution(* com.now.nowbot.service.ImageService.get*(..))")
-    fun imageService() {
     }
 
 
@@ -85,44 +77,6 @@ class CheckAspect(
             return point.args
         }
         throw PermissionException("请求过于频繁")
-    }
-
-    object UserProfileContext {
-        private val HOLDER = ThreadLocal<UserProfileLite?>()
-
-        fun set(profile: UserProfileLite?) {
-            HOLDER.set(profile)
-        }
-
-        fun get(): UserProfileLite? {
-            return HOLDER.get()
-        }
-
-        fun remove() {
-            HOLDER.remove()
-        }
-    }
-
-    @Around("imageService()")
-    @Throws(Throwable::class)
-    fun beforeGetImage(point: ProceedingJoinPoint): Any? {
-        val args = point.args
-        for (arg in args) {
-            if (arg is LazerScore) {
-                if (arg.user.userID != 0L) {
-                    val profile = userProfileRepository.findTopById(arg.user.userID)
-                    if (profile != null) {
-                        UserProfileContext.set(profile)
-                    }
-                }
-            }
-        }
-
-        try {
-            return point.proceed()
-        } finally {
-            UserProfileContext.remove()
-        }
     }
 
     @Around(value = "servicePoint()", argNames = "pjp")

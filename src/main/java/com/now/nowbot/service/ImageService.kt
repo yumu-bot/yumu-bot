@@ -2,12 +2,12 @@ package com.now.nowbot.service
 
 import com.now.nowbot.controller.RenderWebSocketHandler
 import com.now.nowbot.entity.IDUser
+import com.now.nowbot.entity.UserProfileLite
+import com.now.nowbot.mapper.UserProfileRepository
 import com.now.nowbot.model.YearPanelResponse
 import com.now.nowbot.model.YearSummary
 import com.now.nowbot.model.enums.OsuMode
-import com.now.nowbot.model.osu.Beatmap
-import com.now.nowbot.model.osu.LazerScore
-import com.now.nowbot.model.osu.OsuUser
+import com.now.nowbot.model.osu.*
 import com.now.nowbot.model.ppminus.PPMinus
 import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.util.JacksonUtil
@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service
 import java.nio.ByteBuffer
 import java.util.*
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
@@ -31,7 +32,8 @@ class ImageService(
 //    private val imageRestClient: RestClient,
 
     @field:Qualifier("renderWebSocketHandler")
-    private val renderWebSocketHandler: RenderWebSocketHandler
+    private val renderWebSocketHandler: RenderWebSocketHandler,
+    private val userProfileRepository: UserProfileRepository
 ) {
     /**
      * @param name 面板的内部编号，并非功能编号
@@ -84,7 +86,8 @@ class ImageService(
      * @param markdown md 字符串
      * @return 图片流
      */
-    @Deprecated("") fun getMarkdownImage(markdown: String): ByteArray {
+    @Deprecated("")
+    fun getMarkdownImage(markdown: String): ByteArray {
         val headers = defaultHeader
 
         val body: Map<String, Any> = mapOf("md" to markdown, "width" to 1500)
@@ -99,7 +102,8 @@ class ImageService(
      * @param width 宽度
      * @return 图片流
      */
-    @Deprecated("") fun getMarkdownImage(markdown: String, width: Int): ByteArray {
+    @Deprecated("")
+    fun getMarkdownImage(markdown: String, width: Int): ByteArray {
         val headers = defaultHeader
 
         val body: Map<String, Any> = mapOf("md" to markdown, "width" to width)
@@ -289,8 +293,10 @@ class ImageService(
 
     private fun doPost(path: String, entity: HttpEntity<*>): ByteArray {
         try {
+            val payload = attachUserProfile(entity.body)
+
             // 1. 发送 WebSocket 指令并拿到 Future
-            val future = renderWebSocketHandler.sendTask(path, entity.body)
+            val future = renderWebSocketHandler.sendTask(path, payload)
 
             val bytes = future.get(20, TimeUnit.SECONDS)
 
@@ -306,10 +312,12 @@ class ImageService(
                     log.error("渲染模块：WS 请求超时")
                     throw NetworkException.RenderModuleException.GatewayTimeout()
                 }
+
                 is IllegalStateException -> {
                     log.error("渲染模块：JS 客户端不在线")
                     throw NetworkException.RenderModuleException.ServiceUnavailable()
                 }
+
                 else -> {
                     val cause = e.cause
                     if (cause !is CancellationException && cause !is NetworkException) {
@@ -323,8 +331,55 @@ class ImageService(
         }
     }
 
+    private fun attachUserProfile(body: Any?): Any? {
+        if (body == null) return null
+        val trans = mutableMapOf<String, Any>()
+        return if (body is Map<*, *>) {
+            for ((key, value) in body) {
+                if (key !is String) continue
+                trans[key] = wrapWithProfile(value) ?: continue
+            }
+            if (trans.isEmpty()) {
+                body
+            } else {
+                body + trans
+            }
+        } else {
+            wrapWithProfile(body)
+        }
+    }
+
+    private fun wrapWithProfile(target: Any?): Any? {
+        return when (target) {
+            is LazerScore -> {
+                val userId = target.user.userID.takeIf { it > 0L } ?: return target
+                val profile = getCachedUserProfile(userId) ?: return target
+                ScoreWithUserProfile(target, profile)
+            }
+
+            is OsuUser -> {
+                val userId = target.userID.takeIf { it > 0L } ?: return target
+                val profile = getCachedUserProfile(userId) ?: return target
+                OsuUserPlus(target, profile)
+            }
+
+            else -> target
+        }
+    }
+
+    private fun getCachedUserProfile(userId: Long): UserProfileLite? {
+        return USER_PROFILE_CACHE.computeIfAbsent(userId) { id ->
+            Optional.ofNullable(userProfileRepository.findTopById(id))
+        }.orElse(null)
+    }
+
     companion object {
         private val log: Logger = LoggerFactory.getLogger(ImageService::class.java)
+        private val USER_PROFILE_CACHE = ConcurrentHashMap<Long, Optional<UserProfileLite>>()
+
+        fun evictUserProfileCache(userId: Long) {
+            USER_PROFILE_CACHE.remove(userId)
+        }
     }
 
 }

@@ -11,6 +11,7 @@ import com.now.nowbot.mapper.UserProfileRepository
 import com.now.nowbot.model.UserProfile
 import com.now.nowbot.model.UserProfile.UserProfileType.*
 import com.now.nowbot.qq.event.MessageEvent
+import com.now.nowbot.service.ImageService
 import com.now.nowbot.service.MessageService
 import com.now.nowbot.service.MessageService.DataValue
 import com.now.nowbot.service.messageServiceImpl.CustomService.CustomOperate.*
@@ -192,6 +193,7 @@ class CustomService(
             profile.applyType(param.type, path.toAbsolutePath().toString())
 
             userProfileRepository.saveAndFlush(profile)
+            ImageService.evictUserProfileCache(param.uid)
             event.replyAsync("设置 ${param.type} 成功！")
             return ServiceCallStatistic.building(event)
         } else {
@@ -213,6 +215,7 @@ class CustomService(
             profile.applyType(param.type, null)
 
             userProfileRepository.saveAndFlush(profile)
+            ImageService.evictUserProfileCache(param.uid)
             event.replyAsync("删除 ${param.type} 成功！")
             return ServiceCallStatistic.building(event)
         }
