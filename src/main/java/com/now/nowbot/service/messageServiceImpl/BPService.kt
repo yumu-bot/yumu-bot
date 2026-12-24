@@ -216,7 +216,9 @@ import java.util.regex.Matcher
 
         val scoresByRank = scores.associateByOffset(fetchOffset)
 
-        val classified = scoresByRank.classify(context)
+        val classified = scoresByRank.classify(context).let {
+            if (isMultiple) restrict.filterForNewbieGroup(event, it) else it
+        }
 
         if (classified.isEmpty()) {
             if (hasCondition) {

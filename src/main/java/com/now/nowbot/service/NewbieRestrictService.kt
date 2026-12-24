@@ -7,7 +7,6 @@ import com.now.nowbot.dao.BindDao
 import com.now.nowbot.dao.NewbieDao
 import com.now.nowbot.dao.OsuUserInfoDao
 import com.now.nowbot.model.enums.OsuMode
-import com.now.nowbot.model.osu.LazerMod.Companion.containsHidden
 import com.now.nowbot.model.osu.LazerMod.Companion.isNotAffectStarRating
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.qq.event.MessageEvent
@@ -72,6 +71,18 @@ class NewbieRestrictService(
             findMaxScore(scoreMap.values)?.let { check(event, it) }
         } catch (e: Throwable) {
             log.error("新人群超星禁言：发生错误：${e.message}", e)
+        }
+    }
+
+    /**
+     * 新人群内的多成绩查询只展示未超星的成绩。
+     * 不在新人群时原样返回。
+     */
+    fun filterForNewbieGroup(event: MessageEvent, scores: Map<Int, LazerScore>): Map<Int, LazerScore> {
+        if (preCheck(event)) return scores
+        return scores.filterValues { score ->
+            score.beatmap.starRating < STAR_BOUNDARY ||
+                (remitBIDs.contains(score.beatmapID) && score.mods.isNotAffectStarRating())
         }
     }
 

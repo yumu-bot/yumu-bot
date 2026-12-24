@@ -370,7 +370,9 @@ class ScorePRService(
             scores.forEachIndexed { index, score -> put(index + fetchOffset + 1, score) }
         }
 
-        val classified = scoresByRank.classify(context)
+        val classified = scoresByRank.classify(context).let {
+            if (isMultiple) restrict.filterForNewbieGroup(event, it) else it
+        }
 
         if (classified.isEmpty()) {
             if (hasCondition) {
