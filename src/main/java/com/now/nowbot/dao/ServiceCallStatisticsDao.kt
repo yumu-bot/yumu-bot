@@ -1,5 +1,6 @@
 package com.now.nowbot.dao
 
+import com.now.nowbot.entity.ServiceCallStatProjection
 import com.now.nowbot.entity.ServiceCallStatistic
 import com.now.nowbot.entity.ServiceHeritage
 import com.now.nowbot.entity.ScoreVSProjection
@@ -29,6 +30,20 @@ import java.time.LocalDateTime
         to: LocalDateTime = LocalDateTime.now()
     ): List<ServiceCallStatistic> {
         return serviceCallStatisticRepository.getBetweenInGroup(groupID, from, to)
+    }
+
+    fun getAggregatedBetween(
+        from: LocalDateTime,
+        to: LocalDateTime = LocalDateTime.now()
+    ): List<ServiceCallStatProjection> {
+        return serviceCallStatisticRepository.getAggregatedBetween(from, to)
+    }
+
+    fun countDistinctUsersBetween(
+        from: LocalDateTime,
+        to: LocalDateTime = LocalDateTime.now()
+    ): Long {
+        return serviceCallStatisticRepository.countDistinctUsersBetween(from, to)
     }
 
     fun getLastBeatmapsetID(

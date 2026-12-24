@@ -2,9 +2,8 @@ package com.now.nowbot.service.messageServiceImpl
 
 import com.now.nowbot.aop.CheckPermission
 import com.now.nowbot.dao.ServiceCallStatisticsDao
-import com.now.nowbot.entity.ServiceCallLite.Companion.toStatistic
+import com.now.nowbot.entity.ServiceCallStatProjection
 import com.now.nowbot.entity.ServiceCallStatistic
-import com.now.nowbot.mapper.ServiceCallRepository
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.restrict.RestrictUtils.isNotSuperAdmin
 import com.now.nowbot.service.ImageService
@@ -24,7 +23,6 @@ import kotlin.time.DurationUnit
 
 @Service("SERVICE_COUNT")
 class ServiceCountService(
-    private val legacyRepository: ServiceCallRepository,
     private val serviceCallStatisticsDao: ServiceCallStatisticsDao,
     private val imageService: ImageService
 ) : MessageService<ServiceCountService.ServiceCountParam> {
@@ -93,39 +91,24 @@ class ServiceCountService(
     }
 
     /**
-     * 整合新老两版的数据
+     * 新老两版的数据在数据库里合并聚合。
+     *
+     * 以前这里是 SELECT * 把整段时间的实体（连同巨大的 param JSONB 字段）全部加载进 Java 堆，
+     * 再 groupBy + map 出多份 duration 列表排序；一年的数据足以把堆撑爆。
+     * 现在只按服务名返回一行聚合结果，Java 侧内存占用与数据量无关，只和服务数量有关。
      */
     private fun getServiceCountList(
         param: ServiceCountParam
-    ): List<ServiceCallStatistic> {
-        val services = mutableListOf<ServiceCallStatistic>()
+    ): List<ServiceCallStatProjection> {
+        val from = if (param.status == ServiceCountStatus.ALL) minimum else param.from
 
-        if (param.status == ServiceCountStatus.ALL) {
-            return legacyRepository.getBetween(minimum, param.to).map {
-                it.toStatistic()
-            } + serviceCallStatisticsDao.getBetween(minimum, param.to)
-        }
-
-        if (param.from.isBefore(boundary)) {
-            services.addAll(
-                legacyRepository.getBetween(param.from, param.to).map {
-                    it.toStatistic()
-                }
-            )
-
-        }
-
-        if (param.to.isAfter(boundary)) {
-            services.addAll(serviceCallStatisticsDao.getBetween(param.from, param.to))
-        }
-
-        return services.toList()
+        return serviceCallStatisticsDao.getAggregatedBetween(from, param.to)
     }
 
     /**
      * 获取今天和前一天的数据
      */
-    private fun getServiceCountListDaily(param: ServiceCountParam): Pair<List<ServiceCallStatistic>, List<ServiceCallStatistic>> {
+    private fun getServiceCountListDaily(param: ServiceCountParam): Pair<List<ServiceCallStatProjection>, List<ServiceCallStatProjection>> {
         val monthAgo = param.to.minus(
             java.time.Duration.ofDays(
                 param.to.toLocalDate().lengthOfMonth().toLong()
@@ -137,7 +120,7 @@ class ServiceCountService(
         return getServiceCountList(today) to getServiceCountList(monthly)
     }
 
-    private fun getServiceCountMarkdown(param: ServiceCountParam, list: List<ServiceCallStatistic>): String {
+    private fun getServiceCountMarkdown(param: ServiceCountParam, list: List<ServiceCallStatProjection>): String {
         val sb = StringBuilder("## 时间段：${param.from.format(dateTimeFormatter)} - ${param.to.format(dateTimeFormatter)}\n")
 
         sb.append("""
@@ -146,54 +129,36 @@ class ServiceCountService(
             """.trimIndent()
         ).append('\n')
 
-        val map = list
-            .groupBy { it.name }
-            .mapValues { (_, v) -> v.map { it.duration } }
-
-        val avs = map.mapValues { (_, v) -> v.average() }
-        val mxs = map.mapValues { (_, v) -> v.takePercent(0.1) ?: 0L }
-        val mis = map.mapValues { (_, v) -> v.takePercent(- 0.1) ?: 0L }
-        val mds = map.mapValues { (_, v) -> v.takePercent(0.5) ?: 0L }
-
-        fun getMarkdownLine(index: Int, name: String, times: List<Long>, maxAverage: Long = 10000L): String {
-            val av = avs[name] ?: 0.0
-            val mx = mxs[name] ?: 0L
-            val mi = mis[name] ?: 0L
-            val md = mds[name] ?: 0L
-
-            val percent = (md * 1.0 / maxAverage)
-
-            val block = when(percent) {
-                in 0.0..1.0 / 3 -> "\uD83D\uDFE9" // 绿色方块
-                in 1.0 / 3..2.0 / 3 -> "\uD83D\uDFE8" // 黄色方块
-                in 2.0 / 3..1.0 -> "\uD83D\uDFE7" // 橙色方块
-                else -> "\uD83D\uDFE5" // 红色方块
-            }
-
-            val blocks = block.repeat((percent.coerceIn(0.0, 1.5) * 10).roundToInt())
-
-            return "| $index | $name | ${times.size} | ${av.roundToSec()}s | ${md.roundToSec()}s | ${mx.roundToSec()}s | ${mi.roundToSec()}s | $blocks |"
-        }
-
-        map.toList()
-            .sortedByDescending {
-                (_, v) -> v.size
-            }
-            .mapIndexed { i, (k, v) ->
-                sb.append(getMarkdownLine(i + 1 , k, v))
-
+        list.sortedByDescending { it.total }
+            .forEachIndexed { i, stat ->
+                sb.append(getMarkdownLine(i + 1, stat))
                 sb.append('\n')
-        }
+            }
 
-        sb.append("| 0 | 总计和平均 | ${list.size} | ${avs.values.average().roundToSec()}s | ${mds.values.average().roundToSec()}s | ${mxs.values.average().roundToSec()}s | ${mis.values.average().roundToSec()}s |")
+        sb.append("| 0 | 总计和平均 | ${list.sumOf { it.total }} | ${list.averageOf { it.average }.roundToSec()}s | ${list.averageOf { it.p50 }.roundToSec()}s | ${list.averageOf { it.p90 }.roundToSec()}s | ${list.averageOf { it.p10 }.roundToSec()}s |")
 
         return sb.toString()
     }
 
+    private fun getMarkdownLine(index: Int, stat: ServiceCallStatProjection): String {
+        val percent = (stat.p50 * 1.0 / 10000L)
+
+        val block = when(percent) {
+            in 0.0..1.0 / 3 -> "\uD83D\uDFE9" // 绿色方块
+            in 1.0 / 3..2.0 / 3 -> "\uD83D\uDFE8" // 黄色方块
+            in 2.0 / 3..1.0 -> "\uD83D\uDFE7" // 橙色方块
+            else -> "\uD83D\uDFE5" // 红色方块
+        }
+
+        val blocks = block.repeat((percent.coerceIn(0.0, 1.5) * 10).roundToInt())
+
+        return "| $index | ${stat.name} | ${stat.total} | ${stat.average.roundToSec()}s | ${stat.p50.roundToSec()}s | ${stat.p90.roundToSec()}s | ${stat.p10.roundToSec()}s | $blocks |"
+    }
+
     private fun getServiceCountMarkdownDaily(
         param: ServiceCountParam,
-        list: List<ServiceCallStatistic>,
-        monthlyList: List<ServiceCallStatistic>
+        list: List<ServiceCallStatProjection>,
+        monthlyList: List<ServiceCallStatProjection>
     ): String {
         val sb = StringBuilder("## 时间段：${param.from.format(dateTimeFormatter)} - ${param.to.format(dateTimeFormatter)} (日结模式)\n")
 
@@ -203,70 +168,50 @@ class ServiceCountService(
             """.trimIndent()
         ).append('\n')
 
-        val map = list
-            .groupBy { it.name }
-            .mapValues { (_, v) -> v.map { it.duration } }
+        val mau = monthlyList.associate { it.name to it.users }
+        val dau = list.associate { it.name to it.users }
 
-        // val x = (map.values.maxOfOrNull { it.average() }?.roundToLong() ?: 0L).coerceIn(10000L, 15000L)
-
-        val avs = map.mapValues { (_, v) -> v.average() }
-        val mxs = map.mapValues { (_, v) -> v.takePercent(0.1) ?: 0L }
-        val mis = map.mapValues { (_, v) -> v.takePercent(- 0.1) ?: 0L }
-        val mds = map.mapValues { (_, v) -> v.takePercent(0.5) ?: 0L }
-
-        fun getMarkdownLineWithDAU(index: Int, name: String, times: List<Long>, dau: Int? = 0, mau: Int? = 0, maxAverage: Long = 10000L): String {
-            val av = avs[name] ?: 0.0
-            val mx = mxs[name] ?: 0L
-            val mi = mis[name] ?: 0L
-            val md = mds[name] ?: 0L
-
-            val percent = (md * 1.0 / maxAverage)
-
-            val block = when(percent) {
-                in 0.0..1.0 / 3 -> "\uD83D\uDFE9" // 绿色方块
-                in 1.0 / 3..2.0 / 3 -> "\uD83D\uDFE8" // 黄色方块
-                in 2.0 / 3..1.0 -> "\uD83D\uDFE7" // 橙色方块
-                else -> "\uD83D\uDFE5" // 红色方块
-            }
-
-            val blocks = block.repeat((percent.coerceIn(0.0, 1.5) * 10).roundToInt())
-
-            val stickiness = String.format("%.1f", (dau ?: 0) * 100.0 / (mau ?: 1)) + "%"
-
-            return "| $index | $name | ${times.size} | ${av.roundToSec()}s | ${md.roundToSec()}s | ${mx.roundToSec()}s | ${mi.roundToSec()}s | $blocks | ${dau ?: 0} | $stickiness |"
-        }
-
-        val mau = monthlyList
-            .groupBy { it.name }
-            .mapValues { (_, v) -> v.map { it.userID }.toSet().size }
-
-        val dau = list
-            .groupBy { it.name }
-            .mapValues { (_, v) -> v.map { it.userID }.toSet().size }
-
-        list.groupBy { it.name }
-            .toList()
-            .sortedByDescending {
-                    (_, v) -> v.size
-            }
-            .mapIndexed { i, (k, v) ->
-                sb.append(getMarkdownLineWithDAU(i + 1 , k, v.map { it.duration }, dau[k], mau[k]))
+        list.sortedByDescending { it.total }
+            .forEachIndexed { i, stat ->
+                sb.append(getMarkdownLineWithDAU(i + 1, stat, dau[stat.name], mau[stat.name]))
 
                 sb.append('\n')
             }
 
-        val dauTotal = list.map { it.userID }.toSet().size
-        val mauTotal = monthlyList.map { it.userID }.toSet().size
+        val monthAgo = param.to.minusDays(param.to.toLocalDate().lengthOfMonth().toLong())
+        val dauTotal = serviceCallStatisticsDao.countDistinctUsersBetween(param.to.minusDays(1), param.to)
+        val mauTotal = serviceCallStatisticsDao.countDistinctUsersBetween(monthAgo, param.to)
 
         val stickiness = String.format("%.1f", dauTotal * 100.0 / mauTotal.coerceAtLeast(1)) + "%"
 
-        sb.append("| 0 | 总计和平均 | ${list.size} | ${avs.values.average().roundToSec()}s | ${mds.values.average().roundToSec()}s | ${mxs.values.average().roundToSec()}s | ${mis.values.average().roundToSec()}s |  | $dauTotal | $stickiness |")
+        sb.append("| 0 | 总计和平均 | ${list.sumOf { it.total }} | ${list.averageOf { it.average }.roundToSec()}s | ${list.averageOf { it.p50 }.roundToSec()}s | ${list.averageOf { it.p90 }.roundToSec()}s | ${list.averageOf { it.p10 }.roundToSec()}s |  | ${dauTotal} | $stickiness |")
 
         return sb.toString()
     }
 
+    private fun getMarkdownLineWithDAU(
+        index: Int,
+        stat: ServiceCallStatProjection,
+        dau: Long? = 0,
+        mau: Long? = 0
+    ): String {
+        val percent = (stat.p50 * 1.0 / 10000L)
+
+        val block = when(percent) {
+            in 0.0..1.0 / 3 -> "\uD83D\uDFE9" // 绿色方块
+            in 1.0 / 3..2.0 / 3 -> "\uD83D\uDFE8" // 黄色方块
+            in 2.0 / 3..1.0 -> "\uD83D\uDFE7" // 橙色方块
+            else -> "\uD83D\uDFE5" // 红色方块
+        }
+
+        val blocks = block.repeat((percent.coerceIn(0.0, 1.5) * 10).roundToInt())
+
+        val stickiness = String.format("%.1f", (dau ?: 0) * 100.0 / (mau ?: 1)) + "%"
+
+        return "| $index | ${stat.name} | ${stat.total} | ${stat.average.roundToSec()}s | ${stat.p50.roundToSec()}s | ${stat.p90.roundToSec()}s | ${stat.p10.roundToSec()}s | $blocks | ${dau ?: 0} | $stickiness |"
+    }
+
     companion object {
-        private val boundary = LocalDateTime.of(2025, 10, 9, 8, 0, 0)
         private val minimum = LocalDateTime.of(2021, 4, 26, 0, 0, 0)
 
         private val dateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yy/MM/dd HH:mm")
@@ -277,43 +222,10 @@ class ServiceCountService(
             return str.removeSuffix(".0")
         }
 
-
-        /*
-
-        /**
-         * 筛选前 ..% 的数据，如果是负数，则是后 ..% 的数据
-         * @param percent 0-1
-         */
-        fun <T : Comparable<T>> List<T>.takeTopPercentWithSet(percent: Double): List<T> {
-            if (isEmpty()) return emptyList()
-
-            val count = (size * percent.absoluteValue).toInt().coerceAtLeast(1)
-            val topValues = sortedDescending().take(count).toSet()
-
-            return if (percent > 0) {
-                filter { it in topValues }
-            } else {
-                filter { it !in topValues }
-            }
+        private fun List<ServiceCallStatProjection>.averageOf(selector: (ServiceCallStatProjection) -> Number): Double {
+            if (isEmpty()) return Double.NaN
+            return sumOf { selector(it).toDouble() } / size
         }
-
-         */
-
-        /**
-         * 找出前 ..% 的数据，如果是负数，则是后 ..% 的数据
-         * @param percent 0-1
-         */
-        fun <T : Comparable<T>> List<T>.takePercent(percent: Double): T? {
-            if (isEmpty()) return null
-
-            val count = (size * percent.absoluteValue).toInt().coerceAtLeast(1)
-            return if (percent >= 0.0) {
-                sortedDescending()
-            } else {
-                sorted()
-            }.getOrNull(count - 1)
-        }
-
 
         private fun getTimeRange(input: String?): Pair<LocalDateTime, LocalDateTime> {
             val now = LocalDateTime.now()

@@ -141,3 +141,19 @@ interface ScoreVSProjection {
     val uid: Long
     val mode: Int
 }
+
+/**
+ * 服务调用统计的聚合投影。
+ *
+ * 统计在数据库里完成（count / avg / percentile），Java 侧每个服务只保留一行，
+ * 避免把整段时间的明细（尤其是 param JSONB）全部读进堆里。
+ */
+interface ServiceCallStatProjection {
+    val name: String
+    val total: Long
+    val average: Double
+    val p90: Long
+    val p50: Long
+    val p10: Long
+    val users: Long
+}
