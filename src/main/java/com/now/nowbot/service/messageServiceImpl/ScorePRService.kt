@@ -229,11 +229,11 @@ class ScorePRService(
             result.addMessage(keyboardMessage {
                 row {
                     if (param.isPass) {
-                        button("通过成绩", "/ps", enter = true)
+                        button("\u2705通过成绩", "/ps", enter = true)
                     } else {
-                        button("最近成绩", "/rs", enter = true)
+                        button("\u274C最近成绩", "/rs", enter = true)
                     }
-                    button("最好成绩", "/bs", enter = true)
+                    button("\uD83C\uDFC5最好成绩", "/bs", enter = true)
                 }
             })
         } else {
@@ -243,9 +243,9 @@ class ScorePRService(
 
             result.addMessage(keyboardMessage {
                 row {
-                    button("谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
-                    button("谱面排行", "/l $query", style = ButtonStyle.GREY, enter = true)
-                    button("谱面页面",
+                    button("\u2139\uFE0F谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
+                    button("\uD83C\uDFC6谱面排行", "/l $query", style = ButtonStyle.GREY, enter = true)
+                    button("\uD83C\uDFE0谱面页",
                         data = "https://osu.ppy.sh/b/${score.beatmapID}",
                         actionType = ButtonActionType.LINK,
                         tips = "当前客户端不支持打开链接"
@@ -254,12 +254,12 @@ class ScorePRService(
 
                 row {
                     if (param.isPass) {
-                        button("通过成绩", "/p", enter = true)
+                        button("\u2705通过成绩", "/p", enter = true)
                     } else {
-                        button("最近成绩", "/r", enter = true)
+                        button("\u274C最近成绩", "/r", enter = true)
                     }
-                    button("我的成绩", "/s $query", enter = true)
-                    button("对比成绩", "/vs e=${score.scoreID}", enter = true)
+                    button("\uD83D\uDD16我的成绩", "/s $query", enter = true)
+                    button("\uD83C\uDD9A对比成绩", "/vs e=${score.scoreID}", enter = true)
                 }
             })
         }

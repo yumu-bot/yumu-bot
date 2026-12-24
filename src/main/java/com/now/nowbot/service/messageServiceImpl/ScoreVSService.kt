@@ -154,9 +154,9 @@ class ScoreVSService(
 
         result.addMessage(keyboardMessage {
             row {
-                button("谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
-                button("谱面排行", "/l $query", style = ButtonStyle.GREY, enter = true)
-                button("谱面页面",
+                button("\u2139\uFE0F谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
+                button("\uD83C\uDFC6谱面排行", "/l $query", style = ButtonStyle.GREY, enter = true)
+                button("\uD83C\uDFE0谱面主页",
                     data = "https://osu.ppy.sh/b/${param.beatmap.beatmapID}",
                     actionType = ButtonActionType.LINK,
                     tips = "当前客户端不支持打开链接"
@@ -164,8 +164,8 @@ class ScoreVSService(
             }
 
             row {
-                button("我的成绩", "/s $query", enter = true)
-                button("对比成绩", "/vs e=${param.others?.scoreID ?: param.my.scoreID}", enter = true)
+                button("\uD83D\uDD16我的成绩", "/s $query", enter = true)
+                button("\uD83C\uDD9A对比成绩", "/vs e=${param.others?.scoreID ?: param.my.scoreID}", enter = true)
             }
         })
 
