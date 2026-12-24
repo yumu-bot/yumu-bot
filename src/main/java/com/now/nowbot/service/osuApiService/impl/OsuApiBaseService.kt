@@ -76,6 +76,8 @@ class OsuApiBaseService(
     private var tokenExpiresAt: Long = 0
     @Volatile
     private var botTokenObtainedAt: Long = 0
+    @Volatile
+    private var botTokenFromRecovery: Boolean = false
 
     final val redirectUrl: String
     final val oauthID: Int
@@ -202,6 +204,8 @@ class OsuApiBaseService(
     )
 
     private fun refreshBotToken() {
+        log.info("机器人全局令牌不可用或已过期，正在向 osu! 重新获取")
+
         val body: MultiValueMap<String, String> = LinkedMultiValueMap()
         body.add("client_id", oauthID.toString())
         body.add("client_secret", oauthToken)
@@ -220,6 +224,7 @@ class OsuApiBaseService(
         botAccessToken = result.accessToken
         tokenExpiresAt = now + result.expiresInSecond * 1000L
         botTokenObtainedAt = now
+        botTokenFromRecovery = false
     }
 
     /**
@@ -296,6 +301,7 @@ class OsuApiBaseService(
                 botAccessToken = state.accessToken
                 tokenExpiresAt = state.expiresAt
                 botTokenObtainedAt = state.obtainedAt
+                botTokenFromRecovery = true
                 usedHistoricalToken = true
             }
         } finally {
@@ -893,8 +899,15 @@ class OsuApiBaseService(
 
         scheduler.scheduleAtFixedRate({
             try {
-                val t = getBotToken()
-                log.info("成功获取到 osu! 提供给机器人的令牌：${t.take(10)}...")
+                getBotToken()
+
+                val remainingMinutes = ((tokenExpiresAt - System.currentTimeMillis()).coerceAtLeast(0L)) / 60_000L
+                if (botTokenFromRecovery) {
+                    log.info("已复用恢复的历史机器人全局令牌，无需重新获取（剩余约 {} 分钟有效）", remainingMinutes)
+                } else {
+                    log.info("机器人全局令牌已就绪（剩余约 {} 分钟有效）", remainingMinutes)
+                }
+
                 scheduler.shutdown() // 成功后停止调度
             } catch (e: Exception) {
                 attempts++
