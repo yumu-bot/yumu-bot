@@ -12,6 +12,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.ApplicationContext
 import org.springframework.context.event.EventListener
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.stereotype.Service
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -67,7 +69,7 @@ class RecoverableRestoreService(
     }
 
     private data class RestoreJob(
-        val bot: Bot,
+        val bot: Bot?,
         val task: Recoverable,
         val targetGroups: Set<Long>,
         val attempt: Int = 1,
@@ -110,9 +112,87 @@ class RecoverableRestoreService(
     }
 
     @EventListener(ApplicationReadyEvent::class)
+    @Order(Ordered.HIGHEST_PRECEDENCE)
     fun restoreExistingBots() {
+        // 不依赖群聊的全局状态（例如机器人令牌）先于机器人上线恢复，
+        // 这样后续请求可以直接复用停机前保存的令牌。
+        restoreImmediateTasks()
         startExpireCheck()
         botContainer.robots.values.toList().forEach { onBotOnline(it) }
+    }
+
+    /**
+     * 启动后立刻恢复不依赖机器人和群聊的任务。
+     *
+     * 与群聊任务不同，这类任务不需要等待机器人上线，也不会发送恢复提示；
+     * 这里直接在当前事件线程里处理，保证令牌等状态在其它启动任务之前可用。
+     */
+    private fun restoreImmediateTasks() {
+        if (!running.get()) return
+
+        val tasks = try {
+            recoverableDao.findUnfinished()
+        } catch (e: Exception) {
+            log.error(
+                "可恢复任务：读取待立即恢复任务失败：{}",
+                e.message ?: e::class.java.simpleName,
+            )
+            return
+        }
+
+        tasks.forEach { task ->
+            val taskID = task.id ?: return@forEach
+            if (taskID in restoredIDs) return@forEach
+
+            val service = services[task.name] ?: return@forEach
+
+            val immediate = try {
+                service.restoreImmediately(task)
+            } catch (e: Throwable) {
+                log.warn(
+                    "可恢复任务：判断任务 {} 是否需要立即恢复失败：{}",
+                    taskID,
+                    e.message ?: e::class.java.simpleName,
+                )
+                false
+            }
+            if (!immediate) return@forEach
+
+            if (task.expired) {
+                discardExpiredImmediate(task)
+                return@forEach
+            }
+
+            if (queuedIDs.add(taskID)) {
+                log.info("可恢复任务：立即恢复 id={}, name={}", taskID, task.name)
+                process(RestoreJob(null, task, emptySet()))
+            }
+        }
+    }
+
+    /**
+     * 立即恢复的全局任务过期后直接从数据库删除，不再保留其中的状态。
+     *
+     * 其他群聊任务仍然沿用“标记失败并清空参数”的旧逻辑。
+     */
+    private fun discardExpiredImmediate(task: Recoverable) {
+        val taskID = task.id ?: return
+
+        val deleted = try {
+            recoverableDao.delete(taskID)
+        } catch (e: Exception) {
+            log.error(
+                "可恢复任务：删除过期的立即恢复任务 {} 失败：{}",
+                taskID,
+                e.message ?: e::class.java.simpleName,
+            )
+            runCatching { recoverableDao.fail(taskID) }
+            false
+        }
+
+        if (deleted) {
+            log.warn("可恢复任务：功能={} 的立即恢复快照已过期，已从数据库删除且未使用", task.name)
+        }
     }
 
     /**
@@ -310,6 +390,19 @@ class RecoverableRestoreService(
                 return@forEach
             }
 
+            val immediate = try {
+                service.restoreImmediately(task)
+            } catch (e: Throwable) {
+                log.warn(
+                    "可恢复任务：判断任务 {} 是否需要立即恢复失败：{}",
+                    taskID,
+                    e.message ?: e::class.java.simpleName,
+                )
+                false
+            }
+            // 已经由启动时的立即恢复流程处理，不等待群聊匹配。
+            if (immediate) return@forEach
+
             val targetGroups = try {
                 service.targetGroups(task)
             } catch (e: Throwable) {
@@ -364,6 +457,11 @@ class RecoverableRestoreService(
                     // 同一个群里可能有多个机器人，优先使用当前在线的那个发提示。
                     val noticeBot = findBotForGroup(groupID) ?: job.bot
 
+                    if (noticeBot == null) {
+                        log.warn("可恢复任务：找不到可以向群 {} 发送恢复提示的机器人", groupID)
+                        return@forEach
+                    }
+
                     try {
                         noticeBot.sendGroupMsg(groupID, "正在恢复服务 ${job.task.name}...", false)
                         log.info(
@@ -385,7 +483,11 @@ class RecoverableRestoreService(
             if (!running.get()) return
 
             if (job.task.expired) {
-                failExpired(job.task)
+                if (job.bot == null) {
+                    discardExpiredImmediate(job.task)
+                } else {
+                    failExpired(job.task)
+                }
                 return
             }
 

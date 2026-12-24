@@ -5,9 +5,14 @@ import com.now.nowbot.config.IocAllReadyRunner
 import com.now.nowbot.config.OsuConfig
 import com.now.nowbot.config.YumuConfig
 import com.now.nowbot.dao.BindDao
+import com.now.nowbot.dao.RecoverableDao
+import com.now.nowbot.entity.Recoverable
 import com.now.nowbot.model.BindUser
+import com.now.nowbot.service.RecoverableResumeResult
+import com.now.nowbot.service.RecoverableService
 import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.util.DataUtil.findCauseOfType
+import com.now.nowbot.util.JacksonUtil
 import com.now.nowbot.util.exchangeToBody
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -28,6 +33,8 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicLong
@@ -41,9 +48,10 @@ class OsuApiBaseService(
     @param:Qualifier("osuApiRestClient") val osuApiRestClient: RestClient,
     @param:Qualifier("noRetryRestClient") val noRetryRestClient: RestClient,
     private val bindDao: BindDao,
+    private val recoverableDao: RecoverableDao,
     osuConfig: OsuConfig,
     yumuConfig: YumuConfig
-) {
+) : RecoverableService {
     companion object {
         private val log: Logger = LoggerFactory.getLogger(OsuApiBaseService::class.java)
 
@@ -56,22 +64,28 @@ class OsuApiBaseService(
         private const val MAX_IN_FLIGHT_REQUESTS = 50
         private const val REQUEST_TIMEOUT_SECONDS = 30L
         private const val MAX_RETRIES = 3
+
+        /** 机器人全局令牌的停机快照最多保留 7 天。 */
+        private const val BOT_TOKEN_RECOVERABLE_TTL_SECONDS = 7L * 24 * 60 * 60
     }
 
     // Token 管理（简化版）
     @Volatile
     private var botAccessToken: String? = null
+    @Volatile
     private var tokenExpiresAt: Long = 0
+    @Volatile
+    private var botTokenObtainedAt: Long = 0
 
     final val redirectUrl: String
     final val oauthID: Int
     private val oauthToken: String
 
     init {
-        var callbackUrl = osuConfig.callbackUrl
-        if (callbackUrl.isEmpty()) {
-            callbackUrl = yumuConfig.publicUrl + osuConfig.callbackPath
+        val callbackUrl: String = osuConfig.callbackUrl.ifEmpty {
+            yumuConfig.publicUrl + osuConfig.callbackPath
         }
+
         redirectUrl = callbackUrl
         oauthID = osuConfig.id
         oauthToken = osuConfig.token
@@ -175,6 +189,18 @@ class OsuApiBaseService(
         val expiresInSecond: Long,
     )
 
+    /**
+     * 停机时保存的机器人令牌快照。
+     *
+     * [obtainedAt] 是令牌的获取时间，也是快照是否超过 7 天的判断依据；
+     * [expiresAt] 是令牌自身的过期时间，恢复时两者都要检查。
+     */
+    data class BotTokenSnapshot(
+        val accessToken: String,
+        val expiresAt: Long,
+        val obtainedAt: Long,
+    )
+
     private fun refreshBotToken() {
         val body: MultiValueMap<String, String> = LinkedMultiValueMap()
         body.add("client_id", oauthID.toString())
@@ -190,8 +216,123 @@ class OsuApiBaseService(
             .body(body)
             .exchangeToBody<TokenResponse>()
 
+        val now = System.currentTimeMillis()
         botAccessToken = result.accessToken
-        tokenExpiresAt = System.currentTimeMillis() + result.expiresInSecond * 1000L
+        tokenExpiresAt = now + result.expiresInSecond * 1000L
+        botTokenObtainedAt = now
+    }
+
+    /**
+     * 停机时把仍有效的机器人全局令牌写入可恢复记录。
+     *
+     * 令牌自己的过期时间或 7 天的快照保留时间已到时返回 null，
+     * 管理器会把之前的旧快照标记完成，不再使用其中的令牌。
+     */
+    override fun pause(current: RecoverableService): Recoverable? {
+        val token = botAccessToken ?: return null
+        val expiresAt = tokenExpiresAt
+        val obtainedAt = botTokenObtainedAt
+        val now = System.currentTimeMillis()
+
+        if (obtainedAt <= 0L || expiresAt <= now) return null
+        if (now - obtainedAt > BOT_TOKEN_RECOVERABLE_TTL_SECONDS * 1000L) return null
+
+        // 不打印令牌内容，只提示它即将落库；数据库访问权限必须严格控制。
+        log.warn(
+            "停机：机器人全局令牌已写入可恢复数据库，请注意隐私保护与数据库访问权限，避免令牌泄露"
+        )
+
+        return Recoverable(
+            time = LocalDateTime.ofInstant(Instant.ofEpochMilli(obtainedAt), ZoneId.systemDefault()),
+            expire = BOT_TOKEN_RECOVERABLE_TTL_SECONDS,
+            param = JacksonUtil.toJson(
+                BotTokenSnapshot(
+                    accessToken = token,
+                    expiresAt = expiresAt,
+                    obtainedAt = obtainedAt,
+                )
+            ),
+        )
+    }
+
+    /**
+     * 机器人令牌不需要机器人在线，应用启动后立即恢复。
+     */
+    override fun restoreImmediately(recoverable: Recoverable): Boolean = true
+
+    /**
+     * 恢复停机前保存的机器人全局令牌。
+     *
+     * 快照超过 7 天、令牌已经过期或者无法解析时直接丢弃；无论是否采用，
+     * 都返回 [RecoverableResumeResult.FINISHED]，由管理端清空记录里的令牌。
+     */
+    override fun resume(recoverable: Recoverable): RecoverableResumeResult {
+        val state = recoverable.param?.let {
+            runCatching { JacksonUtil.parseObject<BotTokenSnapshot>(it) }.getOrNull()
+        }
+
+        if (state == null || state.accessToken.isBlank() || state.obtainedAt <= 0L) {
+            log.warn("恢复：机器人令牌快照无效，不使用该历史令牌")
+            removeSnapshot(recoverable)
+            return RecoverableResumeResult.FINISHED
+        }
+
+        val now = System.currentTimeMillis()
+        val snapshotAge = now - state.obtainedAt
+
+        // 超过 7 天的快照直接删除，不再使用；令牌自身过期也不能继续用。
+        if (snapshotAge > BOT_TOKEN_RECOVERABLE_TTL_SECONDS * 1000L || now >= state.expiresAt) {
+            log.warn("恢复：机器人令牌快照已过期（{} 小时前获取），不使用该历史令牌", snapshotAge / 3_600_000L)
+            removeSnapshot(recoverable)
+            return RecoverableResumeResult.FINISHED
+        }
+
+        var usedHistoricalToken = false
+
+        tokenLock.lock()
+        try {
+            // 如果启动后已经拿到了更新的令牌，就不要用旧快照覆盖它。
+            if (botAccessToken == null || tokenExpiresAt <= now || state.expiresAt > tokenExpiresAt) {
+                botAccessToken = state.accessToken
+                tokenExpiresAt = state.expiresAt
+                botTokenObtainedAt = state.obtainedAt
+                usedHistoricalToken = true
+            }
+        } finally {
+            tokenLock.unlock()
+        }
+
+        if (usedHistoricalToken) {
+            val remainingMinutes = (state.expiresAt - now).coerceAtLeast(0L) / 60_000L
+            log.info(
+                "恢复：已使用历史机器人全局令牌（{} 小时前获取，剩余约 {} 分钟有效）",
+                snapshotAge / 3_600_000L,
+                remainingMinutes,
+            )
+        } else {
+            log.info("恢复：已有更新的机器人全局令牌，不使用历史令牌")
+        }
+
+        removeSnapshot(recoverable)
+        return RecoverableResumeResult.FINISHED
+    }
+
+    /**
+     * 删除机器人令牌的停机快照，确保恢复或过期后数据库里不再保留令牌。
+     */
+    private fun removeSnapshot(recoverable: Recoverable): Boolean {
+        val taskID = recoverable.id ?: return false
+        return try {
+            val deleted = recoverableDao.delete(taskID)
+            if (deleted) {
+                log.info("恢复：已从数据库移除机器人令牌可恢复条目 id={}", taskID)
+            }
+            deleted
+        } catch (e: Exception) {
+            // 删除失败时仍返回 FINISHED，由恢复流程把记录标记完成并清空 param。
+            log.error("恢复：删除机器人令牌可恢复条目 {} 失败：{}", taskID, e.message ?: e::class.java.simpleName)
+            false
+        }
     }
 
     fun insertHeader(headers: HttpHeaders, token: String? = null) {

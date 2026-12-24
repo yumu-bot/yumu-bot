@@ -77,6 +77,14 @@ interface RecoverableService {
      */
     fun targetGroups(recoverable: Recoverable): Set<Long> = emptySet()
 
+    /**
+     * 是否不需要等待机器人上线，应用启动后立即恢复。
+     *
+     * 适用于群聊无关的全局状态（例如机器人全局令牌）。返回 true 的任务不会发送
+     * 群聊恢复提示，也不要求 [targetGroups] 匹配到任何群；默认 false。
+     */
+    fun restoreImmediately(recoverable: Recoverable): Boolean = false
+
     companion object {
         /**
          * 根据任务快照里的机器人 / 群聊信息，恢复一个可以继续发送消息的群聊事件。

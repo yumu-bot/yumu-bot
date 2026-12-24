@@ -61,6 +61,20 @@ class RecoverableDao(
         return updateStatus(id, RecoverableStatus.FINISHED)
     }
 
+    /**
+     * 彻底从数据库删除一条可恢复记录。
+     *
+     * 用于一次性全局状态（例如机器人令牌）：恢复使用后或者过期后都不应该继续保留。
+     *
+     * @return false 表示记录已经不存在
+     */
+    @Transactional
+    fun delete(id: Long): Boolean {
+        if (!recoverableRepository.existsById(id)) return false
+        recoverableRepository.deleteById(id)
+        return true
+    }
+
     @Transactional
     fun fail(id: Long): Boolean {
         return updateStatus(id, RecoverableStatus.FAILED)
