@@ -9,8 +9,9 @@ import com.now.nowbot.restrict.RestrictUtils.isNotSuperAdmin
 import com.now.nowbot.service.ImageService
 import com.now.nowbot.service.MessageService
 import com.now.nowbot.service.MessageService.DataValue
-import com.now.nowbot.util.DataUtil
+import com.now.nowbot.util.TimeParser
 import com.now.nowbot.util.Instruction
+import com.now.nowbot.throwable.TipsRuntimeException
 import com.now.nowbot.util.command.FLAG_TIME
 import com.now.nowbot.util.command.REGEX_HYPHEN
 import org.springframework.stereotype.Service
@@ -19,7 +20,6 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.absoluteValue
 import kotlin.math.round
 import kotlin.math.roundToInt
-import kotlin.time.DurationUnit
 
 @Service("SERVICE_COUNT")
 class ServiceCountService(
@@ -234,34 +234,36 @@ class ServiceCountService(
                 return now.minusDays(1) to now
             }
 
-            val split = input.split(REGEX_HYPHEN)
-                .dropWhile { it.isEmpty() }
+            val text = input.trim()
 
-            return when (split.size) {
-                1 -> {
-
-                    val time = DataUtil.getTime(split[0], mode = false, unit = DurationUnit.DAYS)
-
-                    if (time.isBefore(now)) {
-                        time to now
-                    } else {
-                        now to time
-                    }
-                }
-
-                2 -> {
-                    val first = DataUtil.getTime(split[0], mode = false, unit = DurationUnit.DAYS)
-                    val second = DataUtil.getTime(split[1], mode = false, unit = DurationUnit.DAYS)
-
-                    if (first.isBefore(second)) {
-                        first to second
-                    } else {
-                        second to first
-                    }
-                }
-
-                else -> now.minusDays(1) to now
+            // 绝对日期本身也带 -（如 2024-01-01），先尝试把整个输入当成一个时间点
+            val wholeError = try {
+                val time = parsePoint(text)
+                return if (time.isBefore(now)) time to now else now to time
+            } catch (e: Exception) {
+                e
             }
+
+            val split = text.split(REGEX_HYPHEN).filter { it.isNotBlank() }
+
+            when (split.size) {
+                1 -> throw wholeError
+                2 -> {
+                    val first = parsePoint(split[0])
+                    val second = parsePoint(split[1])
+
+                    return if (first.isBefore(second)) first to second else second to first
+                }
+                else -> throw TipsRuntimeException("无法解析时间范围：$input（示例：1y、7d、2025-01-01、1y-7d）")
+            }
+        }
+
+        private fun parsePoint(text: String): LocalDateTime {
+            val trimmed = text.trim()
+            // 沿用 !sc 的默认单位：纯数字按天，比如 !sc 7 表示最近 7 天
+            val normalized = if (trimmed.matches(Regex("\\d+"))) "${trimmed}d" else trimmed
+
+            return TimeParser.process(normalized).toLocalDateTime()
         }
     }
 }

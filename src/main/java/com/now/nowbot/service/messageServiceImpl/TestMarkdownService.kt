@@ -52,6 +52,9 @@ class TestMarkdownService : TencentMessageService<Unit> {
                 row {
                     button("上一页", "/up", enter = true)
                     button("首页", "/home", enter = true)
+                }
+
+                row {
                     button("下一页", "/down", enter = true)
                 }
             }

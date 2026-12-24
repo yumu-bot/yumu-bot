@@ -156,6 +156,9 @@ class ScoreVSService(
             row {
                 button("\u2139\uFE0F谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
                 button("\uD83C\uDFC6谱面排行", "/l $query", style = ButtonStyle.GREY, enter = true)
+            }
+
+            row {
                 button("\uD83C\uDFE0谱面主页",
                     data = "https://osu.ppy.sh/b/${param.beatmap.beatmapID}",
                     actionType = ButtonActionType.LINK,

@@ -17,7 +17,7 @@ object TimeParser {
         """($PATTERN_DURATION_NUMBER)(hours|hour|hrs|hr|h|minutes|minute|mins|min|m|seconds|second|secs|sec|s|days|day|d|小时|时|分钟|分|秒|天|日)"""
     )
 
-    private val CHINESE_NUMBER_REGEX = Regex("""$PATTERN_CHINESE_NUMBER""")
+    private val CHINESE_NUMBER_REGEX = Regex(PATTERN_CHINESE_NUMBER)
 
     private val CHINESE_DIGITS = mapOf(
         '零' to 0, '〇' to 0,
@@ -44,39 +44,66 @@ object TimeParser {
 
     fun process(input: String): ZonedDateTime {
         val now = ZonedDateTime.now()
-        val thresholdMs = now.toInstant().toEpochMilli() - BASE_DATE
-            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
         return try {
             when {
+                // 0. 中文绝对日期：2024年1月 / 2024年1月2日（四位数年份才算绝对日期）
+                CHINESE_ABSOLUTE_DATE_REGEX.matches(input.trim()) -> {
+                    parseChineseAbsoluteDate(input)
+                }
+
                 // 1. 包含日期分隔符，走绝对时间逻辑
                 input.contains("-") || input.contains("/") -> {
                     parseAbsoluteDateTime(input)
                 }
 
-                // 2. 包含时间单位，走相对时间逻辑
+                // 2. 包含时间单位，按 BASE_DATE（2007-09-01）判断是相对还是绝对
                 isRelativeTime(input) -> {
                     val (period, duration) = parseRelative(input)
-                    // 注意：period.days 仅仅获取天数部分，不含月和年。
-                    // 建议使用更准确的粗略估算方式：
-                    val totalMonths = period.toTotalMonths()
-                    val totalDays = (totalMonths * 30) + period.days
-                    val approxMillis = totalDays * 24L * 3600L * 1000L + duration.toMillis()
-
-                    if (approxMillis < thresholdMs) {
-                        now.minus(period).minus(duration)
-                    } else {
-                        // 跳转点逻辑：低位补0 (按天截断)
-                        Instant.ofEpochMilli(approxMillis)
-                            .atZone(ZoneId.systemDefault())
-                            .truncatedTo(ChronoUnit.DAYS)
-                    }
+                    resolveRelativeOrEpoch(now, period, duration, input)
                 }
 
                 else -> throw IllegalArgumentException("未知格式")
             }
         } catch (e: Exception) {
             throw TipsRuntimeException("解析错误: ${e.message}")
+        }
+    }
+
+    /**
+     * 带单位的时间输入有两种解释：
+     * - 相对时间点：时长不超过 [BASE_DATE] 到现在的跨度，按 now 往前推；
+     * - 绝对时间点：把时长当作 1970 年以来的毫秒数，结果必须位于 [BASE_DATE] 之后；
+     * - 两者都不满足的“中间年份”视为非法值，而不是悄悄变成一个 2007 年之前的日期。
+     */
+    private fun resolveRelativeOrEpoch(
+        now: ZonedDateTime,
+        period: Period,
+        duration: Duration,
+        input: String
+    ): ZonedDateTime {
+        // 注意：period.days 仅仅获取天数部分，不含月和年。
+        // 使用与之前一致的粗略估算：一个月按 30 天算。
+        val totalMonths = period.toTotalMonths()
+        val totalDays = (totalMonths * 30) + period.days
+        val approxMillis = totalDays * 24L * 3600L * 1000L + duration.toMillis()
+
+        val baseInstant = BASE_DATE.atStartOfDay(ZoneId.systemDefault()).toInstant()
+        val thresholdMs = now.toInstant().toEpochMilli() - baseInstant.toEpochMilli()
+
+        return when {
+            // 1. 时间差在 BASE_DATE 距离现在的时间之内 → 相对时间点
+            approxMillis < thresholdMs -> now.minus(period).minus(duration)
+
+            // 2. 作为绝对时间点位于 BASE_DATE 之后 → 绝对时间点（低位补0，按天截断）
+            approxMillis >= baseInstant.toEpochMilli() -> Instant.ofEpochMilli(approxMillis)
+                .atZone(ZoneId.systemDefault())
+                .truncatedTo(ChronoUnit.DAYS)
+
+            // 3. 中间的年份既不能解释为相对时间，也构不成 BASE_DATE 之后的绝对时间点 → 非法值
+            else -> throw IllegalArgumentException(
+                "时间差过大：$input 超出了 $BASE_DATE 至今的范围，但作为绝对时间点又早于 $BASE_DATE"
+            )
         }
     }
 
@@ -310,6 +337,22 @@ object TimeParser {
         }
 
         return period to duration
+    }
+
+    private val CHINESE_ABSOLUTE_DATE_REGEX =
+        Regex("""^\s*(\d{4})\s*年(?:\s*(\d{1,2})\s*月)?(?:\s*(\d{1,2})\s*[日号])?\s*$""")
+
+    /**
+     * 迁移自旧 DataUtil 的中文绝对日期写法，如 `2024年1月`、`2024年1月2日`。
+     * 四位数年份是绝对时间点；`1年`、`1月` 这类仍是相对时长，交给 [isRelativeTime]。
+     */
+    private fun parseChineseAbsoluteDate(input: String): ZonedDateTime {
+        val m = CHINESE_ABSOLUTE_DATE_REGEX.matchEntire(input.trim()) ?: throw IllegalArgumentException("未知格式")
+        val year = m.groupValues[1].toInt()
+        val month = m.groupValues[2].toIntOrNull() ?: 1
+        val day = m.groupValues[3].toIntOrNull() ?: 1
+
+        return LocalDate.of(year, month, day).atStartOfDay(ZoneId.systemDefault())
     }
 
     private fun parseAbsoluteDateTime(input: String): ZonedDateTime {

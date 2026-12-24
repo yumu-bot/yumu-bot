@@ -45,7 +45,8 @@ enum class ButtonPermission(val code: Int) {
 annotation class KeyboardDsl
 
 /**
- * 一行按钮。官方限制每行最多 5 个。
+ * 一行按钮。QQ 官方限制每行最多 5 个；
+ * 本项目约定每行最多 2 个按钮，多出的按钮请拆到下一行。
  *
  * 一般通过 [KeyboardBuilder.row] 创建，不需要直接实例化。
  */
@@ -112,12 +113,14 @@ class KeyboardRowBuilder internal constructor() {
     }
 
     companion object {
+        /** QQ 官方上限；本项目约定每行最多 2 个按钮，见 [KeyboardRowBuilder]。 */
         const val MAX_BUTTONS_PER_ROW = 5
     }
 }
 
 /**
- * 键盘（按钮组）。官方限制最多 5 行，每行最多 5 个按钮。
+ * 键盘（按钮组）。QQ 官方限制最多 5 行、每行最多 5 个按钮；
+ * 本项目约定每行最多 2 个按钮。
  *
  * 用法：
  * ```
@@ -136,12 +139,12 @@ class KeyboardRowBuilder internal constructor() {
 class KeyboardBuilder internal constructor() {
     private val rows = mutableListOf<List<Keyboard.Button>>()
 
-    /** 添加一行按钮。 */
+    /** 添加一行按钮。项目约定每行最多 2 个按钮。 */
     fun row(block: KeyboardRowBuilder.() -> Unit) {
         addRow(KeyboardRowBuilder().apply(block).build())
     }
 
-    /** 添加一行现成的按钮。 */
+    /** 添加一行现成的按钮。项目约定每行最多 2 个按钮。 */
     fun row(vararg buttons: Keyboard.Button) {
         addRow(buttons.toList())
     }

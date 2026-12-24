@@ -228,12 +228,8 @@ class ScorePRService(
         if (param.scores.size > 1) {
             result.addMessage(keyboardMessage {
                 row {
-                    if (param.isPass) {
-                        button("\u2705通过成绩", "/ps", enter = true)
-                    } else {
-                        button("\u274C最近成绩", "/rs", enter = true)
-                    }
-                    button("\uD83C\uDFC5最好成绩", "/bs", enter = true)
+                    button("\u2705我的通过成绩", "/ps", enter = true)
+                    button("\u274C我的最近成绩", "/rs", enter = true)
                 }
             })
         } else {
@@ -244,8 +240,7 @@ class ScorePRService(
             result.addMessage(keyboardMessage {
                 row {
                     button("\u2139\uFE0F谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
-                    button("\uD83C\uDFC6谱面排行", "/l $query", style = ButtonStyle.GREY, enter = true)
-                    button("\uD83C\uDFE0谱面页",
+                    button("\uD83C\uDFE0谱面主页",
                         data = "https://osu.ppy.sh/b/${score.beatmapID}",
                         actionType = ButtonActionType.LINK,
                         tips = "当前客户端不支持打开链接"
@@ -254,11 +249,16 @@ class ScorePRService(
 
                 row {
                     if (param.isPass) {
-                        button("\u2705通过成绩", "/p", enter = true)
+                        button("\u2705我的通过成绩", "/p", enter = true)
                     } else {
-                        button("\u274C最近成绩", "/r", enter = true)
+                        button("\u274C我的最近成绩", "/r", enter = true)
                     }
-                    button("\uD83D\uDD16我的成绩", "/s $query", enter = true)
+
+                    button("\uD83C\uDFC6谱面排行榜", "/l $query", style = ButtonStyle.GREY, enter = true)
+                }
+
+                row {
+                    button("\uD83D\uDD16我的谱面成绩", "/s $query", enter = true)
                     button("\uD83C\uDD9A对比成绩", "/vs e=${score.scoreID}", enter = true)
                 }
             })
