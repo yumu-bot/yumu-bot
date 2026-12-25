@@ -46,22 +46,82 @@ object QQImageFormat {
             ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
             (bytes[offset + 3].toInt() and 0xFF)
 
-        fun int16le(offset: Int) = (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
-
         return when {
             // PNG: 8 字节签名, 4 字节长度, "IHDR", 然后宽高各 4 字节大端
             bytes.size >= 24 && (bytes[0].toInt() and 0xFF) == 0x89 &&
                 String(bytes, 1, 3, Charsets.US_ASCII) == "PNG" -> int32be(16) to int32be(20)
 
             // GIF: 逻辑屏幕宽高, 小端
-            bytes.size >= 10 && String(bytes, 0, 4, Charsets.US_ASCII) == "GIF8" -> int16le(6) to int16le(8)
+            bytes.size >= 10 && String(bytes, 0, 4, Charsets.US_ASCII) == "GIF8" ->
+                int16le(bytes, 6) to int16le(bytes, 8)
 
             // JPEG: 扫描 SOFn 段
             bytes.size >= 4 && (bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xFF) == 0xD8 ->
                 jpegSize(bytes)
 
+            // WebP: RIFF 容器, 从 VP8 / VP8L / VP8X 块里取宽高
+            bytes.size >= 12 &&
+                String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> webpSize(bytes)
+
             else -> null
         }
+    }
+
+    private fun int16le(bytes: ByteArray, offset: Int) =
+        (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+
+    private fun int24le(bytes: ByteArray, offset: Int) =
+        (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16)
+
+    private fun int32le(bytes: ByteArray, offset: Int) =
+        (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+
+    private fun webpSize(bytes: ByteArray): Pair<Int, Int>? {
+        var offset = 12
+        while (offset + 8 <= bytes.size) {
+            val fourCC = String(bytes, offset, 4, Charsets.US_ASCII)
+            val chunkSize = int32le(bytes, offset + 4)
+            val dataOffset = offset + 8
+            if (chunkSize < 0) return null
+
+            when (fourCC) {
+                // 有损 VP8: 帧标记(3) + 起始码(3) + 宽(2) + 高(2), 宽高各占 14 位
+                "VP8 " -> if (chunkSize >= 10 && dataOffset + 10 <= bytes.size &&
+                    (bytes[dataOffset + 3].toInt() and 0xFF) == 0x9D &&
+                    (bytes[dataOffset + 4].toInt() and 0xFF) == 0x01 &&
+                    (bytes[dataOffset + 5].toInt() and 0xFF) == 0x2A
+                ) {
+                    val width = int16le(bytes, dataOffset + 6) and 0x3FFF
+                    val height = int16le(bytes, dataOffset + 8) and 0x3FFF
+                    if (width > 0 && height > 0) return width to height
+                }
+
+                // 无损 VP8L: 1 字节签名 + 4 字节小端位域, 宽高各占 14 位且存的是减一后的值
+                "VP8L" -> if (chunkSize >= 5 && dataOffset + 5 <= bytes.size) {
+                    val bits = int32le(bytes, dataOffset + 1)
+                    val width = (bits and 0x3FFF) + 1
+                    val height = ((bits ushr 14) and 0x3FFF) + 1
+                    if (width > 0 && height > 0) return width to height
+                }
+
+                // 扩展 VP8X: 1 字节标志 + 3 字节保留 + 画布宽(3) + 高(3), 宽高各存减一后的值
+                "VP8X" -> if (chunkSize >= 10 && dataOffset + 10 <= bytes.size) {
+                    val width = int24le(bytes, dataOffset + 4) + 1
+                    val height = int24le(bytes, dataOffset + 7) + 1
+                    if (width > 0 && height > 0) return width to height
+                }
+            }
+
+            // RIFF 块按偶数字节对齐, 下一块要跳过填充字节
+            offset = dataOffset + chunkSize + (chunkSize and 1)
+        }
+        return null
     }
 
     private fun jpegSize(bytes: ByteArray): Pair<Int, Int>? {
