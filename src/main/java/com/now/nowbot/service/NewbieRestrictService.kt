@@ -11,6 +11,7 @@ import com.now.nowbot.model.osu.LazerMod.Companion.isNotAffectStarRating
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.qq.message.MessageChain
+import com.now.nowbot.qq.message.TextMessage
 import com.now.nowbot.qq.onebot.contact.Group
 import com.now.nowbot.restrict.RestrictUtils.isGroupAdmin
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
@@ -47,6 +48,11 @@ class NewbieRestrictService(
 
     var lastTime = TimeSource.Monotonic.markNow()
 
+    data class NewbieFilterResult(
+        val scores: Map<Int, LazerScore>,
+        val filteredCount: Int,
+    )
+
     fun checkAsync(event: MessageEvent, score: LazerScore) {
         if (preCheck(event)) return
         try {
@@ -78,13 +84,23 @@ class NewbieRestrictService(
      * 新人群内的多成绩查询只展示未超星的成绩。
      * 不在新人群时原样返回。
      */
-    fun filterForNewbieGroup(event: MessageEvent, scores: Map<Int, LazerScore>): Map<Int, LazerScore> {
-        if (preCheck(event)) return scores
-        return scores.filterValues { score ->
+    fun filterForNewbieGroup(event: MessageEvent, scores: Map<Int, LazerScore>): NewbieFilterResult {
+        if (!isNewbieGroup(event)) return NewbieFilterResult(scores, 0)
+        val filtered = scores.filterValues { score ->
             score.beatmap.starRating < STAR_BOUNDARY ||
                 (remitBIDs.contains(score.beatmapID) && score.mods.isNotAffectStarRating())
         }
+        return NewbieFilterResult(filtered, scores.size - filtered.size)
     }
+
+    fun appendNewbieFilteredTip(message: MessageChain, filteredCount: Int): MessageChain {
+        if (filteredCount > 0) {
+            message.addMessage(TextMessage("\n由于新人群超星限制，已过滤 $filteredCount 条成绩。"))
+        }
+        return message
+    }
+
+    fun isNewbieGroup(event: MessageEvent): Boolean = !preCheck(event)
 
     private fun preCheck(event: MessageEvent): Boolean {
         return event.subject.contactID != newbieGroupID || event.subject !is Group
@@ -92,14 +108,17 @@ class NewbieRestrictService(
 
     private fun findMaxScore(scores: Iterable<LazerScore>): LazerScore? {
         var maxScore: LazerScore? = null
+        var maxRating = Double.NEGATIVE_INFINITY
+
         for (score in scores) {
-            // 过滤逻辑
-            if (remitBIDs.contains(score.beatmapID) && score.mods.isNotAffectStarRating()) {
+            // 过滤：先做 hash 查找，再做扩展函数调用（短路顺序可调整）
+            if (score.beatmapID in remitBIDs && score.mods.isNotAffectStarRating()) {
                 continue
             }
 
-            // 寻找最大值逻辑
-            if (maxScore == null || score.beatmap.starRating > maxScore.beatmap.starRating) {
+            val rating = score.beatmap.starRating
+            if (rating > maxRating) {
+                maxRating = rating
                 maxScore = score
             }
         }

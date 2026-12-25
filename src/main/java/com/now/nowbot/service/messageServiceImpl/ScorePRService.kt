@@ -54,7 +54,8 @@ class ScorePRService(
         val scores: Map<Int, LazerScore>,
         val isPass: Boolean = false,
         val isShow: Boolean = false,
-        val isCompact: Boolean = false
+        val isCompact: Boolean = false,
+        val newbieFilteredCount: Int = 0,
     )
 
     data class PanelE5Param(
@@ -332,6 +333,9 @@ class ScorePRService(
             max = 100,
         )
 
+        // 新人群里所有会展示多条成绩的查询都隐式附加 sr<6 过滤（含 isMultiple、条件查询和 0 范围）。
+        val newbieStarFilter = (isMultiple || hasCondition || limit > 1) && restrict.isNewbieGroup(event)
+
         // 有条件时 offset/limit 指的是「符合条件的第几个 / 前几个」，不能直接交给接口切片：
         // 先多取一批候选，筛完再按 offset/limit 取，否则条件筛不到几条第 N 个也对不上。
         val fetchOffset = if (hasCondition) 0 else offset
@@ -370,9 +374,7 @@ class ScorePRService(
             scores.forEachIndexed { index, score -> put(index + fetchOffset + 1, score) }
         }
 
-        val classified = scoresByRank.classify(context).let {
-            if (isMultiple) restrict.filterForNewbieGroup(event, it) else it
-        }
+        val classified = scoresByRank.classify(context)
 
         if (classified.isEmpty()) {
             if (hasCondition) {
@@ -406,13 +408,36 @@ class ScorePRService(
             }
         }
 
+        val selectedScores = selected.associate { it.key to it.value }
+        val newbieFiltered = if (newbieStarFilter) {
+            restrict.filterForNewbieGroup(event, selectedScores)
+        } else {
+            NewbieRestrictService.NewbieFilterResult(selectedScores, 0)
+        }
+
+        if (newbieFiltered.scores.isEmpty()) {
+            if (hasCondition) {
+                if (isPass) {
+                    throw NoSuchElementException.PassedScoreFilteredNewbie(user.username, user.mode, newbieFiltered.filteredCount)
+                } else {
+                    throw NoSuchElementException.RecentScoreFilteredNewbie(user.username, user.mode, newbieFiltered.filteredCount)
+                }
+            } else {
+                if (isPass) {
+                    throw NoSuchElementException.PassedScoreNewbie(user.username, user.mode, newbieFiltered.filteredCount)
+                } else {
+                    throw NoSuchElementException.RecentScoreNewbie(user.username, user.mode, newbieFiltered.filteredCount)
+                }
+            }
+        }
+
         val historyUser = infoDao.getHistoryUser(user)
 
-        return ScorePRParam(user, historyUser, selected.associate { it.key to it.value }, isPass, isShow, isCompact)
+        return ScorePRParam(user, historyUser, newbieFiltered.scores, isPass, isShow, isCompact, newbieFiltered.filteredCount)
     }
 
     private fun ScorePRParam.getMessageChain(): MessageChain {
-        try {
+        val message = try {
             if (scores.size > 1) {
                 val ranks = scores.keys
                 val scores = scores.values
@@ -429,7 +454,7 @@ class ScorePRService(
                 calculateApiService.applyPPToScores(scores)
 
                 val image = imageService.getPanel(body, "A5")
-                return MessageChain(image)
+                MessageChain(image)
             } else {
                 // 单成绩发送
                 val (ranking, score) = scores.entries.single()
@@ -438,12 +463,13 @@ class ScorePRService(
 
                 val e5 = getE5ParamForFilteredScore(user, history, score, (if (isPass) "P" else "R"), beatmapApiService, calculateApiService)
 
-                return MessageChain(imageService.getPanel(e5.toMap(), if (isShow) "E10" else "E5"))
+                MessageChain(imageService.getPanel(e5.toMap(), if (isShow) "E10" else "E5"))
             }
         } catch (e: Exception) {
             log.error("最近成绩：渲染失败", e)
-            return getUUMessageChain()
+            getUUMessageChain()
         }
+        return restrict.appendNewbieFilteredTip(message, newbieFilteredCount)
     }
 
     private fun ScorePRParam.getUUMessageChain(): MessageChain {

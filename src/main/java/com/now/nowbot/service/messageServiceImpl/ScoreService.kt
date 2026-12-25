@@ -322,6 +322,11 @@ import kotlin.time.Duration.Companion.seconds
                     local.applyFromLocal(beatmap)
                     ScoreData(user, beatmap, local, mode)
                 } else if (beatmap.hasLeaderBoard) {
+                    // 新人群内不能自动去查其他难度，否则可能查到超星难度并误触发超星禁言
+                    if (restrict.isNewbieGroup(event)) {
+                        throw NoSuchElementException.NewbieGroupAnyBeatmapScore(beatmap.previewName)
+                    }
+
                     // 这个难度上没有成绩，去谱面集里的其他难度找
                     val fallback = findBestScoreInBeatmapset(event, user, beatmap, mode, mods)
                         ?: throw NoSuchElementException.AnyBeatmapScore(beatmap.previewName)

@@ -49,7 +49,8 @@ import java.util.regex.Matcher
         val historyUser: OsuUser? = null,
         val scores: Map<Int, LazerScore>,
         val isShow: Boolean,
-        val isCompact: Boolean = false
+        val isCompact: Boolean = false,
+        val newbieFilteredCount: Int = 0,
     )
 
     override fun isHandle(
@@ -184,6 +185,9 @@ import java.util.regex.Matcher
             max = 200,
         )
 
+        // 新人群里所有会展示多条成绩的查询都隐式附加 sr<6 过滤（含 isMultiple、条件查询和 0 范围）。
+        val newbieStarFilter = (isMultiple || hasCondition || limit > 1) && restrict.isNewbieGroup(event)
+
         // 有条件时 offset/limit 指的是「符合条件的第几个 / 前几个」，不能直接交给接口切片：
         // 先抓满 200 条候选，筛完再按 offset/limit 取，否则条件筛不到几条第 N 个也对不上。
         val fetchOffset = if (hasCondition) 0 else offset
@@ -216,9 +220,7 @@ import java.util.regex.Matcher
 
         val scoresByRank = scores.associateByOffset(fetchOffset)
 
-        val classified = scoresByRank.classify(context).let {
-            if (isMultiple) restrict.filterForNewbieGroup(event, it) else it
-        }
+        val classified = scoresByRank.classify(context)
 
         if (classified.isEmpty()) {
             if (hasCondition) {
@@ -238,13 +240,27 @@ import java.util.regex.Matcher
 
         if (selected.isEmpty()) throw NoSuchElementException.BestScoreFiltered(user.username)
 
+        val newbieFiltered = if (newbieStarFilter) {
+            restrict.filterForNewbieGroup(event, selected)
+        } else {
+            NewbieRestrictService.NewbieFilterResult(selected, 0)
+        }
+
+        if (newbieFiltered.scores.isEmpty()) {
+            if (hasCondition) {
+                throw NoSuchElementException.BestScoreFilteredNewbie(user.username, newbieFiltered.filteredCount)
+            } else {
+                throw NoSuchElementException.BestScoreNewbie(user.username, newbieFiltered.filteredCount)
+            }
+        }
+
         val historyUser = infoDao.getHistoryUser(user)
 
-        return BPParam(user, historyUser, selected, isShow, isCompact)
+        return BPParam(user, historyUser, newbieFiltered.scores, isShow, isCompact, newbieFiltered.filteredCount)
     }
 
     private fun BPParam.getMessageChain(): MessageChain {
-        return try {
+        val message = try {
             if (scores.size > 1) {
                 val ranks = scores.keys
                 val scores = scores.values
@@ -268,8 +284,9 @@ import java.util.regex.Matcher
             }
         } catch (e: Exception) {
             log.error(e.message)
-            return getUUMessageChain()
+            getUUMessageChain()
         }
+        return restrict.appendNewbieFilteredTip(message, newbieFilteredCount)
     }
 
 
