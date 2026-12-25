@@ -4,8 +4,10 @@ import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.throwable.BotException
 import com.now.nowbot.throwable.TipsRuntimeException
 
-private fun newbieFilteredMessage(message: String, filteredCount: Int): String =
-    "$message\n由于新人群超星限制，已过滤 $filteredCount 条成绩。"
+private fun newbieFilteredMessage(message: String, filteredCount: Int): String = """
+    $message
+    由于新人群超星限制，已过滤 $filteredCount 条成绩。
+""".trimIndent()
 
 open class NoSuchElementException(message: String?): TipsRuntimeException(message), BotException {
 

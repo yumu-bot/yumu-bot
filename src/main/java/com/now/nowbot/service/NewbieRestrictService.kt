@@ -95,7 +95,7 @@ class NewbieRestrictService(
 
     fun appendNewbieFilteredTip(message: MessageChain, filteredCount: Int): MessageChain {
         if (filteredCount > 0) {
-            message.addMessage(TextMessage("\n由于新人群超星限制，已过滤 $filteredCount 条成绩。"))
+            message.addMessage(TextMessage("由于新人群超星限制，已过滤 $filteredCount 条成绩。"))
         }
         return message
     }
