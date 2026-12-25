@@ -226,44 +226,41 @@ class ScorePRService(
     override fun reply(event: MessageEvent, param: ScorePRParam): MessageChain? {
         val result = param.getMessageChain()
 
+        // 多成绩面板 A5 往往很高，挂按钮会强制走 Markdown 图片链路，腾讯侧容易加载失败。
+        // 这里不挂按钮，让单图消息走普通富媒体发送。
         if (param.scores.size > 1) {
-            result.addMessage(keyboardMessage {
-                row {
-                    button("\u2705我的通过成绩", "/ps", enter = true)
-                    button("\u274C我的最近成绩", "/rs", enter = true)
-                }
-            })
-        } else {
-            val score = param.scores.entries.single().value
-
-            val query = score.rebuildQuery()
-
-            result.addMessage(keyboardMessage {
-                row {
-                    button("\u2139\uFE0F谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
-                    button("\uD83C\uDFE0谱面主页",
-                        data = "https://osu.ppy.sh/b/${score.beatmapID}",
-                        actionType = ButtonActionType.LINK,
-                        tips = "当前客户端不支持打开链接"
-                    )
-                }
-
-                row {
-                    if (param.isPass) {
-                        button("\u2705我的通过成绩", "/p", enter = true)
-                    } else {
-                        button("\u274C我的最近成绩", "/r", enter = true)
-                    }
-
-                    button("\uD83C\uDFC6谱面排行榜", "/l $query", style = ButtonStyle.GREY, enter = true)
-                }
-
-                row {
-                    button("\uD83D\uDD16我的谱面成绩", "/s $query", enter = true)
-                    button("\uD83C\uDD9A对比成绩", "/vs e=${score.scoreID}", enter = true)
-                }
-            })
+            return result
         }
+
+        val score = param.scores.entries.single().value
+
+        val query = score.rebuildQuery()
+
+        result.addMessage(keyboardMessage {
+            row {
+                button("\u2139\uFE0F谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
+                button("\uD83C\uDFE0谱面主页",
+                    data = "https://osu.ppy.sh/b/${score.beatmapID}",
+                    actionType = ButtonActionType.LINK,
+                    tips = "当前客户端不支持打开链接"
+                )
+            }
+
+            row {
+                if (param.isPass) {
+                    button("\u2705我的通过成绩", "/p", enter = true)
+                } else {
+                    button("\u274C我的最近成绩", "/r", enter = true)
+                }
+
+                button("\uD83C\uDFC6谱面排行榜", "/l $query", style = ButtonStyle.GREY, enter = true)
+            }
+
+            row {
+                button("\uD83D\uDD16我的谱面成绩", "/s $query", enter = true)
+                button("\uD83C\uDD9A对比成绩", "/vs e=${score.scoreID}", enter = true)
+            }
+        })
 
         return result
     }
