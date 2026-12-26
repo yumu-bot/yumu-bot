@@ -625,6 +625,7 @@ class ScoreApiImpl(
                 401 -> throw NetworkException.ScoreException.Unauthorized()
                 403 -> throw NetworkException.ScoreException.Forbidden()
                 404 -> throw NetworkException.ScoreException.NotFound()
+                408 -> throw NetworkException.ScoreException.RequestTimeout()
                 422 -> throw NetworkException.ScoreException.UnprocessableEntity()
                 429 -> throw NetworkException.ScoreException.TooManyRequests()
                 500 -> throw NetworkException.ScoreException.InternalServerError()

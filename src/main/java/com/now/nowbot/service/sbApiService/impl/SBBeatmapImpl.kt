@@ -46,6 +46,7 @@ class SBBeatmapImpl(private val base: SBBaseService): SBBeatmapApiService {
                 403 -> throw NetworkException.BeatmapException.Forbidden()
                 404 -> throw NetworkException.BeatmapException.NotFound()
                 408 -> throw NetworkException.BeatmapException.RequestTimeout()
+                422 -> throw NetworkException.BeatmapException.UnprocessableEntity()
                 429 -> throw NetworkException.BeatmapException.TooManyRequests()
                 500 -> throw NetworkException.BeatmapException.InternalServerError()
                 502 -> throw NetworkException.BeatmapException.BadGateWay()

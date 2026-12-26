@@ -446,6 +446,7 @@ import java.util.concurrent.CancellationException
                 403 -> throw NetworkException.UserException.Forbidden()
                 404 -> throw NetworkException.UserException.NotFound()
                 408 -> throw NetworkException.UserException.RequestTimeout()
+                422 -> throw NetworkException.UserException.UnprocessableEntity()
                 429 -> throw NetworkException.UserException.TooManyRequests()
                 500 -> throw NetworkException.UserException.InternalServerError()
                 502 -> throw NetworkException.UserException.BadGateWay()

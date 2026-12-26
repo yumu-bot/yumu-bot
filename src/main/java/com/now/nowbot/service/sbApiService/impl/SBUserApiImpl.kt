@@ -172,6 +172,7 @@ class SBUserApiImpl(private val base: SBBaseService, private val bindDao: BindDa
                     401 -> throw NetworkException.UserException.Unauthorized()
                     403 -> throw NetworkException.UserException.Forbidden()
                     404 -> throw NetworkException.UserException.NotFound()
+                    408 -> throw NetworkException.UserException.RequestTimeout()
                     422 -> throw NetworkException.UserException.UnprocessableEntity()
                     429 -> throw NetworkException.UserException.TooManyRequests()
                     500 -> throw NetworkException.UserException.InternalServerError()
