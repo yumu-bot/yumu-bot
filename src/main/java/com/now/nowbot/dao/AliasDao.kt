@@ -12,7 +12,10 @@ import com.now.nowbot.util.StringUtil.removeSongSuffix
 import jakarta.transaction.Transactional
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Component
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicLong
 
 @Component
 class AliasDao(
@@ -21,15 +24,31 @@ class AliasDao(
 ) {
     companion object {
         /**
+         * 缓存条目记录的代数。
+         *
+         * 写事务提交后 [cacheGeneration] 会递增，旧代数的条目即使因为并发读回填
+         * 晚于失效动作被写入缓存，也会在下一次读取时被判定为无效，不会长期返回旧数据。
+         */
+        private data class CachedAliases(
+            val aliases: List<String>,
+            val generation: Long,
+        )
+
+        /**
          * 别名极少变动，但每条成绩消息都要查一次，因此这里做一层短期缓存。
          *
-         * 本类是所有别名写操作的唯一入口，写完后会立即失效对应标题，
+         * 本类是所有别名写操作的唯一入口，写事务提交后会失效对应标题，
          * 万一有别的途径（例如直接改库）写入，最迟 TTL 之后也会自动纠正。
          */
-        private val aliasCache: Cache<String, List<String>> = Caffeine.newBuilder()
+        private val aliasCache: Cache<String, CachedAliases> = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofHours(1))
             .maximumSize(8192)
             .build()
+
+        /**
+         * 缓存代数。任何一次别名写入提交后都会递增，用来让并发读回填的旧数据失效。
+         */
+        private val cacheGeneration = AtomicLong()
 
         /**
          * 缓存键与 [AliasTitle.name] 保持一致：
@@ -38,8 +57,45 @@ class AliasDao(
          */
         private fun normalizedTitle(rawTitle: String): String = rawTitle.removeSongSuffix().formatted()
 
+        /**
+         * 把失效动作推迟到当前事务提交之后执行。
+         *
+         * 之前是在 @Transactional 方法内部直接 invalidate 的：此时写操作还没提交，
+         * 其它线程会查不到新数据（或读到旧数据）并把旧结果重新放进缓存；
+         * 等写事务提交后，这个旧结果依然在缓存里，于是「库里已经有别名，
+         * applyAlias 却要等到缓存过期才拿得到」。
+         *
+         * 没有事务时（例如测试或单条 repository 调用）直接执行即可。
+         */
+        private fun afterCommit(action: () -> Unit) {
+            if (TransactionSynchronizationManager.isSynchronizationActive() &&
+                TransactionSynchronizationManager.isActualTransactionActive()
+            ) {
+                TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+                    override fun afterCommit() {
+                        action()
+                    }
+                })
+            } else {
+                action()
+            }
+        }
+
         private fun invalidateTitleCache(vararg rawTitles: String) {
-            aliasCache.invalidateAll(rawTitles.map { normalizedTitle(it) })
+            val keys = rawTitles.map { normalizedTitle(it) }
+
+            afterCommit {
+                // 先递增代数，让所有旧条目立即失去资格，再清理缓存释放内存。
+                cacheGeneration.incrementAndGet()
+                aliasCache.invalidateAll(keys)
+            }
+        }
+
+        private fun invalidateAllTitleCache() {
+            afterCommit {
+                cacheGeneration.incrementAndGet()
+                aliasCache.invalidateAll()
+            }
         }
     }
 
@@ -57,6 +113,7 @@ class AliasDao(
 
         val result = HashMap<String, List<String>>(keys.size)
         val missed = ArrayList<String>()
+        val generation = cacheGeneration.get()
 
         // 每个 key 只读一次缓存。
         //
@@ -69,24 +126,35 @@ class AliasDao(
 
             // 空列表一律当作未命中回源。否则一旦某个时刻把「还没有已审核别名」的标题
             // 缓存成空列表，即使之后别名已经通过审核（或直接写库），在 TTL 内也会一直拿空。
-            if (cached != null && cached.isNotEmpty()) {
-                result[key] = cached
+            if (cached != null && cached.generation == generation && cached.aliases.isNotEmpty()) {
+                result[key] = cached.aliases
             } else {
                 missed += key
             }
         }
 
         if (missed.isNotEmpty()) {
+            // 同名标题理论上不应该出现；万一因为并发新增产生重复行，
+            // 也把所有行里的已审核别名合并起来，而不是让后一行覆盖前一行。
+            val queried = LinkedHashMap<String, MutableList<String>>()
+
             titleRepository.findByNameInWithAliases(missed).forEach { title ->
                 // 只把已审核的别名放进缓存和返回值，待审核数据不能对外泄露
-                val aliases = title.approvedAliases.map { it.value }
+                val bucket = queried.getOrPut(title.name) { ArrayList() }
 
+                title.approvedAliases.forEach { alias ->
+                    if (alias.value !in bucket) bucket += alias.value
+                }
+            }
+
+            queried.forEach { (name, aliases) ->
                 // 直接拿查询结果填充返回值，绝不要在查完之后再从缓存回读
-                result[title.name] = aliases
+                result[name] = aliases
 
-                // 只缓存非空结果：空列表不进入缓存，避免负缓存把后续新增的别名挡在数据库外面
-                if (aliases.isNotEmpty()) {
-                    aliasCache.put(title.name, aliases)
+                // 只缓存非空结果：空列表不进入缓存，避免负缓存把后续新增的别名挡在数据库外面。
+                // 查询期间如果刚好有写事务提交，代数已经变化，这份结果就不能再写回缓存。
+                if (aliases.isNotEmpty() && cacheGeneration.get() == generation) {
+                    aliasCache.put(name, CachedAliases(aliases.toList(), generation))
                 }
             }
         }
@@ -510,7 +578,7 @@ class AliasDao(
         }
 
         // 涉及多个标题的别名变动，直接整体失效最省心
-        aliasCache.invalidateAll()
+        invalidateAllTitleCache()
 
         return approved to rejected
     }
