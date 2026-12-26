@@ -55,6 +55,10 @@ class OsuBeatmapMirrorApiService(
                 }
                 .header("Authentication", "Bearer $authorization")
                 .exchangeToBody<String>()
+        } catch (e: HttpClientErrorException) {
+            if (e.statusCode.value() == 404) return null
+            log.warn("获取谱面 $bid 文件失败：${e.message}")
+            return null
         } catch (e: Exception) {
             log.warn("获取谱面 $bid 文件失败：${e.message}")
             return null
@@ -103,6 +107,10 @@ class OsuBeatmapMirrorApiService(
                 }
                 .header("Authentication", "Bearer $authorization")
                 .exchangeToBody<ByteArray>()
+        } catch (e: HttpClientErrorException) {
+            if (e.statusCode.value() == 404) return null
+            log.warn("获取谱面 $bid 音频失败：${e.message}")
+            null
         } catch (e: Exception) {
             log.warn("获取谱面 $bid 音频失败：${e.message}")
             null
@@ -141,6 +149,7 @@ class OsuBeatmapMirrorApiService(
                 .header("Authentication", "Bearer $authorization")
                 .exchangeToBody<ByteArray>()
         } catch (e: HttpClientErrorException) {
+            if (e.statusCode.value() == 404) return null
             log.warn("获取谱面 $bid 背景失败：${e.statusCode}")
             null
         } catch (e: Exception) {

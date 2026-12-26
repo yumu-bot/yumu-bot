@@ -1,5 +1,6 @@
 package com.now.nowbot.model.skill
 
+import com.now.nowbot.model.osu.LazerScore
 
 /**
  * SkillMania7 的「数值 → 段位」映射。
@@ -136,6 +137,62 @@ object SkillMania7Dan {
     }
 
     fun from(type: Type?, skills: List<Double>): DanResult? = type?.from(input(type, skills))
+
+    /**
+     * 玩家级段位：按成绩取最高的若干张，而不是把所有 best 的成绩叠加。
+     *
+     * 每张成绩先取对应指标的技能值（米图 = (RC+ST+SP)/3，LN 图 = (LN+CO+PR)/3），
+     * 从高到低取前 [TOP_SCORES] 张，再按 6:3:1 加权后查锚定表。
+     * 成绩的 4K / 7K 分组与原来的 [getDanFromBests] 一致：
+     * cs < 5.5 走 Reform / underjoy，否则走 Jinjin Regular / Jinjin LN。
+     *
+     * [weightedMap] 是已经按准确率折减过的技能值，键为谱面 ID。
+     */
+    fun getDanFromBests(
+        weightedMap: Map<Long, List<Double>>,
+        bests: List<LazerScore>,
+    ): Map<String, Any> {
+        val (key4, key7) = bests.partition { (it.beatmap.cs ?: 4.0f) < 5.5f }
+
+        fun metricOf(score: LazerScore, metric: Metric): Double? {
+            val skills = weightedMap[score.beatmapID] ?: return null
+            return when (metric) {
+                Metric.RICE_MEAN -> (skills[0] + skills[1] + skills[2]) / 3.0
+                Metric.LN_MEAN -> (skills[3] + skills[4] + skills[5]) / 3.0
+            }
+        }
+
+        fun topMetric(scores: List<LazerScore>, metric: Metric): Double {
+            val top = scores
+                .mapNotNull { metricOf(it, metric) }
+                .sortedDescending()
+                .take(TOP_SCORES)
+
+            return when (top.size) {
+                0 -> 0.0
+                1 -> top[0]
+                2 -> 0.6 * top[0] + 0.4 * top[1]
+                else -> 0.6 * top[0] + 0.3 * top[1] + 0.1 * top[2]
+            }
+        }
+
+        val key4Rice = Type.REFORM.from(topMetric(key4, Metric.RICE_MEAN))
+        val key7Rice = Type.JINJIN_REGULAR.from(topMetric(key7, Metric.RICE_MEAN))
+        val key4Ln = Type.UNDERJOY_LN.from(topMetric(key4, Metric.LN_MEAN))
+        val key7Ln = Type.JINJIN_LN.from(topMetric(key7, Metric.LN_MEAN))
+
+        // 沿用原来的 4K / 7K 取舍：7K 米图要高出 4K 两段以上才胜出，LN 图直接取更高段位。
+        val rice = if (key4Rice.level + 2.0 >= key7Rice.level) key4Rice else key7Rice
+        val ln = if (key4Ln.level >= key7Ln.level) key4Ln else key7Ln
+
+        return mapOf(
+            rice.name to rice,
+            ln.name to ln,
+        )
+    }
+
+    /** 玩家级段位只看技能值最高的这几张成绩。 */
+    private const val TOP_SCORES = 3
 
     /** 4K 用 Reform，7K 用 Jinjin Regular。 */
     fun riceType(keys: Int): Type? = when (keys) {

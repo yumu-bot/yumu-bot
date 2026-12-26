@@ -313,7 +313,7 @@ class BeatmapApiImpl(
         }
     }
 
-    private fun getBeatmapFileStringFromOutside(bid: Long): String? {
+    private fun getBeatmapFileStringFromOutside(bid: Long, allowOfficial: Boolean = true): String? {
         var str: String? = try {
             getBeatmapFileFromLocalService(bid)
         } catch (_: Exception) {
@@ -323,6 +323,8 @@ class BeatmapApiImpl(
         if (!str.isNullOrBlank()) {
             return str
         }
+
+        if (!allowOfficial) return null
 
         str = try {
             getBeatmapFileFromOfficialWebsite(bid)
@@ -334,17 +336,17 @@ class BeatmapApiImpl(
     }
 
     // 获取谱面：先获取本地，再获取 bs api，最后获取网页
-    override fun getBeatmapFileString(beatmapID: Long, noSave: Boolean): String? {
+    override fun getBeatmapFileString(beatmapID: Long, noSave: Boolean, allowOfficial: Boolean): String? {
         return if (noSave) {
-            fetchBeatmapFileString(beatmapID)
+            fetchBeatmapFileString(beatmapID, allowOfficial)
         } else {
             beatmapFileCacheProvider.getOrFetchString(beatmapID) {
-                fetchBeatmapFileString(beatmapID)
+                fetchBeatmapFileString(beatmapID, allowOfficial)
             }
         }
     }
 
-    private fun fetchBeatmapFileString(beatmapID: Long): String? {
+    private fun fetchBeatmapFileString(beatmapID: Long, allowOfficial: Boolean = true): String? {
         if (hasBeatmapFileFromDirectory(beatmapID)) {
             val local = getBeatmapFileFromDirectory(beatmapID)
             if (!local.isNullOrBlank()) {
@@ -352,7 +354,7 @@ class BeatmapApiImpl(
             }
         }
 
-        return getBeatmapFileStringFromOutside(beatmapID)
+        return getBeatmapFileStringFromOutside(beatmapID, allowOfficial)
             ?.takeIf { it.isNotBlank() }
             ?.also { writeBeatmapFileToDirectory(it, beatmapID) }
     }

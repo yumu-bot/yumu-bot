@@ -22,8 +22,9 @@ interface OsuBeatmapApiService {
 
     /**
      * @param noSave 如果为真，则不会尝试保留这个缓存，避免 js 删掉了
+     * @param allowOfficial 如果为假，则不会直接向 osu 官网请求，只尝试本地、镜像站等其它来源
      */
-    fun getBeatmapFileString(beatmapID: Long, noSave: Boolean = false): String?
+    fun getBeatmapFileString(beatmapID: Long, noSave: Boolean = false, allowOfficial: Boolean = true): String?
 
     fun getBeatmapFileFromDirectory(beatmapID: Long): String?
 

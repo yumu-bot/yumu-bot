@@ -478,11 +478,7 @@ class PerformancePlusAPIService(
 private fun Any?.toPPPlusSettings(): Map<String, String>? {
     this ?: return null
 
-    val map = if (this is Map<*, *>) {
-        this
-    } else {
-        JacksonUtil.mapper.convertValue(this, Map::class.java) as? Map<*, *> ?: return null
-    }
+    val map = JacksonUtil.mapper.convertValue(this, Map::class.java) ?: return null
 
     return map.entries
         .mapNotNull { (key, value) -> value?.let { key.toString() to it.toString() } }
