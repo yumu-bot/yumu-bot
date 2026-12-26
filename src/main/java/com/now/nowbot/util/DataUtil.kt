@@ -639,15 +639,6 @@ object DataUtil {
         }
     }
 
-    fun getPlayedRankedMapCount(bonusPP: Double): Int {
-        val v = -(bonusPP / (1000 / 2.4)) + 1.0
-        return if (v < 0) {
-            0
-        } else {
-            round(ln(v) / ln(0.9994)).toInt()
-        }
-    }
-
     fun getBestsPP(bests: Collection<LazerScore>): Double {
         val weighted = bests.map { it.weight?.pp ?: 0.0 }
 
@@ -712,7 +703,9 @@ object DataUtil {
     }
 
     fun getBonusPP(beatmapPlaycount: Int = 0): Double {
-        return (417.0 - 1.0 / 3.0) * (1.0 - 0.995.pow(beatmapPlaycount))
+        // 官方公式对谱面数做了 min(1000, n) 的上限，超过 1000 张不再增加奖励 pp。
+        val count = beatmapPlaycount.coerceIn(0, 1000)
+        return (417.0 - 1.0 / 3.0) * (1.0 - 0.995.pow(count))
     }
 
     /** 计算bonusPP 算法是最小二乘 y = kx + b 输入的PP数组应该是加权之前的数组。 */

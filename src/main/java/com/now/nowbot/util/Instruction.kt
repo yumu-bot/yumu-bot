@@ -354,6 +354,11 @@ enum class Instruction(val pattern: Pattern) {
         appendCaptureGroup(FLAG_NAME, PATTERN_USERNAME_SEPARATOR, ANY)
     }),
 
+    BLOCK(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("block", "bk")
+        appendAny()
+    }),
+
     PP_MINUS(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("(p?p[m\\-])", "(pp)?minus", "表现分减")
         appendAny()

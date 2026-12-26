@@ -201,6 +201,40 @@ import java.util.concurrent.CancellationException
         return user
     }
 
+    override fun getOsuUserWithToken(tokenOwner: BindUser, id: Long, mode: OsuMode): OsuUser {
+        val user = request { client ->
+            client.get().uri {
+                it.path("users/{id}/{mode}").build(id, mode.shortName)
+            }.headers { headers ->
+                base.insertHeader(headers, tokenOwner)
+            }.exchangeToBody<OsuUser>()
+        }
+
+        user.mode = mode.orElse(user.defaultMode)
+
+        userInfoDao.upsertUserTodayAsync(user)
+        bindDao.updateNameToIDAsync(user)
+
+        return user
+    }
+
+    override fun getOsuUserWithToken(tokenOwner: BindUser, name: String, mode: OsuMode): OsuUser {
+        val user = request { client ->
+            client.get().uri {
+                it.path("users/{data}/{mode}").build("@$name", mode.shortName)
+            }.headers { headers ->
+                base.insertHeader(headers, tokenOwner)
+            }.exchangeToBody<OsuUser>()
+        }
+
+        user.mode = mode.orElse(user.defaultMode)
+
+        userInfoDao.upsertUserTodayAsync(user)
+        bindDao.updateNameToIDAsync(user)
+
+        return user
+    }
+
     override fun getOsuUsers(ids: List<Long>, mode: OsuMode, batchSize: Int, latencyMillis: Long): List<OsuUser> {
         require(latencyMillis > 0) {
             "延迟必须大于 0"

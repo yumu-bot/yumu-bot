@@ -126,6 +126,9 @@ data class OsuUser(
     @JsonProperty("profile_order")
     var profileOrder: List<String>? = listOf()
 
+    @JsonProperty("profile_pinned_badge")
+    var profilePinnedBadge: String? = null
+
     var title: String? = null
 
     @JsonProperty("title_url")
@@ -157,14 +160,9 @@ data class OsuUser(
         val timestamp: OffsetDateTime, val type: String
     )
 
-    /*
+    @JsonProperty("active_tournament_banner")
+    var activeTournamentBanner: ProfileBanner? = null
 
-   @JsonProperty("active_tournament_banner")
-   @Nullable
-   @Deprecated
-   ProfileBanner profileBanner;
-
-    */
     data class ProfileBanner(
         val id: Long,
         @field:JsonProperty("tournament_id") val tournamentID: Long,
@@ -184,7 +182,9 @@ data class OsuUser(
         @field:JsonProperty("description") val description: String,
         @field:JsonProperty("image@2x_url") val image2xUrl: String,
         @field:JsonProperty("image_url") val imageUrl: String,
-        @field:JsonProperty("url") val url: String?
+        @field:JsonProperty("url") val url: String?,
+        @field:JsonProperty("image") val image: String = "",
+        @field:JsonProperty("name") val name: String? = null
     )
 
     @JsonProperty("beatmap_playcounts_count")
@@ -193,7 +193,50 @@ data class OsuUser(
     @JsonProperty("comments_count")
     var commentsCount: Int = 0
 
-    // current_season_stats
+    @JsonProperty("current_season_stats")
+    var currentSeasonStats: CurrentSeasonStats? = null
+
+    data class CurrentSeasonStats(
+        @field:JsonProperty("division") val division: SeasonDivision = SeasonDivision(),
+        @field:JsonProperty("rank") val rank: Int = 0,
+        @field:JsonProperty("season") val season: Season = Season(),
+        @field:JsonProperty("total_score") val totalScore: Long = 0
+    )
+
+    data class SeasonDivision(
+        @field:JsonProperty("colour_tier") val colourTier: String = "",
+        @field:JsonProperty("id") val id: Int = 0,
+        @field:JsonProperty("image@2x_url") val image2xUrl: String = "",
+        @field:JsonProperty("image_url") val imageUrl: String = "",
+        @field:JsonProperty("name") val name: String = "",
+        @field:JsonProperty("threshold") val threshold: Double = 0.0
+    )
+
+    data class Season(
+        @field:JsonProperty("end_date") val endDate: OffsetDateTime? = null,
+        @field:JsonProperty("id") val id: Int = 0,
+        @field:JsonProperty("name") val name: String = "",
+        @field:JsonProperty("room_count") val roomCount: Int = 0,
+        @field:JsonProperty("ruleset_id") val rulesetID: Int? = null,
+        @field:JsonProperty("start_date") val startDate: OffsetDateTime? = null,
+        @field:JsonProperty("variant_id") val variantID: Int? = null
+    )
+
+    @JsonProperty("current_user_attributes")
+    var currentUserAttributes: CurrentUserAttributes? = null
+
+    data class CurrentUserAttributes(
+        @field:JsonProperty("has_blocked") val hasBlocked: Boolean = false
+    )
+
+    @JsonProperty("voting_banner")
+    var votingBanner: VotingBanner? = null
+
+    data class VotingBanner(
+        @field:JsonProperty("contest_id") val contestID: Long = 0L,
+        @field:JsonProperty("image") val image: String = "",
+        @field:JsonProperty("name") val name: String = ""
+    )
 
     @JsonProperty("daily_challenge_user_stats")
     var dailyChallenge: DailyChallenge? = null
@@ -331,6 +374,9 @@ data class OsuUser(
         @field:JsonProperty("ruleset_id")
         var rulesetID: Byte = 0,
 
+        @field:JsonProperty("type")
+        var type: String = "",
+
         @field:JsonProperty("variant_id")
         var variantID: Byte = 0,
     )
@@ -345,6 +391,9 @@ data class OsuUser(
         // Win / Loss
         @field:JsonProperty("result")
         var result: String = "",
+
+        @field:JsonProperty("room_id")
+        var roomID: Long = 0L,
 
         @field:JsonProperty("created_at")
         var createdAt: OffsetDateTime = OffsetDateTime.now(),
@@ -451,15 +500,6 @@ data class OsuUser(
     data class RankHistory(val mode: String, val data: List<Long>)
 
     // ranked 和 pending
-    /*
-    @JsonProperty("ranked_and_approved_beatmapset_count")
-    Integer rankedAndApprovedCount;
-
-    @JsonProperty("unranked_beatmapset_count")
-    Integer unrankedCount;
-
-     */
-    //自己算
 
     @get:JsonProperty("pp")
     var pp: Double = 0.0
