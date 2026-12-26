@@ -21,6 +21,7 @@ import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.TipsRuntimeException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
 import com.now.nowbot.util.InstructionUtil
@@ -325,22 +326,29 @@ import java.util.regex.Matcher
             }
 
             MessageChain(imageService.getPanel(this.toMap(), name))
+        } catch (e: NetworkException) {
+            log.info("最好成绩分析：复杂面板渲染失败，回退到文字版（{}）", e.code)
+            getTextMessageChain()
         } catch (e0: TipsRuntimeException) {
             throw e0
         } catch (e: Exception) {
             log.error("最好成绩分析：复杂面板生成失败", e)
-            try {
-                val msg = this.getText()
-                    .split(REGEX_CRLF)
-                    .dropLastWhile { it.isEmpty() }
-                    .toTypedArray()
-                MessageChain(imageService.getPanelAlpha(*msg))
-            } catch (e01: TipsRuntimeException) {
-                throw e01
-            } catch (e1: Exception) {
-                log.error("最好成绩分析：文字版转换失败", e1)
-                MessageChain(e1)
-            }
+            getTextMessageChain()
+        }
+    }
+
+    private fun BAParam.getTextMessageChain(): MessageChain {
+        return try {
+            val msg = this.getText()
+                .split(REGEX_CRLF)
+                .dropLastWhile { it.isEmpty() }
+                .toTypedArray()
+            MessageChain(imageService.getPanelAlpha(*msg))
+        } catch (e01: TipsRuntimeException) {
+            throw e01
+        } catch (e1: Exception) {
+            log.error("最好成绩分析：文字版转换失败", e1)
+            MessageChain(e1)
         }
     }
 

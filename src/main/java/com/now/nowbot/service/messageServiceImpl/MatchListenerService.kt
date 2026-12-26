@@ -434,7 +434,11 @@ class MatchListenerService(
                 val image = imageService.getPanel(param, panelType)
                 messageEvent.replyAsync(image)
             } catch (e: Exception) {
-                log.error("比赛监听：$panelType 图片渲染失败。", e)
+                if (e is NetworkException && fallback != null) {
+                    log.info("比赛监听：$panelType 图片渲染失败，回退到文字信息（{}）", e.code)
+                } else {
+                    log.error("比赛监听：$panelType 图片渲染失败。", e)
+                }
 
                 fallback?.let { messageEvent.replyAsync(it) }
                     ?: throw IllegalStateException.Render("比赛监听")

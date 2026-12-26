@@ -32,6 +32,7 @@ import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.BindException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
 import com.now.nowbot.util.command.*
@@ -208,6 +209,9 @@ class ScoreVSService(
                     calculateApiService,
                 )
                 MessageChain(imageService.getPanel(e5Param.toMap(), "E5"))
+            } catch (e: NetworkException) {
+                log.info("成绩比较：单成绩渲染失败，回退到文字成绩（{}）", e.code)
+                getUUSingleMessageChain()
             } catch (e: Exception) {
                 log.error("成绩比较：单成绩渲染失败，回退到文字成绩：", e)
                 getUUSingleMessageChain()
@@ -216,6 +220,9 @@ class ScoreVSService(
 
         return try {
             MessageChain(imageService.getPanel(toScoreVSData().toMap(), "W"))
+        } catch (e: NetworkException) {
+            log.info("成绩比较：渲染失败，回退到文字成绩（{}）", e.code)
+            getUUMessageChain()
         } catch (e: Exception) {
             log.error("成绩比较：渲染失败，回退到文字成绩：", e)
             getUUMessageChain()

@@ -28,6 +28,7 @@ import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.BindException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
 import com.now.nowbot.util.command.*
@@ -462,6 +463,10 @@ class ScorePRService(
 
                 MessageChain(imageService.getPanel(e5.toMap(), if (isShow) "E10" else "E5"))
             }
+        } catch (e: NetworkException) {
+            // 渲染模块网络波动（如 504）属于已知可恢复情况，回退文字成绩，不按错误记录。
+            log.info("最近成绩：渲染失败，回退到文字成绩（{}）", e.code)
+            getUUMessageChain()
         } catch (e: Exception) {
             log.error("最近成绩：渲染失败", e)
             getUUMessageChain()

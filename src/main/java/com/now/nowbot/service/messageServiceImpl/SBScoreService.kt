@@ -25,6 +25,7 @@ import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.sbApiService.SBScoreApiService
 import com.now.nowbot.service.sbApiService.SBUserApiService
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
 import org.slf4j.Logger
@@ -315,6 +316,9 @@ class SBScoreService(
 
                 MessageChain(imageService.getPanel(e5Param.toMap(), if (isShow) "E10" else "E5"))
             }
+        } catch (e: NetworkException) {
+            log.info("偏偏要上班谱面成绩：渲染失败，回退到文字成绩（{}）", e.code)
+            return getUUMessageChain()
         } catch (e: Exception) {
             log.error(e.message)
             return getUUMessageChain()
