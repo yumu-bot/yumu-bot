@@ -90,7 +90,7 @@ class AliasService(
      * 以「群 + 发送人」为键的 !aa 撤销会话。
      *
      * 添加会在解析完参数后立即写入数据库，这里只负责记录「本次真正新增了什么」，
-     * 让用户在 [ADD_TIMEOUT_SECONDS] 秒内回复 OK 或者 1 把这次保存撤销掉。
+     * 让用户在 [ADD_TIMEOUT_SECONDS] 秒内回复 0 或者 NO 把这次保存撤销掉。
      *
      * 和 [manualSessions] 一样用 Caffeine 的 expireAfterWrite 自动清理超时会话：
      * 时间一到撤销任务就被销毁，已经保存的别名保持原样，不需要额外的定时任务。
@@ -187,7 +187,7 @@ class AliasService(
      * !aa 撤销会话的键：群 + 发送人。
      *
      * 和在用的 [AsyncMessageUtil.doubleCheck] 一致，同一个群里不同的人各自处理自己的撤销，
-     * 不会互相覆盖、也不会把别人的 OK 当成自己的撤销。
+     * 不会互相覆盖、也不会把别人的 NO 当成自己的撤销。
      */
     private data class AddSessionKey(
         val contactID: Long,
@@ -413,7 +413,7 @@ class AliasService(
      * 管理员（含超级管理员）添加的别名默认通过审核，普通用户添加的需要等待审核。
      *
      * 这里不再「先确认再保存」：解析完参数后立即写入数据库，并给出一个 [ADD_TIMEOUT_SECONDS] 秒的撤销窗口。
-     * 窗口内回复 OK 或者 1 会从数据库里删掉这次真正新增的绑定，回复其他内容则保持原样；
+     * 窗口内回复 0 或者 NO 会从数据库里删掉这次真正新增的绑定，回复其他内容则保持原样；
      * 窗口过期后撤销任务由 [addSessions] 自动销毁，已经保存的别名保留。
      *
      * 保存之后会列出具体保存了哪些「标题 -> 别名」，不会只回一句「保存成功」。
@@ -478,7 +478,7 @@ class AliasService(
             }
 
             if (added.isNotEmpty()) {
-                appendLine("回复 OK 或者 1 可以撤销本次保存。")
+                appendLine("回复 0 或者 NO 可以撤销本次保存。")
                 append("$ADD_TIMEOUT_SECONDS 秒内不回复则视为确认，撤销任务会自动结束。")
             }
         }
@@ -700,7 +700,7 @@ class AliasService(
      * 不是指令的普通消息：先看是否有待撤销的 !aa，再看 !aj / !am 会话。
      *
      * !aa 的撤销会话也按「群 + 发送人」区分，只认发起人自己的回复；
-     * 只有回复 OK 或者 1 才会撤销（从库里删掉刚才保存的别名），其它内容当作普通聊天继续往下走。
+     * 只有回复 0 或者 NO 才会撤销（从库里删掉刚才保存的别名），其它内容当作普通聊天继续往下走。
      *
      * !aj 只接受发起 !aj 的用户：数字和逗号序列用于调整顺序，
      * 其它内容（包括 OK）按放弃处理；没有会话或不是发起人时继续看 !am。
@@ -739,9 +739,9 @@ class AliasService(
     }
 
     /**
-     * 处理还在撤销窗口内的 !aa：回复 OK 或者 1 就把刚才保存的别名删掉。
+     * 处理还在撤销窗口内的 !aa：回复 0 或者 NO 就把刚才保存的别名删掉。
      *
-     * 只有明确的 OK / 1 才算撤销，其它内容返回 false，
+     * 只有明确的 0 / NO 才算撤销，其它内容返回 false，
      * 让消息继续按 !am 的别名或普通聊天处理，不会因为用户随口一句「好的」之外的话就被消费掉。
      *
      * 用 remove(key, session) 抢占会话，保证窗口边界上只有一次撤销真正执行。
@@ -750,7 +750,7 @@ class AliasService(
      */
     private fun handleAddSessionReply(event: MessageEvent): Boolean {
         val text = event.rawMessage.trim()
-        val confirmed = text.contains("OK", ignoreCase = true) || text.toLongOrNull() == 1L
+        val confirmed = text.contains("NO", ignoreCase = true) || text.toLongOrNull() == 0L
         if (!confirmed) return false
 
         val key = AddSessionKey(event.subject.contactID, event.sender.contactID)
@@ -1021,7 +1021,7 @@ class AliasService(
     /**
      * 删除别名。只有超级管理员才能调用。
      *
-     * 给出明确的「标题 = 别名」时合并成一条确认消息，回复 OK 才删除。
+     * 给出明确的「标题 = 别名」时合并成一条确认消息，回复 0、NO 或 OK 才删除。
      *
      * 只给一个标题时不会直接删掉全部：先列出该标题下的所有别名，再由用户回复位置挑选，
      * 详细规则见 [deleteOneTitle]。
@@ -1069,7 +1069,7 @@ class AliasService(
 
         AsyncMessageUtil.doubleCheck(
             event = event,
-            keywords = listOf("OK"),
+            keywords = listOf("0", "NO", "OK"),
             onCheck = { event.reply(preview) },
             onSuccess = { ev -> ev.replyAsync(deleteTargets(targets)) },
             timeout = 60.seconds
@@ -1765,7 +1765,7 @@ class AliasService(
         /**
          * !aa 保存之后的撤销窗口（秒）。
          *
-         * 窗口内回复 OK 或者 1 会撤销这次保存；超时后撤销会话自动销毁，已经保存的别名保留。
+         * 窗口内回复 0 或者 NO 会撤销这次保存；超时后撤销会话自动销毁，已经保存的别名保留。
          */
         private const val ADD_TIMEOUT_SECONDS = 60L
 
