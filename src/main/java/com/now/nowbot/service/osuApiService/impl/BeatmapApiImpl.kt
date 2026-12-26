@@ -39,6 +39,7 @@ import com.now.nowbot.util.StringUtil.removeSongSuffix
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.util.DigestUtils
@@ -891,9 +892,21 @@ class BeatmapApiImpl(
 
 
         if (result == null) {
-            val entity = beatmapCountMapper.saveAndFlush(getBeatmapCountLite(beatmap.beatmapID) ?: return intArrayOf(0))
+            val count = getBeatmapCountLite(beatmap.beatmapID)
 
-            result = entity.density
+            if (count == null) {
+                log.warn("谱面密度：获取谱面 {} 文件失败，无法计算 density", beatmap.beatmapID)
+                return intArrayOf(0)
+            }
+
+            result = try {
+                beatmapCountMapper.saveAndFlush(count).density
+            } catch (e: DataIntegrityViolationException) {
+                // 首次访问同一张谱面时，并发请求可能已经先一步插入。
+                // 此时回查即可；如果回查仍为空，则按失败处理。
+                log.debug("谱面密度：谱面 {} 可能已被并发写入，尝试回查: {}", beatmap.beatmapID, e.message)
+                beatmapCountMapper.getDensityResultByBeatmapID(beatmap.beatmapID)?.density?.toDensityArray()
+            }
         }
 
         return result ?: intArrayOf(0)

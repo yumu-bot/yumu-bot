@@ -11,6 +11,7 @@ import com.now.nowbot.model.enums.OsuLanguage
 import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.enums.OsuMode.Companion.orElse
 import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
+import com.now.nowbot.model.osu.Beatmapset
 import com.now.nowbot.model.osu.Covers
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.OsuUser
@@ -62,6 +63,57 @@ import kotlin.math.pow
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+
+/**
+ * 猜歌展示时使用的别名：取第一个已审核且非空的别名。
+ */
+private fun Beatmapset.primaryAlias(): String? =
+    aliases?.firstOrNull { it.isNotBlank() }
+
+/**
+ * 猜歌面板把别名放在原本 titleUnicode 的位置展示。
+ *
+ * yumu-image 的猜歌面板只读取 title_unicode，因此这里不额外增加字段；
+ * 未解锁时由 [GuessService.GuessGame.encrypt] 用 * 掩盖，避免直接暴露答案。
+ */
+private fun Beatmapset.displayUnicodeTitle(): String =
+    primaryAlias() ?: titleUnicode
+
+/**
+ * 纯文字展示时使用：别名里的违禁词先和谐掉。
+ */
+private fun Beatmapset.displayUnicodeTitleForText(): String =
+    primaryAlias()?.let { RestrictWordUtil.harmonize(it) } ?: titleUnicode
+
+/**
+ * 猜歌可接受的全部标题：罗马字标题、Unicode 标题以及别名。
+ */
+private fun Beatmapset.guessableTitles(): List<String> =
+    buildList {
+        add(title)
+        add(titleUnicode)
+        addAll(aliases.orEmpty())
+    }.filter { it.isNotBlank() }.distinct()
+
+/**
+ * 复制一份用于渲染的成绩，只替换展示用的谱面集。
+ *
+ * [LazerScore.copy] 只复制主构造参数，beatmapset、beatmap 等不在主构造参数里的字段
+ * 需要手动带过去，否则渲染时拿不到谱面和玩家信息。
+ */
+private fun LazerScore.copyForRender(beatmapset: Beatmapset): LazerScore =
+    copy().apply {
+        this.beatmapset = beatmapset
+        this.beatmap = this@copyForRender.beatmap.copy(beatmapset = beatmapset)
+        this.user = this@copyForRender.user
+        this.ranking = this@copyForRender.ranking
+        this.playerStat = this@copyForRender.playerStat
+        this.weight = this@copyForRender.weight
+        this.mods = this@copyForRender.mods
+        this.rank = this@copyForRender.rank
+        this.mode = this@copyForRender.mode
+        this.pp = this@copyForRender.pp
+    }
 
 @Service("GUESS")
 class GuessService(
@@ -536,11 +588,11 @@ class GuessService(
 
             val score = scores[index]
 
-            val uniqueChars = if (unicode) {
-                score.beatmapset.titleUnicode
+            val uniqueChars = (if (unicode) {
+                score.beatmapset.displayUnicodeTitle()
             } else {
                 score.beatmapset.title
-            }.toCharArray()
+            }).toCharArray()
                 .map { it.toString().standardised() }
                 .toSet()
 
@@ -672,8 +724,13 @@ class GuessService(
 
                     val titleRevealed = isFullyRevealed(s.title)
                     val unicodeRevealed = unicode && isFullyRevealed(s.titleUnicode)
+                    val aliasRevealed = s.aliases.orEmpty().any { alias ->
+                        alias.isNotBlank() &&
+                                alias.any { it.isLetterOrDigit() } &&
+                                isFullyRevealed(alias, includeUnicodeCharacters = true)
+                    }
 
-                    if (titleRevealed || unicodeRevealed) {
+                    if (titleRevealed || unicodeRevealed || aliasRevealed) {
                         rewards.set(i, reward(i))
                         decrypted.set(i, -1)
                         autoDecryptedIndices.add(i)
@@ -689,8 +746,11 @@ class GuessService(
             return true
         }
 
-        private fun isFullyRevealed(text: String): Boolean {
-            val validText = text.replace(Regex("[^a-zA-Z0-9]"), "")
+        private fun isFullyRevealed(text: String, includeUnicodeCharacters: Boolean = false): Boolean {
+            val validText = text.replace(
+                if (includeUnicodeCharacters) Regex("[^\\p{L}\\p{N}]") else Regex("[^a-zA-Z0-9]"),
+                ""
+            )
 
             if (validText.isEmpty()) return true
 
@@ -744,11 +804,10 @@ class GuessService(
 
                 val s = b.beatmapset
 
-                // 分别评估罗马音和原生 Unicode 标题
-                val statusT = evaluate(s.title, processedInput)
-                val statusU = evaluate(s.titleUnicode, processedInput)
-
-                val bestStatus = maxOf(statusT, statusU)
+                // 罗马音标题、Unicode 标题和别名都算作可猜中的标题
+                val bestStatus = s.guessableTitles()
+                    .map { evaluate(it, processedInput) }
+                    .maxOrNull() ?: GuessResultStatus.NOT_CLOSE
 
                 if (bestStatus != GuessResultStatus.NOT_CLOSE) {
                     matchResults.add(i to bestStatus)
@@ -827,9 +886,10 @@ class GuessService(
                 if (isDecrypted) return@mapIndexedNotNull null
 
                 val s = score.beatmapset
-                // 检查标题或原名中是否包含玩家输入的那个标记
-                val hasMark = s.title.contains(matchedMark, ignoreCase = true) ||
-                        s.titleUnicode.contains(matchedMark, ignoreCase = true)
+                // 检查标题、原名或别名中是否包含玩家输入的那个标记
+                val hasMark = s.guessableTitles().any {
+                    it.contains(matchedMark, ignoreCase = true)
+                }
 
                 if (hasMark) index + 1 else null
             }
@@ -854,13 +914,27 @@ class GuessService(
                 val score = scores[i]
 
                 if (decrypted[i] < 0) {
+                    val set = score.beatmapset
+
                     val decrypt = if (unicode) {
-                        score.beatmapset.artistUnicode + " - " + score.beatmapset.titleUnicode
+                        set.artistUnicode + " - " + set.displayUnicodeTitleForText()
                     } else {
-                        score.beatmapset.artist + " - " + score.beatmapset.title
+                        set.artist + " - " + set.title
                     }
 
-                    builder.append("${i + 1}: ").append(decrypt).append('\n')
+                    builder.append("${i + 1}: ").append(decrypt)
+
+                    // 绘图模块失效时，保底文字里的已猜出歌曲需要展示它的全部别名。
+                    // 别名可能包含违禁词，展示前统一和谐。
+                    val aliases = set.aliases.orEmpty()
+                        .filter { it.isNotBlank() }
+                        .map { RestrictWordUtil.harmonize(it) }
+
+                    if (aliases.isNotEmpty()) {
+                        builder.append(" ｜ 别名：").append(aliases.joinToString("、"))
+                    }
+
+                    builder.append('\n')
                 } else {
                     val artist = if (this.artist) {
                         if (unicode) {
@@ -875,7 +949,7 @@ class GuessService(
                     builder.append("${i + 1}: ").append(artist)
 
                     val title = if (unicode) {
-                        score.beatmapset.titleUnicode
+                        score.beatmapset.displayUnicodeTitle()
                     } else {
                         score.beatmapset.title
                     }.let { encrypt(it) }
@@ -899,7 +973,7 @@ class GuessService(
                             "beatmapset" to mapOf(
                                 "id" to s.beatmapsetID,
                                 "title" to encrypt(s.title),
-                                "title_unicode" to encrypt(s.titleUnicode),
+                                "title_unicode" to encrypt(s.displayUnicodeTitle()),
                                 "artist" to encrypt(s.artist),
                                 "artist_unicode" to encrypt(s.artistUnicode),
                                 "creator" to encrypt(s.creator),
@@ -918,7 +992,17 @@ class GuessService(
 
                         )
                     } else {
-                        score
+                        if (s.aliases != null) {
+                            // 别名只通过 title_unicode 的位置展示，不让 yumu-image
+                            // 的通用别名逻辑再显示一次；解密后直接展示完整别名。
+                            val displaySet = s.copy(
+                                titleUnicode = s.displayUnicodeTitle(),
+                                aliases = null,
+                            )
+                            score.copyForRender(displaySet)
+                        } else {
+                            score
+                        }
                     }
                 },
                 "letters" to revealedLetters.toSet(),
@@ -1069,6 +1153,7 @@ class GuessService(
 
                 beatmapApiService.applyBeatmapExtend(selected)
                 calculateApiService.applyStarToScores(selected)
+                beatmapApiService.applyAlias(selected)
 
                 val game = GuessGame(
                     param.user, selected,
@@ -1162,16 +1247,19 @@ class GuessService(
             val b = game.scores[r]
             val set = b.beatmapset
 
-            val title = if (game.unicode) set.titleUnicode else set.title
+            val displayUnicode = set.displayUnicodeTitle()
+            val textUnicode = set.displayUnicodeTitleForText()
 
-            val additional = if (set.title.compareSimilarity(set.titleUnicode) < SIMILARITY_THRESHOLD) {
+            val title = if (game.unicode) displayUnicode else set.title
+
+            val additional = if (set.title.compareSimilarity(textUnicode) < SIMILARITY_THRESHOLD) {
                 " (${set.title})"
             } else {
                 ""
             }
 
             val decrypt =
-                "${set.artistUnicode} - ${set.titleUnicode}" + additional
+                "${set.artistUnicode} - $textUnicode" + additional
 
             reply.append("#${r + 1}: $decrypt")
 
@@ -1535,6 +1623,8 @@ class GuessService(
 
             runCatching { calculateApiService.applyStarToScores(selected) }
                 .onFailure { log.warn("猜歌恢复：计算星数失败", it) }
+            runCatching { beatmapApiService.applyAlias(selected) }
+                .onFailure { log.warn("猜歌恢复：应用别名失败", it) }
 
             val startTime = snapshot.startTime.takeIf { it > 0L }?.toLocalDateTime()
                 ?: LocalDateTime.now()

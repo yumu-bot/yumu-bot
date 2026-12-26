@@ -19,7 +19,10 @@ class BeatmapCountLite(
     @Column(name = "id")
     var beatmapID: Long,
 
-    @JdbcTypeCode(SqlTypes.VARCHAR)
+    // hash 在数据库中是 uuid 类型，必须用 UUID 绑定。
+    // 之前用 SqlTypes.VARCHAR 会通过 setString 绑定，PostgreSQL 拒绝把 varchar 写入 uuid 列，
+    // 导致首次遇到某张谱面时 saveAndFlush 插入 beatmap_count 必定失败（读取已有行不受影响）。
+    @JdbcTypeCode(SqlTypes.UUID)
     @Column(name = "hash", columnDefinition = "uuid")
     var hash: UUID? = null,
 
