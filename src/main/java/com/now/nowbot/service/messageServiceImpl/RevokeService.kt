@@ -31,58 +31,46 @@ class RevokeService(
     )
 
     private fun revokeLatest(event: MessageEvent): RevokeParam {
-        val messages = qqMessageCacheProvider.getBotMessagesByGroup(event.subject.contactID)
+        val groupID = event.subject.contactID
+        val messages = qqMessageCacheProvider.getBotMessagesByGroup(groupID)
 
         val latestMessage = messages.lastOrNull()
             ?: throw UnsupportedOperationException.BotOperation.LatestMessageUnavailable()
-        val targetBotID = latestMessage.sender.userId
+        val targetBotID = latestMessage.sender?.userId
+            ?: throw UnsupportedOperationException.BotOperation.SenderUnavailable()
 
         val messageID = latestMessage.messageId?.toLong() ?: throw UnsupportedOperationException.BotOperation.MessageIDUnavailable()
 
+        val group = (event.subject as? Group)
+            ?: throw UnsupportedOperationException.BotOperation.BotOffline()
+
+        val now = System.currentTimeMillis().milliseconds
+        val time = (latestMessage.time ?: 0L).seconds
+
+        // 发送这条消息的机器人还在线：优先让它自己撤回
         val targetBot = botContainer.robots[targetBotID]
-
-        val subjectBot: Bot
-
         if (targetBot != null) {
-            // 可以自己撤回
-            subjectBot = targetBot
-        } else {
-            // 需要别人来撤回
-            val recordedBotIDs = messages.mapNotNull { it.sender.userId }.toSet()
-
-            val group = (event.subject as? Group)
-                ?: throw UnsupportedOperationException.BotOperation.BotOffline()
-
-            val availableBots = group.allUser.filter { it.contactID in recordedBotIDs }.ifEmpty {
-                throw UnsupportedOperationException.BotOperation.BotOffline()
+            val targetRole = group.getUser(targetBotID).role ?: Role.MEMBER
+            if (targetRole != Role.MEMBER || now - time <= 120.seconds) {
+                return RevokeParam(targetBot, messageID)
             }
-
-            val roleBot = availableBots
-                .filter { bot -> bot.contactID in botContainer.robots.keys && (bot.role == Role.ADMIN || bot.role == Role.OWNER) }
-                .minByOrNull { bot ->
-                    when (bot.role) {
-                        Role.OWNER -> 0
-                        Role.ADMIN -> 1
-                        Role.MEMBER -> 2
-                        else -> 3
-                    }
-                } ?: throw UnsupportedOperationException.BotOperation.NoRoledBot()
-
-            // 如果不是成员，可以无视 2 分钟的限制
-
-            val now = System.currentTimeMillis().milliseconds
-            val time = latestMessage.time.milliseconds
-
-            // 如果不是成员，可以无视 2 分钟的限制
-            if (now - time > 120.seconds && roleBot.role == Role.MEMBER) {
-                throw UnsupportedOperationException.BotOperation.Overtime()
-            }
-
-            subjectBot = botContainer.robots[roleBot.contactID]
-                ?: throw UnsupportedOperationException.BotOperation.RoledBotOffline(roleBot.contactID)
         }
 
-        return RevokeParam(subjectBot, messageID)
+        // 发送者离线，或它只是普通成员且已超过 2 分钟，需要群内其他在线的管理员/群主机器人
+        return RevokeParam(findRoleBot(group), messageID)
+    }
+
+    /**
+     * 找群内一个在线的、有权限撤回他人消息的机器人（优先群主，其次管理员）。
+     */
+    private fun findRoleBot(group: Group): Bot {
+        val member = group.allUser
+            .filter { it.contactID in botContainer.robots.keys && (it.role == Role.ADMIN || it.role == Role.OWNER) }
+            .minByOrNull { if (it.role == Role.OWNER) 0 else 1 }
+            ?: throw UnsupportedOperationException.BotOperation.NoRoledBot()
+
+        return botContainer.robots[member.contactID]
+            ?: throw UnsupportedOperationException.BotOperation.RoledBotOffline(member.contactID)
     }
 
     private fun revokeReply(event: MessageEvent, replyID: Long): RevokeParam {
@@ -106,11 +94,31 @@ class RevokeService(
 
         val senderID = sender.userId
 
-        testRole(event, botID, senderID, botRole, Role.getRole(sender.role))
-
         val now = System.currentTimeMillis().milliseconds
 
         val time = response.time?.seconds ?: now
+
+        val group = sub as? Group
+
+        // 被回复的消息是否由我们自己的某个机器人发出（即使它当前不在线，也可以用缓存识别）
+        val isBotSender = botContainer.robots.containsKey(senderID)
+                || (group != null && qqMessageCacheProvider.isBotSender(group.contactID, senderID))
+
+        if (isBotSender) {
+            // 机器人消息由发送它的机器人自己撤回，不需要普通用户具备群管理权限
+            val senderBot = botContainer.robots[senderID]
+            if (senderBot != null) {
+                val senderRole = group?.getUser(senderID)?.role ?: Role.MEMBER
+                if (senderRole != Role.MEMBER || now - time <= 120.seconds) {
+                    return RevokeParam(senderBot, replyID)
+                }
+            }
+
+            // 发送者离线或超时，改由群内其他在线的管理员/群主机器人撤回
+            return RevokeParam(findRoleBot(group ?: throw UnsupportedOperationException.BotOperation.BotOffline()), replyID)
+        }
+
+        testRole(event, botID, senderID, botRole, Role.getRole(sender.role))
 
         // 如果不是成员，可以无视 2 分钟的限制
         if (now - time > 120.seconds && botRole == Role.MEMBER) {

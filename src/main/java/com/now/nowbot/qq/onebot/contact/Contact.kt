@@ -4,6 +4,7 @@ import com.mikuac.shiro.common.utils.MsgUtils
 import com.mikuac.shiro.core.Bot
 import com.mikuac.shiro.dto.action.common.ActionData
 import com.mikuac.shiro.dto.action.common.MsgId
+import com.now.nowbot.cache.QQMessageCacheProvider
 import com.now.nowbot.config.OneBotConfig
 import com.now.nowbot.qq.contact.Contact
 import com.now.nowbot.qq.message.*
@@ -84,6 +85,14 @@ open class Contact(var bot: Bot, override val contactID: Long = 0L) : Contact {
         val messageID = d?.data?.messageId
 
         if (messageID != null) {
+            if (this is Group) {
+                // Shiro 会过滤机器人自己发出的群消息事件，发送成功时直接记录，供撤回等功能使用
+                QQMessageCacheProvider.instance?.putBotMessage(
+                    botID = bot.selfId,
+                    groupID = contactID,
+                    messageID = messageID.toLong()
+                )
+            }
             return OneBotMessageReceipt.create(bot, messageID, this)
         } else {
             if (msg.messageList.any { it is ImageMessage }) {
