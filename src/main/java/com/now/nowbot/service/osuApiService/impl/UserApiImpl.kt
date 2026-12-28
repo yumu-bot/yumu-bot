@@ -44,7 +44,7 @@ import java.util.concurrent.CancellationException
     private val base: OsuApiBaseService,
     private val bindDao: BindDao,
     private val userInfoDao: OsuUserInfoDao,
-    @param:Qualifier("etxApiRestClient") private val etxApiRestClient: RestClient
+    @param:Qualifier("proxyRestClient") private val proxyClient: RestClient
 ) : OsuUserApiService {
     override fun getAvatarByte(user: OsuUser): ByteArray {
         return try {
@@ -434,7 +434,7 @@ import java.util.concurrent.CancellationException
 
     override fun getEliteronixDuelRating(userID: Long): ETXDuelRating {
         // eliteronix 是第三方站点，不携带 osu 的 Authorization 头
-        val response = request(etxApiRestClient) { client ->
+        val response = request(proxyClient) { client ->
             client.get()
                 .uri("https://www.eliteronix.de/elitebotix/api/player-duelrating?u={userID}", userID)
                 .exchangeToBody<String>()

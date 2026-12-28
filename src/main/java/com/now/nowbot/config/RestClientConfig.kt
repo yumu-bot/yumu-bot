@@ -41,7 +41,7 @@ class RestClientConfig(
     val useProxy = osuConfig.useProxy != false
 
     /**
-     * `yumu.http.version` 的全局默认值，作用于除 ppy.sb / eliteronix 之外的 RestClient。
+     * `yumu.http.version` 的全局默认值，作用于除 ppy.sb 之外的 RestClient。
      */
     private val defaultHttpVersion: HttpVersion = httpConfig.resolvedVersion.also {
         require(it != HttpVersion.HTTP_2) {
@@ -200,23 +200,6 @@ class RestClientConfig(
         config: NowbotConfig
     ): RestClient = clientBuilder(fixedHttp11Client(config, Timeout.ofSeconds(10), proxy = config.proxyPort != 0))
         .baseUrl("https://api.ppy.sb/")
-        .configureMessageConverters { configurer ->
-            configurer.registerDefaults()
-                .withJsonConverter(JacksonJsonHttpMessageConverter(config.objectMapper()))
-        }
-        .build()
-
-    /**
-     * eliteronix（ETX 对决分）固定使用 HTTP/1.1。
-     */
-    @Bean("etxApiRestClient")
-    @Qualifier("etxApiRestClient")
-    fun etxApiRestClient(
-        config: NowbotConfig
-    ): RestClient = clientBuilder(
-        fixedHttp11Client(config, Timeout.ofSeconds(30), proxy = config.proxyPort != 0 && useProxy)
-    )
-        .baseUrl("https://www.eliteronix.de/")
         .configureMessageConverters { configurer ->
             configurer.registerDefaults()
                 .withJsonConverter(JacksonJsonHttpMessageConverter(config.objectMapper()))
@@ -432,7 +415,7 @@ class HttpConfig {
      * - `http1.1`：强制 HTTP/1.1
      * - `http2`：强制 HTTP/2（当前同步客户端不支持，启动时会报错）
      *
-     * ppy.sb 与 eliteronix 的 RestClient 固定使用 HTTP/1.1，不受这里影响。
+     * ppy.sb 的 RestClient 固定使用 HTTP/1.1，不受这里影响。
      */
     var version: String = "auto"
 

@@ -6,6 +6,12 @@ yumu:
   #如果无法通过公网访问则保持与私网一致
   public-domain: ${yumu.private-domain}
   private-device: [ ]
+  http: # REST 客户端的 HTTP 版本
+    # auto: 由客户端协商（Apache HttpClient5 同步传输实际只会处理 HTTP/1.1，但 ALPN 可能向服务端提议 h2）
+    # http1.1: 强制 HTTP/1.1（关闭 h2c 升级，并把 TLS ALPN 限制为 http/1.1）
+    # http2: 暂不支持，当前同步传输只能使用 HTTP/1.1
+    # 注意: ppy.sb 的 RestClient 固定使用 HTTP/1.1，不受这里影响
+    version: auto
   diving-fish:
     url: ~
     token: ~
