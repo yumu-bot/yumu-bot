@@ -117,6 +117,9 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
     class GroupBeatmapScoreFiltered(name: Any):
         NoSuchElementException("没有找到群内玩家在谱面 $name 内符合条件的成绩。")
 
+    class GroupPlayerFiltered(group: Any, mode: OsuMode):
+        NoSuchElementException("没有找到群聊 $group 在 ${mode.fullName} 模式内符合条件的玩家。")
+
     class Leaderboard:
         NoSuchElementException("这张谱面没有在线排行榜。")
 

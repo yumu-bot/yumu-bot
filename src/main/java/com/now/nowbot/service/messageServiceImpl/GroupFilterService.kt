@@ -132,6 +132,10 @@ class GroupFilterService(
         val filtered = users.classify(ctx)
             .sortedByDescending { it.statistics?.pp ?: 0.0 }
 
+        if (filtered.isEmpty()) {
+            throw NoSuchElementException.GroupPlayerFiltered(groupID, mode)
+        }
+
         val userCount = qqs.size
         val bindCount = binds.size
         val page = parsePage(ctx)
