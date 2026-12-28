@@ -15,21 +15,27 @@ import com.now.nowbot.model.filter.MicroUserClassifier.Companion.classify
 import com.now.nowbot.model.osu.RecordUser
 import com.now.nowbot.qq.contact.Group
 import com.now.nowbot.qq.event.MessageEvent
+import com.now.nowbot.service.ImageService
 import com.now.nowbot.service.MessageService
 import com.now.nowbot.service.MessageService.DataValue
 import com.now.nowbot.throwable.TipsException
+import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.throwable.botRuntimeException.UnsupportedOperationException
 import com.now.nowbot.util.Instruction
+import com.now.nowbot.util.DataUtil
+import com.now.nowbot.util.command.ExtractType
 import com.now.nowbot.util.command.FLAG_ANY
 import com.now.nowbot.util.command.FLAG_MODE
+import com.now.nowbot.util.command.REGEX_HYPHEN
+import com.now.nowbot.util.command.SymbolHead
 import com.now.nowbot.util.command.StripContext
 import com.now.nowbot.util.command.extractByClassifier
+import com.now.nowbot.util.command.extractBySymbols
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.regex.Matcher
-import kotlin.math.roundToLong
 
 /**
  * 群内绑定玩家筛选。
@@ -43,12 +49,20 @@ class GroupFilterService(
     private val groupDao: GroupDao,
     private val infoDao: OsuUserInfoDao,
     private val recordUserCacheProvider: RecordUserCacheProvider,
+    private val imageService: ImageService,
 ) : MessageService<GroupFilterService.GroupFilterParam> {
 
     data class GroupFilterParam(
         val mode: OsuMode,
         val groupID: Long,
+        val groupName: String,
         val users: List<RecordUser>,
+        val userCount: Int,
+        val bindCount: Int,
+        val unbindCount: Int,
+        val filterCount: Int,
+        val page: Int,
+        val maxPage: Int,
     )
 
     override fun isHandle(
@@ -72,10 +86,14 @@ class GroupFilterService(
             .orElse(OsuMode.OSU)
 
         val groupID = group.contactID
-        val qqs = getGroupMemberQQs(event, groupID)
+        val groupName = group.name.orEmpty()
+        val qqs = getGroupMemberQQs(event, groupID).distinct()
         val binds = bindDao.getAllQQBindUser(qqs)
             .filter { it.uid > 0L }
             .distinctBy { it.qid }
+            .ifEmpty {
+                throw NoSuchElementException.BindUser(groupID)
+            }
 
         val today = LocalDate.now(ZoneOffset.UTC)
         val entries = binds.map { bind ->
@@ -105,6 +123,7 @@ class GroupFilterService(
 
         val ctx = StripContext(matcher.group(FLAG_ANY) ?: "")
         ctx.extractByClassifier<MicroUserClassifier>()
+        ctx.extractBySymbols(SymbolHead.RANGE)
 
         val users = entries.mapNotNull { (_, key) ->
             cached[key] ?: loaded[key]
@@ -113,7 +132,38 @@ class GroupFilterService(
         val filtered = users.classify(ctx)
             .sortedByDescending { it.statistics?.pp ?: 0.0 }
 
-        return GroupFilterParam(mode, groupID, filtered)
+        val userCount = qqs.size
+        val bindCount = binds.size
+        val page = parsePage(ctx)
+        val (pagedUsers, currentPage, maxPage) = DataUtil.splitPage(filtered, page, PAGE_SIZE)
+
+        return GroupFilterParam(
+            mode = mode,
+            groupID = groupID,
+            groupName = groupName,
+            users = pagedUsers,
+            userCount = userCount,
+            bindCount = bindCount,
+            unbindCount = (userCount - bindCount).coerceAtLeast(0),
+            filterCount = filtered.size,
+            page = currentPage,
+            maxPage = maxPage,
+        )
+    }
+
+    private fun parsePage(ctx: StripContext): Int {
+        val range = ctx[ExtractType.RANGE].lastOrNull() ?: return 1
+        val start = range
+            .removePrefix("#")
+            .removePrefix("＃")
+            .trim()
+            .split(REGEX_HYPHEN)
+            .firstOrNull()
+            ?.trim()
+            ?.toIntOrNull()
+            ?: return 1
+
+        return start.coerceAtLeast(1)
     }
 
     private fun getGroupMemberQQs(event: MessageEvent, groupID: Long): List<Long> {
@@ -149,20 +199,23 @@ class GroupFilterService(
         event: MessageEvent,
         param: GroupFilterParam,
     ): ServiceCallStatistic? {
-        // TODO 后续接入绘图面板，这里先以文字形式返回筛选结果。
-        if (param.users.isEmpty()) {
-            event.replyAsync("群内筛选：没有符合条件的玩家。")
-        } else {
-            val text = buildString {
-                append("群内筛选：共 ${param.users.size} 名玩家（模式：${param.mode.fullName}）")
-                param.users.take(20).forEachIndexed { index, user ->
-                    val pp = user.statistics?.pp?.roundToLong() ?: 0L
-                    append("\n${index + 1}. ${user.username} (uid=${user.userID}, qq=${user.qq}) - ${pp}pp")
-                }
-                if (param.users.size > 20) append("\n……")
-            }
-            event.replyAsync(text)
-        }
+        val image = imageService.getPanel(
+            mapOf(
+                "users" to param.users,
+                "group" to mapOf(
+                    "group_id" to param.groupID,
+                    "group_name" to param.groupName,
+                    "user_count" to param.userCount,
+                    "bind_count" to param.bindCount,
+                    "unbind_count" to param.unbindCount,
+                    "filter_count" to param.filterCount,
+                ),
+                "page" to param.page,
+                "max_page" to param.maxPage,
+            ),
+            "A17",
+        )
+        event.replyAsync(image)
 
         return ServiceCallStatistic.builds(
             event,
@@ -173,5 +226,6 @@ class GroupFilterService(
 
     companion object {
         private val log = LoggerFactory.getLogger(GroupFilterService::class.java)
+        private const val PAGE_SIZE = 48
     }
 }

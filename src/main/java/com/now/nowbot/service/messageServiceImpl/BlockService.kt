@@ -2,7 +2,6 @@ package com.now.nowbot.service.messageServiceImpl
 
 import com.now.nowbot.dao.BindDao
 import com.now.nowbot.entity.ServiceCallStatistic
-import com.now.nowbot.model.BindUser
 import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.qq.event.MessageEvent
@@ -27,7 +26,7 @@ class BlockService(
     private val commandUtil: CommandUtil,
 ) : MessageService<BlockParam> {
 
-    data class BlockParam(val userID: Long)
+    data class BlockParam(val userID: Long?)
 
     override fun isHandle(
         event: MessageEvent,
@@ -46,7 +45,6 @@ class BlockService(
         }
 
         val userID = commandUtil.getUserID(context, event)
-            ?: throw NoSuchElementException.Player()
 
         data.value = BlockParam(userID)
 
@@ -54,25 +52,39 @@ class BlockService(
     }
 
     override fun handleMessage(event: MessageEvent, param: BlockParam): ServiceCallStatistic? {
+        val userID = param.userID
+        if (userID == null) {
+            event.reply(NoSuchElementException.Player())
+            return null
+        }
+
         val bindUser = bindDao.getBindFromQQ(event.sender.contactID)
         if (!bindUser.hasToken) {
-            throw UnsupportedOperationException.NoOauthBind()
+            event.reply(UnsupportedOperationException.NoOauthBind())
+            return null
         }
 
         val me = userApiService.refreshUserTokenInstant(bindUser, isMyself = true)
         val target = try {
-            userApiService.getOsuUserWithToken(me, param.userID, OsuMode.DEFAULT)
+            userApiService.getOsuUserWithToken(me, userID, OsuMode.DEFAULT)
         } catch (_: HttpClientErrorException.NotFound) {
-            throw NoSuchElementException.Player(param.userID.toString())
+            event.reply(NoSuchElementException.Player(userID.toString()))
+            return null
         }
 
-        val attributes = target.currentUserAttributes ?: throw BlockException.Unknown()
+        val attributes = target.currentUserAttributes
+        if (attributes == null) {
+            event.reply(BlockException.Unknown())
+            return null
+        }
 
-        throw if (attributes.hasBlocked) {
-            BlockException.BlockResult.Blocked(target.username)
+        if (attributes.hasBlocked) {
+            event.reply(BlockException.BlockResult.Blocked(target.username))
         } else {
-            BlockException.BlockResult.NotBlocked(target.username, getPrivateMessageHint(target))
+            event.reply(BlockException.BlockResult.NotBlocked(target.username, getPrivateMessageHint(target)))
         }
+
+        return null
     }
 
     private fun getPrivateMessageHint(target: OsuUser): String {
