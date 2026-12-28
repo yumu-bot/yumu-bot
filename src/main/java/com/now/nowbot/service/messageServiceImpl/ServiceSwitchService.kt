@@ -69,7 +69,8 @@ class ServiceSwitchService(
                 "get_id",
                 "get_name",
                 "pp_plus",
-                "elite_duel_rating"
+                "elite_duel_rating",
+                "group_filter"
             )
         ),
 

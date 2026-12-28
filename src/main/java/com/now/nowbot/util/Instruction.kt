@@ -521,6 +521,13 @@ enum class Instruction(val pattern: Pattern) {
         appendMod()
     }),
 
+    GROUP_FILTER(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("group\\s*filter", "gf", "girlfriend", "群内筛选", "群筛选")
+
+        appendMode()
+        appendAny()
+    }),
+
     LEGACY_LEADER_BOARD(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("legacy\\s*leaderboard", "legacy\\s*leader", "legacy\\s*list", "love\\s*live", "ll")
 

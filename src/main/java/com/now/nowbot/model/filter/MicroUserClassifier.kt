@@ -1,7 +1,7 @@
 package com.now.nowbot.model.filter
 
 import com.now.nowbot.model.enums.Operator
-import com.now.nowbot.model.osu.MicroUser
+import com.now.nowbot.model.osu.UserProfile
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.util.command.*
 import org.intellij.lang.annotations.Language
@@ -10,6 +10,7 @@ import kotlin.math.roundToLong
 
 /**
  * [MicroUserFilter] 的名字形式分类器。
+ * 适用于所有实现 [UserProfile] 的玩家类型（如 MicroUser、RecordUser）。
  *
  * 条目顺序与 [MicroUserFilter] 保持一致（末尾的 RANGE 由
  * [com.now.nowbot.util.command.SymbolHead.RANGE] 处理），因此可以按 ordinal / name 与过滤器条目一一对应。
@@ -106,32 +107,32 @@ enum class MicroUserClassifier(
     ;
 
     companion object {
-        fun Collection<MicroUser>.classify(ctx: StripContext): List<MicroUser> {
+        fun <T : UserProfile> Collection<T>.classify(ctx: StripContext): List<T> {
             return classify(ctx.syntaxes)
         }
 
-        fun Collection<MicroUser>.classify(
+        fun <T : UserProfile> Collection<T>.classify(
             syntaxes: Map<Pair<String, Operator>, List<String>>
-        ): List<MicroUser> {
+        ): List<T> {
             return classifyBy(syntaxes, entries) { user, operator, filter, condition ->
                 fitUser(user, operator, filter, condition)
             }
         }
 
-        fun <K> Map<K, MicroUser>.classify(ctx: StripContext): Map<K, MicroUser> {
+        fun <K, T : UserProfile> Map<K, T>.classify(ctx: StripContext): Map<K, T> {
             return classify(ctx.syntaxes)
         }
 
-        fun <K> Map<K, MicroUser>.classify(
+        fun <K, T : UserProfile> Map<K, T>.classify(
             syntaxes: Map<Pair<String, Operator>, List<String>>
-        ): Map<K, MicroUser> {
+        ): Map<K, T> {
             return classifyValuesBy(syntaxes, MicroUserClassifier.entries) { user, operator, filter, condition ->
                 fitUser(user, operator, filter, condition)
             }
         }
 
         private fun fitUser(
-            it: MicroUser,
+            it: UserProfile,
             operator: Operator,
             filter: MicroUserClassifier,
             condition: Condition,

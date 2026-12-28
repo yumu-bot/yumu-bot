@@ -14,6 +14,7 @@ import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
 import com.now.nowbot.model.osu.MicroUser
 import com.now.nowbot.model.osu.OsuUser
+import com.now.nowbot.model.osu.RecordUser
 import com.now.nowbot.model.osu.Statistics
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
@@ -405,6 +406,84 @@ class OsuUserInfoDao(
     fun getTargetOrLatestBatch(userIDs: Collection<Long>, target: LocalDate): List<UserStatisticsLite> {
         return userStatisticsRepository.getTargetOrLatestBatch(userIDs, target)
     }
+
+    /**
+     * 使用四张表里能重建的数据构建 [RecordUser]，同时记录每张表的数据时间。
+     *
+     * 统计表优先取目标天（默认今天）；其余表取最新一条记录。
+     * 用户名、QQ 等绑定信息由调用方补充。
+     */
+    fun getTargetRecordUsers(
+        userIDs: Collection<Long>,
+        mode: OsuMode,
+        target: LocalDate = LocalDate.now(ZoneOffset.UTC),
+    ): List<RecordUser> {
+        if (userIDs.isEmpty()) return emptyList()
+
+        return userIDs.distinct()
+            .chunked(RECORD_QUERY_CHUNK_SIZE)
+            .flatMap { chunk -> getTargetRecordUsersChunk(chunk, mode, target) }
+    }
+
+    /**
+     * 分组查询四张表，避免群成员很多时一次性传入过长的 IN 参数。
+     */
+    private fun getTargetRecordUsersChunk(
+        ids: List<Long>,
+        mode: OsuMode,
+        target: LocalDate,
+    ): List<RecordUser> {
+        val stats = userStatisticsRepository.getTargetOrLatestBatch(ids, target)
+            .filter { it.mode == mode.modeValue }
+            .associateBy { it.userID }
+        val infos = userInfoRepository.getLatestBatch(ids, mode.modeValue)
+            .associateBy { it.userID }
+        val ranks = userGlobalRankRepository.getLatest(ids, mode.modeValue)
+            .associateBy { it.userID }
+        val percents = userRankPercentRepository.getLatest(ids, mode.modeValue)
+            .associateBy { it.userID }
+
+        return ids.map { userID ->
+            val stat = stats[userID]
+            val info = infos[userID]
+            val rank = ranks[userID]
+            val percent = percents[userID]
+
+            RecordUser(
+                userID = userID,
+                statistics = stat?.let {
+                    Statistics().apply {
+                        pp = stat.pp.toDouble()
+                        accuracy = stat.accuracy.toDouble()
+                        playCount = stat.playCount
+                        playTime = stat.playTime
+                        totalHits = stat.totalHits
+                        rankedScore = stat.rankedScore
+                        totalScore = stat.totalScore
+                        maxCombo = stat.maxCombo
+                        levelCurrent = stat.levelCurrent
+                        levelProgress = stat.levelProgress
+                        countSSH = stat.countSSH
+                        countSS = stat.countSS
+                        countSH = stat.countSH
+                        countS = stat.countS
+                        countA = stat.countA
+                        replaysWatchedByOthers = stat.replaysWatched
+                        globalRank = rank?.rank
+                        countryRank = percent?.countryRank
+                        globalRankPercent = percent?.globalRankPercent
+                    }
+                },
+                infoCreatedAt = info?.createdAt,
+                infoUpdatedAt = info?.updatedAt,
+                statisticsCreatedAt = stat?.createdAt,
+                statisticsUpdatedAt = stat?.updatedAt,
+                rankDate = rank?.date,
+                rankPercentDate = percent?.date,
+            )
+        }
+    }
+
     // Yumu 0.8.2 玩家信息优化
 
     private fun upsertGlobalRank(user: OsuUser) {
@@ -763,6 +842,7 @@ class OsuUserInfoDao(
     companion object {
         private val log = LoggerFactory.getLogger(OsuUserInfoDao::class.java)
         private const val PERCENTILE_RETENTION_DAYS = 7L
+        private const val RECORD_QUERY_CHUNK_SIZE = 500
 
         private fun fromArchive(
             info: UserInfoLite?,

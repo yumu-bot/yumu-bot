@@ -17,7 +17,7 @@ import java.time.format.DateTimeFormatterBuilder
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY) //扫描非public的值并注入
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-class MicroUser: Comparable<MicroUser>, IDUser {
+class MicroUser: Comparable<MicroUser>, IDUser, UserProfile {
     @JsonProperty("avatar_url")
     var avatarUrl: String? = null
 
@@ -31,32 +31,32 @@ class MicroUser: Comparable<MicroUser>, IDUser {
     override var userID: Long = 0L
 
     @JsonProperty("is_active")
-    var isActive: Boolean = false
+    override var isActive: Boolean = false
 
     @JsonProperty("is_bot")
-    var isBot: Boolean = false
+    override var isBot: Boolean = false
 
     @JsonProperty("is_deleted")
-    var isDeleted: Boolean = false
+    override var isDeleted: Boolean = false
 
     @JsonProperty("is_online")
-    var isOnline: Boolean = false
+    override var isOnline: Boolean = false
 
     @JsonProperty("is_supporter")
-    var isSupporter: Boolean = false
+    override var isSupporter: Boolean = false
 
     @JsonProperty("last_visit")
     var lastVisitString: String? = null
 
     @get:JsonIgnore
-    val lastVisitTime: LocalDateTime?
+    override val lastVisitTime: LocalDateTime?
         get() {
             if (lastVisitString != null) return LocalDateTime.parse(lastVisitString!!, formatter)
             return null
         }
 
     @JsonProperty("pm_friends_only")
-    var pmFriendsOnly: Boolean? = false
+    override var pmFriendsOnly: Boolean? = false
 
     @JsonProperty("profile_colour")
     var profileColor: String? = null
@@ -71,11 +71,11 @@ class MicroUser: Comparable<MicroUser>, IDUser {
     var countryCode: String = ""
 
     @JsonIgnore
-    var country: OsuUser.Country? = null
+    override var country: OsuUser.Country? = null
 
     // 通过 LazerFriend 设置
     @JsonProperty("is_mutual")
-    var isMutual: Boolean = false
+    override var isMutual: Boolean = false
 
     @JsonProperty("country") fun setCountry(country: Map<String, String>?) {
         if (country != null) this.country = OsuUser.Country(
@@ -88,7 +88,7 @@ class MicroUser: Comparable<MicroUser>, IDUser {
     var groups: List<UserGroup> = listOf()
 
     @JsonProperty("statistics")
-    var statistics: Statistics? = null
+    override var statistics: Statistics? = null
 
     // 只有 getUsers包含
     @JsonProperty("statistics_rulesets")
@@ -106,10 +106,10 @@ class MicroUser: Comparable<MicroUser>, IDUser {
     )
 
     @JsonProperty("support_level")
-    var supportLevel: Byte? = null
+    override var supportLevel: Byte? = null
 
     @JsonProperty("team")
-    var team: Team? = null
+    override var team: Team? = null
 
     override fun hashCode(): Int {
         return userID.hashCode()
