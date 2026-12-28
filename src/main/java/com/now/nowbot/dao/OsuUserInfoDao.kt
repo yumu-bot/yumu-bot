@@ -451,6 +451,8 @@ class OsuUserInfoDao(
 
             RecordUser(
                 userID = userID,
+                beatmapPlaycount = info?.beatmapPlaycount ?: 0,
+                achievementsCount = info?.achievementsCount ?: 0,
                 statistics = stat?.let {
                     Statistics().apply {
                         pp = stat.pp.toDouble()

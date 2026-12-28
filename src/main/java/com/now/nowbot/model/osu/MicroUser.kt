@@ -31,32 +31,32 @@ class MicroUser: Comparable<MicroUser>, IDUser, UserProfile {
     override var userID: Long = 0L
 
     @JsonProperty("is_active")
-    override var isActive: Boolean = false
+    var isActive: Boolean = false
 
     @JsonProperty("is_bot")
-    override var isBot: Boolean = false
+    var isBot: Boolean = false
 
     @JsonProperty("is_deleted")
-    override var isDeleted: Boolean = false
+    var isDeleted: Boolean = false
 
     @JsonProperty("is_online")
-    override var isOnline: Boolean = false
+    var isOnline: Boolean = false
 
     @JsonProperty("is_supporter")
-    override var isSupporter: Boolean = false
+    var isSupporter: Boolean = false
 
     @JsonProperty("last_visit")
     var lastVisitString: String? = null
 
     @get:JsonIgnore
-    override val lastVisitTime: LocalDateTime?
+    val lastVisitTime: LocalDateTime?
         get() {
             if (lastVisitString != null) return LocalDateTime.parse(lastVisitString!!, formatter)
             return null
         }
 
     @JsonProperty("pm_friends_only")
-    override var pmFriendsOnly: Boolean? = false
+    var pmFriendsOnly: Boolean? = false
 
     @JsonProperty("profile_colour")
     var profileColor: String? = null
@@ -71,11 +71,11 @@ class MicroUser: Comparable<MicroUser>, IDUser, UserProfile {
     var countryCode: String = ""
 
     @JsonIgnore
-    override var country: OsuUser.Country? = null
+    var country: OsuUser.Country? = null
 
     // 通过 LazerFriend 设置
     @JsonProperty("is_mutual")
-    override var isMutual: Boolean = false
+    var isMutual: Boolean = false
 
     @JsonProperty("country") fun setCountry(country: Map<String, String>?) {
         if (country != null) this.country = OsuUser.Country(
@@ -106,10 +106,10 @@ class MicroUser: Comparable<MicroUser>, IDUser, UserProfile {
     )
 
     @JsonProperty("support_level")
-    override var supportLevel: Byte? = null
+    var supportLevel: Byte? = null
 
     @JsonProperty("team")
-    override var team: Team? = null
+    var team: Team? = null
 
     override fun hashCode(): Int {
         return userID.hashCode()
