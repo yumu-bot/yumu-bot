@@ -24,6 +24,7 @@ import com.now.nowbot.service.sbApiService.SBScoreApiService
 import com.now.nowbot.service.sbApiService.SBUserApiService
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
 import com.now.nowbot.util.StringUtil.asConditions
@@ -325,6 +326,9 @@ class SBBPService(
 
                 MessageChain(imageService.getPanel(e5Param.toMap(), if (isShow) "E10" else "E5"))
             }
+        } catch (e: NetworkException) {
+            log.info("偏偏要上班：渲染失败，回退到文字成绩（{}）", e.code)
+            return getUUMessageChain()
         } catch (e: Exception) {
             log.error("偏偏要上班：降级运行", e)
             return getUUMessageChain()

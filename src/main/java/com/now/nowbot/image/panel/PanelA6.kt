@@ -3,9 +3,6 @@ package com.now.nowbot.image.panel
 import com.now.nowbot.config.NowbotConfig
 import com.now.nowbot.image.card.CardA1
 import com.now.nowbot.image.draw.ImageAssets
-import com.now.nowbot.image.draw.RemoteImageSource
-import com.now.nowbot.image.draw.RenderAssetRegistry
-import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.draw.Templates
 import com.now.nowbot.image.draw.randomBanner
 import com.now.nowbot.image.font.Fonts
@@ -35,17 +32,12 @@ object PanelA6 {
         height: Int = 600,
         lease: RenderResourceLease,
         markdownRenderer: MarkdownRenderer,
-        remote: RemoteImageSource? = null,
+        assets: ImageAssets,
         bannerIndex: Int? = null,
     ): String {
         val content = markdown?.takeIf { it.isNotEmpty() } ?: Templates.read("Panel_A6_default.md")
         val rendered = markdownRenderer.render(content, width, height, helpRoot(name))
         val markdownImage = lease.registerImage(rendered.png).url
-        val assets = ImageAssets(
-            RenderAssetRegistry { bytes -> lease.registerImage(bytes).url },
-            remote,
-            report = RenderReport(),
-        )
         return toSvg(user, rendered, markdownImage, name, assets, bannerIndex)
     }
 

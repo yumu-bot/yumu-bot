@@ -39,9 +39,17 @@ enum class Instruction(val pattern: Pattern) {
     }),
 
     SB_BIND(CommandPatternBuilder.create {
-        appendSBCommandsIgnoreAll("(?<ub>ub|解绑|解除绑定)", "(?<bi>bi|绑定)", "(?<un>un)?(?<bind>bind)")
+        // SB 服没有 oauth, 因此 oauth / auth 直接作为绑定的别名
+        appendSBCommandsIgnoreAll("(?<ub>ub|解绑|解除绑定)", "(?<bi>bi|绑定|oauth|auth)", "(?<un>un)?(?<bind>bind)")
         appendQQ()
         appendSBName()
+    }),
+
+    // 仅用于显式发起 OAuth2 绑定: !oauth <anything> / !auth <anything>
+    // 不带参数或参数不是六位验证码时, 效果与不带任何参数的 !bi 完全一致
+    OAUTH(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("oauth", "auth")
+        appendCaptureGroup(FLAG_ANY, PATTERN_ANYTHING, ANY)
     }),
 
     SERVICE_SWITCH_ON(CommandPatternBuilder.create {
@@ -174,13 +182,18 @@ enum class Instruction(val pattern: Pattern) {
         appendRange()
     }),
 
-    SCORE(CommandPatternBuilder.create {
-        appendCommandsIgnoreAll("(score|s)", "成绩")
+    SCORE_SHOW(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("(score|s)\\s*(show|w)", "展示成绩")
         appendAny()
     }),
 
-    SCORE_SHOW(CommandPatternBuilder.create {
-        appendCommandsIgnoreAll("(score|s)\\s*(show|w)", "展示成绩")
+    SCORE_VS(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("(score|s)\\s*(vs|v)", "vs", "对比成绩")
+        appendAny()
+    }),
+
+    SCORE(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("(score|s)", "成绩")
         appendAny()
     }),
 
@@ -341,22 +354,24 @@ enum class Instruction(val pattern: Pattern) {
         appendCaptureGroup(FLAG_NAME, PATTERN_USERNAME_SEPARATOR, ANY)
     }),
 
+    BLOCK(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("block", "bk")
+        appendAny()
+    }),
+
     PP_MINUS(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("(p?p[m\\-])", "(pp)?minus", "表现分减")
-        appendModeQQUID()
-        append2Name()
+        appendAny()
     }),
 
     PP_MINUS_VS(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("(p?pv)", "p?pm(inus)?vs", "表现分减对抗")
-        appendModeQQUID()
-        append2Name()
+        appendAny()
     }),
 
     PP_MINUS_LEGACY(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("(p?pl)", "(pp)?minus\\s*legacy")
-        appendModeQQUID()
-        append2Name()
+        appendAny()
     }),
 
     TEAM(CommandPatternBuilder.create {
@@ -418,7 +433,13 @@ enum class Instruction(val pattern: Pattern) {
 
     // #4 osu! 谱面指令
     AUDIO(CommandPatternBuilder.create {
-        appendCommandsIgnoreAll("audio", "song", "a")
+        appendCommandsIgnoreAll("audio", "a")
+        appendSpace()
+        appendBIDOrSID()
+    }),
+
+    SONG(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("song")
         appendSpace()
         appendBIDOrSID()
     }),
@@ -500,6 +521,13 @@ enum class Instruction(val pattern: Pattern) {
         appendMod()
     }),
 
+    GROUP_FILTER(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("group\\s*filter", "gf", "girlfriend", "群内筛选", "群筛选")
+
+        appendMode()
+        appendAny()
+    }),
+
     LEGACY_LEADER_BOARD(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("legacy\\s*leaderboard", "legacy\\s*leader", "legacy\\s*list", "love\\s*live", "ll")
 
@@ -515,7 +543,22 @@ enum class Instruction(val pattern: Pattern) {
     }),
 
     MAP_MINUS(CommandPatternBuilder.create {
-        appendCommandsIgnoreAll("mapminus", "mm")
+        appendCommandsIgnoreAll("mapminus(?!\\s*legacy)", "mm")
+        appendMode()
+        appendBID()
+        appendMod()
+        appendGroup(MAYBE) {
+            append("[×xX]")
+            appendMatchLevel(MAYBE)
+            appendSpace()
+            appendCaptureGroup("rate", PATTERN_NUMBER_DECIMAL, MORE)
+            append("[×xX]")
+            appendMatchLevel(MAYBE)
+        }
+    }),
+
+    MAP_MINUS_LEGACY(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("mapminus\\s*legacy", "mg")
         appendMode()
         appendBID()
         appendMod()
@@ -676,8 +719,9 @@ enum class Instruction(val pattern: Pattern) {
         appendIgnore()
         appendSpace()
 
-        appendMatchID()
-        appendMatchParam()
+        // 编号（m123 / r123 / 纯数字）和 skip / ignore / easy / remove / :r / :f 全部交给剥离器，
+        // 顺序随意，纯数字由服务再判断是比赛还是房间。
+        appendAny()
     }),
 
     SERIES_RATING(CommandPatternBuilder.create {
@@ -688,15 +732,10 @@ enum class Instruction(val pattern: Pattern) {
             "(?<uu>(u{1,2})(seriesrating|series|sra|sa))|((ym)?(?<main>(seriesrating|series|sa|sra)))|((ym)?(?<csv>(csvseriesrating|csvseries|csa|cs)))"
         )
         appendSpace()
-        appendGroup(MAYBE) {
-            append(PATTERN_HASH)
-            appendCaptureGroup("name", PATTERN_ANYTHING, MORE)
-            append(PATTERN_HASH)
-        }
-        appendSpace()
-        appendCaptureGroup(FLAG_DATA, "[\\d\\[\\]\\s,，|\\-]", MORE)
-        appendSpace()
-        appendMatchParam()
+
+        // `#系列名#`、数据串（比赛编号 + 热手 + 表演赛 + [剔除]）、easy、:r、:f 全部交给剥离器。
+        // 数据串本身仍由 SeriesRatingService.parseDataString 按位置解释，格式不变。
+        appendAny()
     }),
 
     CSV_MATCH(CommandPatternBuilder.create {
@@ -708,17 +747,14 @@ enum class Instruction(val pattern: Pattern) {
 
     MATCH_ROUND(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("(match)?\\s*rounds?", "ro")
-        appendMatchID()
-        appendSpace()
-        appendCaptureGroup("round", PATTERN_NUMBER, MORE)
-        appendSpace()
-        appendCaptureGroup("keyword", PATTERN_ANYTHING, MORE) // "[\\w\\s-_ %*()/|\\u4e00-\\u9fa5\\uf900-\\ufa2d]"
+        // 编号（m123 / r123 / mid=123 / rid=123 / 纯数字）和轮次、关键字都交给服务解析，
+        // 和 RA 一样使用剥离器，编号可以写在任意位置。
+        appendAny()
     }),
 
     MATCH_NOW(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("monitor\\s*now", "match\\s*now", "mn")
-        appendMatchID()
-        appendMatchParam()
+        appendAny()
     }),
 
     MATCH_RECENT(CommandPatternBuilder.create {
@@ -1071,6 +1107,18 @@ enum class Instruction(val pattern: Pattern) {
         appendQQ()
         appendNameAnyButNoHash()
         appendRange()
+    }),
+
+    ANNUAL_SUMMARY(Pattern.compile("^!结总度年(?=\\s|:|$)(?<${FLAG_DATA}>.*)$")),
+
+    PLAYER_CHART_VS(CommandPatternBuilder.create {
+        appendCommands("chartvs(?=\\s|:|$)")
+        appendCaptureGroup(FLAG_DATA, PATTERN_ANYTHING, ANY)
+    }),
+
+    PLAYER_CHART(CommandPatternBuilder.create {
+        appendCommands("chart(?=\\s|:|$)")
+        appendCaptureGroup(FLAG_DATA, PATTERN_ANYTHING, ANY)
     }),
 
     PLAY_STATISTIC(CommandPatternBuilder.create {

@@ -33,6 +33,11 @@ interface OsuUserApiService {
     @CanIgnoreReturnValue
     fun getUserTokenOrBotToken(user: BindUser): String?
 
+    /**
+     * 实时检查当前机器是否有可用的机器人全局令牌。
+     */
+    fun isBotTokenAvailable(): Boolean
+
     fun syncUserToken(user: BindUser, isFirstTime: Boolean): String?
 
     fun applyBindUserDetails(user: BindUser)
@@ -45,6 +50,21 @@ interface OsuUserApiService {
 
     @Throws(HttpClientErrorException::class)
     fun getOsuUser(id: Long, mode: OsuMode): OsuUser
+
+    /**
+     * 使用 [tokenOwner] 的 OAuth 令牌查询目标玩家。
+     *
+     * 响应里的 `current_user_attributes` 会以 [tokenOwner] 的视角返回，例如
+     * `has_blocked` 表示目标玩家是否屏蔽了 [tokenOwner]。
+     */
+    @Throws(HttpClientErrorException::class)
+    fun getOsuUserWithToken(tokenOwner: BindUser, id: Long, mode: OsuMode): OsuUser
+
+    /**
+     * 使用 [tokenOwner] 的 OAuth 令牌按玩家名查询目标玩家。
+     */
+    @Throws(HttpClientErrorException::class)
+    fun getOsuUserWithToken(tokenOwner: BindUser, name: String, mode: OsuMode): OsuUser
 
     @Throws(HttpClientErrorException::class)
     fun getOsuUser(user: BindUser): OsuUser {

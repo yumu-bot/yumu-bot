@@ -1,6 +1,7 @@
 package com.now.nowbot.image.scorelist
 
 import com.now.nowbot.image.draw.ImageAssets
+import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.draw.mapBackground
 import com.now.nowbot.image.draw.randomBanner
 import com.now.nowbot.image.util.Rankings
@@ -11,19 +12,12 @@ import com.now.nowbot.model.osu.MicroUser
 import com.now.nowbot.model.osu.OsuUser
 
 internal object ScoreListImages {
-    private const val DEFAULT_AVATAR = "avatar-guest.png"
-
     fun avatar(user: MicroUser?, assets: ImageAssets): String? {
-        val url = user?.avatarUrl?.takeIf { it.isNotBlank() }
-            ?: user?.userID?.takeIf { it > 0 }?.let { "https://a.ppy.sh/$it" }
-        return url?.let(assets::remote) ?: assets.local(DEFAULT_AVATAR)
+        return assets.avatar(user?.avatarUrl, user?.userID)
     }
 
     fun avatar(user: OsuUser?, assets: ImageAssets): String? {
-        if (user == null) return assets.local(DEFAULT_AVATAR)
-        val url = user.avatarUrl.takeIf { it.isNotBlank() }
-            ?: user.userID.takeIf { it > 0 }?.let { "https://a.ppy.sh/$it" }
-        return url?.let(assets::remote) ?: assets.local(DEFAULT_AVATAR)
+        return assets.avatar(user?.avatarUrl, user?.userID)
     }
 
     fun mapBackground(beatmap: Beatmap, type: String, assets: ImageAssets): String? {

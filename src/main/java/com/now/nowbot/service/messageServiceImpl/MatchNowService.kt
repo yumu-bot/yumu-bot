@@ -3,8 +3,6 @@ package com.now.nowbot.service.messageServiceImpl
 import com.now.nowbot.dao.ServiceCallStatisticsDao
 import com.now.nowbot.entity.ServiceCallStatistic
 import com.now.nowbot.model.match.MatchRating
-import com.now.nowbot.model.match.MatchRating.Companion.applyDTMod
-import com.now.nowbot.model.match.MatchRating.Companion.insertMicroUserToScores
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.message.MessageChain.MessageChainBuilder
@@ -79,7 +77,8 @@ import org.springframework.stereotype.Service
             return null
         }
 
-        return MuRatingService.getMuRatingParam(event, m, matchApiService, dao)
+        // 官方 bot 的消息没有一问一答的通道，编号有歧义时直接按房间处理
+        return MuRatingService.getMuRatingParam(event, m, matchApiService, dao, allowAsk = false)
     }
 
     override fun reply(event: MessageEvent, param: MuRatingPanelParam): MessageChain? {

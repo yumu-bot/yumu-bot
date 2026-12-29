@@ -21,6 +21,7 @@ import com.now.nowbot.throwable.TipsException
 import com.now.nowbot.throwable.botRuntimeException.BindException
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
 import com.now.nowbot.util.StringUtil.asConditions
@@ -140,6 +141,9 @@ class FriendService(
                     )
 
                     imageService.getPanel(body, "U")
+                } catch (e: NetworkException) {
+                    log.info("好友列表：渲染失败，回退到文字信息（{}）", e.code)
+                    return MessageChain(getPairFriendsText(param))
                 } catch (e: Exception) {
                     log.error("好友列表：渲染失败", e)
                     return MessageChain(getPairFriendsText(param))

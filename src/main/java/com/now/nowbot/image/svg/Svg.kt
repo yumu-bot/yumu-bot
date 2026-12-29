@@ -32,7 +32,8 @@ object Svg {
     fun pathNumber(value: Double): String {
         if (!value.isFinite() || value == 0.0) return "0"
         if (value == value.toLong().toDouble()) return value.toLong().toString()
-        return BigDecimal(value).setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()
+        val rounded = BigDecimal(value).setScale(2, java.math.RoundingMode.HALF_UP)
+        return if (value < 0 && rounded.signum() == 0) "-0.00" else rounded.toPlainString()
     }
 
     fun insertAfter(base: String, marker: String, insert: String): String {

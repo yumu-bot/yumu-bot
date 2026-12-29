@@ -29,7 +29,7 @@
     <g id="Banner" style="clip-path: url(#clippath-CA1-6);">
     </g>
     <g id="Avatar">
-        <rect x="20" y="20" width="100" height="100" rx="12" ry="12" style="fill: #2a2226;"/>
+        <rect id="AvatarBackground" x="20" y="20" width="100" height="100" rx="12" ry="12" style="fill: #2a2226;"/>
         <g style="clip-path: url(#clippath-CA1-2);">
         </g>
         <g style="clip-path: url(#clippath-CA1-7);">

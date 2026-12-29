@@ -19,6 +19,7 @@ import com.now.nowbot.model.osu.LazerMod.Companion.getClockRate
 import com.now.nowbot.model.osu.LazerMod.Companion.isAffectStarRating
 import com.now.nowbot.model.osu.LazerMod.Companion.isNotAffectStarRating
 import com.now.nowbot.model.osu.LazerMod.Companion.isOfficialCalculateAbleMod
+import com.now.nowbot.model.osu.LazerMod.Companion.isRosuCalculateAbleMod
 import com.now.nowbot.model.osu.LazerMod.Companion.toJson
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
@@ -59,6 +60,12 @@ class CalculateApiImpl(
         listOf(CalculateStrategy.LOCAL_DATABASE, CalculateStrategy.OFFICIAL_API)
     }
 
+    /**
+     * rosu 判定为可疑/损坏的谱面文件。RosuPpException 对同一份谱面是稳定复现的，
+     * 记录下来避免每个对局都重复解析一次、重复抛异常与刷日志。
+     */
+    private val suspiciousBeatmapIds = ConcurrentHashMap.newKeySet<Long>()
+
     override fun getScorePerfectPP(
         score: LazerScore
     ): CalculatePerformance {
@@ -89,7 +96,7 @@ class CalculateApiImpl(
     }
 
     private fun getScorePerfectPPFromRosu(score: LazerScore): RosuPerformance? {
-        if (rosu == null) return null
+        if (rosu == null || !score.mods.isRosuCalculateAbleMod()) return null
 
         val bytes = beatmapApiService.getBeatmapFileByte(score.beatmapID) ?: return null
 
@@ -126,7 +133,7 @@ class CalculateApiImpl(
     }
 
     private fun getScoreFullComboPPFromRosu(score: LazerScore): RosuPerformance? {
-        if (rosu == null) return null
+        if (rosu == null || !score.mods.isRosuCalculateAbleMod()) return null
 
         val bytes = beatmapApiService.getBeatmapFileByte(score.beatmapID) ?: return null
 
@@ -197,7 +204,7 @@ class CalculateApiImpl(
 
 
     private fun getScoreStatisticsWithFullAndPerfectPPFromRosu(score: LazerScore): RosuPerformance.FullRosuPerformance? {
-        if (rosu == null) return null
+        if (rosu == null || !score.mods.isRosuCalculateAbleMod()) return null
 
         /**
          * 如果是 sb_score，则过滤掉 RX 的 mod，确保最大 pp 符合预期
@@ -267,20 +274,46 @@ class CalculateApiImpl(
         mode: OsuMode,
         mods: List<LazerMod>
     ) {
-        if (beatmap == null || beatmap.mode.isNotConvertAble(mode)) return
+        if (beatmap == null) return
 
-        if (beatmap.starRating > 1e-4 && mode.isEqualOrDefault(beatmap.mode) && mods.isNotAffectStarRating()) return
+        applyStarToBeatmaps(listOf(OsuCalculateApiService.BeatmapStarRequest(beatmap, mode, mods)))
+    }
 
-        val map = getBeatmapStars(
-            listOf(
-                BeatmapDetails(
-                    beatmap.beatmapID, mode, mods, beatmap.hasLeaderBoard
-                )
+    override fun applyStarToBeatmaps(requests: Collection<OsuCalculateApiService.BeatmapStarRequest>) {
+        if (requests.isEmpty()) return
+
+        // 过滤掉不需要重算的谱面：模式不可转换，或已有星数且 mods 不影响星数
+        val needApply = requests.filter { request ->
+            val beatmap = request.beatmap
+
+            !beatmap.mode.isNotConvertAble(request.mode) &&
+                !(beatmap.starRating > 1e-4 &&
+                    request.mode.isEqualOrDefault(beatmap.mode) &&
+                    request.mods.isNotAffectStarRating())
+        }
+
+        if (needApply.isEmpty()) return
+
+        val details = needApply.map { request ->
+            BeatmapDetails(
+                request.beatmap.beatmapID,
+                request.mode,
+                request.mods,
+                request.beatmap.hasLeaderBoard
             )
-        )
+        }.distinct()
 
-        map.values.firstOrNull()?.let {
-            beatmap.starRating = it
+        val result = getBeatmapStars(details)
+
+        for (request in needApply) {
+            val key = BeatmapDetails(
+                request.beatmap.beatmapID,
+                request.mode,
+                request.mods,
+                request.beatmap.hasLeaderBoard
+            )
+
+            result[key]?.let { request.beatmap.starRating = it }
         }
     }
 
@@ -349,24 +382,24 @@ class CalculateApiImpl(
     }
 
     private fun getScoresPPWithSameBeatmap(scores: Collection<LazerScore>): Map<Long, CalculatePerformance> {
-        val priority = calculatePriority
+        val results = mutableMapOf<Long, CalculatePerformance>()
 
+        for (strategy in calculatePriority) {
+            val remaining = scores.filterNot { it.scoreID in results }
+            if (remaining.isEmpty()) break
 
-        for (strategy in priority) {
             val found = when (strategy) {
-                CalculateStrategy.R_OSU -> getScoresPPWithSameBeatmapFromRosu(scores)
+                CalculateStrategy.R_OSU -> getScoresPPWithSameBeatmapFromRosu(remaining)
 
-                CalculateStrategy.C_OSU -> getScoresPPWithSameBeatmapFromCosu(scores)
+                CalculateStrategy.C_OSU -> getScoresPPWithSameBeatmapFromCosu(remaining)
 
                 else -> emptyMap()
             }
 
-            if (found.isNotEmpty()) {
-                return found
-            }
+            results.putAll(found)
         }
 
-        return emptyMap()
+        return results
     }
 
     private fun getScoresPPWithSameBeatmapFromCosu(scores: Collection<LazerScore>): Map<Long, CosuPerformance> {
@@ -379,13 +412,14 @@ class CalculateApiImpl(
     }
 
     private fun getScoresPPWithSameBeatmapFromRosu(scores: Collection<LazerScore>): Map<Long, RosuPerformance> {
-        if (scores.isEmpty() || rosu == null) return emptyMap()
+        val supportedScores = scores.filter { it.mods.isRosuCalculateAbleMod() }
+        if (supportedScores.isEmpty() || rosu == null) return emptyMap()
 
-        val beatmapID = scores.first().beatmapID
+        val beatmapID = supportedScores.first().beatmapID
 
         val bytes = beatmapApiService.getBeatmapFileByte(beatmapID) ?: return emptyMap()
 
-        return scores.associate { score ->
+        return supportedScores.associate { score ->
             val result = rosu.let { r ->
                 r.loadBeatmap(bytes).use { beatmap ->
                     val difficulty = score.buildDifficultyRequest(score.passedObjectsForPerformance())
@@ -410,7 +444,7 @@ class CalculateApiImpl(
         accuracy: DoubleArray,
         clockRate: Double?,
     ): List<Double> {
-        if (rosu == null) return emptyList()
+        if (rosu == null || !mods.isRosuCalculateAbleMod()) return emptyList()
 
         val bytes = beatmapApiService.getBeatmapFileByte(beatmapID) ?: return emptyList()
 
@@ -437,7 +471,7 @@ class CalculateApiImpl(
         accuracy: Double,
         clockRate: Double?
     ): CalculatePerformance {
-        if (rosu == null) return EmptyPerformance
+        if (rosu == null || !mods.isRosuCalculateAbleMod()) return EmptyPerformance
 
         val bytes = beatmapApiService.getBeatmapFileByte(beatmapID) ?: return EmptyPerformance
 
@@ -462,7 +496,7 @@ class CalculateApiImpl(
         accuracy: Double,
         clockRate: Double?
     ): Double {
-        if (rosu == null) return 0.0
+        if (rosu == null || !mods.isRosuCalculateAbleMod()) return 0.0
 
         val bytes = beatmapApiService.getBeatmapFileByte(beatmapID) ?: return 0.0
 
@@ -531,7 +565,9 @@ class CalculateApiImpl(
 
             // 2. 根据策略动态准备输入数据
             val input = when (strategy) {
-                CalculateStrategy.C_OSU, CalculateStrategy.R_OSU -> remaining.values
+                CalculateStrategy.C_OSU -> remaining.values
+
+                CalculateStrategy.R_OSU -> remaining.values.filter { it.mods.isRosuCalculateAbleMod() }
 
                 else -> remaining.values.filter { it.mods.isOfficialCalculateAbleMod() }
             }
@@ -539,26 +575,32 @@ class CalculateApiImpl(
             if (input.isEmpty()) continue
 
             // 3. 执行获取逻辑
-            val found: Map<BeatmapDetails, Double> = when (strategy) {
-                CalculateStrategy.LOCAL_DATABASE -> {
-                    input.mapNotNull { d ->
-                        scoreDao.getStarRatingCache(d.beatmapID, d.mode, d.mods)?.let {
-                            d to it.toDouble()
-                        }
-                    }.toMap()
-                }
+            // 单个策略整体失败(网络/数据库/原生库异常)时, 记录后继续尝试下一个策略, 不要中断整批计算
+            val found: Map<BeatmapDetails, Double> = try {
+                when (strategy) {
+                    CalculateStrategy.LOCAL_DATABASE -> {
+                        input.mapNotNull { d ->
+                            scoreDao.getStarRatingCache(d.beatmapID, d.mode, d.mods)?.let {
+                                d to it.toDouble()
+                            }
+                        }.toMap()
+                    }
 
-                CalculateStrategy.R_OSU -> {
-                    getBeatmapStarFromRosu(input)
-                }
+                    CalculateStrategy.R_OSU -> {
+                        getBeatmapStarFromRosu(input)
+                    }
 
-                CalculateStrategy.OFFICIAL_API -> {
-                    getBeatmapStarFromOfficial(input)
-                }
+                    CalculateStrategy.OFFICIAL_API -> {
+                        getBeatmapStarFromOfficial(input)
+                    }
 
-                CalculateStrategy.C_OSU -> {
-                    getBeatmapStarFromCosu(input)
+                    CalculateStrategy.C_OSU -> {
+                        getBeatmapStarFromCosu(input)
+                    }
                 }
+            } catch (e: Exception) {
+                log.warn("星数计算策略 {} 执行失败, 继续尝试下一个策略", strategy, e)
+                emptyMap()
             }
 
             // 4. 合并结果并从“待办清单”中移除
@@ -579,32 +621,77 @@ class CalculateApiImpl(
         val starMap = mutableMapOf<BeatmapDetails, Double>()
 
         details.forEach { nd ->
-            val bytes = beatmapApiService.getBeatmapFileByte(nd.beatmapID)
+            // 已经确认过「刷新后仍然无法解析」, 不再重复下载与解析, 交给后续策略兜底
+            if (nd.beatmapID in suspiciousBeatmapIds) return@forEach
 
-            if (bytes != null) {
-                rosu.let { r ->
-                    r.loadBeatmap(bytes).use { beatmap ->
-                        val difficulty = customDifficultyRequest(nd.mods.filterByMode(nd.mode), null, nd.mode)
-                        val result = r.calculateDifficulty(beatmap, difficulty)
+            // 单张谱面的解析/计算失败不能影响整批谱面
+            val star = try {
+                calculateStarFromRosu(nd)
+            } catch (first: Exception) {
+                // 首次失败先不急着拉黑: 本地缓存的 .osu 可能损坏/下载不完整, 重新下载一次再试
+                log.warn(
+                    "Rosu 谱面解析失败, 尝试刷新谱面文件后重试: beatmapID={}, mode={}, error={}",
+                    nd.beatmapID, nd.mode, first.message
+                )
 
-                        val star = result.stars
+                retryStarFromRosu(nd)
+            }
 
-                        if (star > 1e-4) {
-                            scoreDao.saveStarRatingCacheAsync(
-                                nd.beatmapID,
-                                nd.mode,
-                                nd.mods,
-                                star.toFloat(),
-                                nd.hasLeaderBoard
-                            )
-                            starMap[nd] = star
-                        }
-                    }
-                }
+            if (star != null && star > 1e-4) {
+                scoreDao.saveStarRatingCacheAsync(
+                    nd.beatmapID,
+                    nd.mode,
+                    nd.mods,
+                    star.toFloat(),
+                    nd.hasLeaderBoard
+                )
+                starMap[nd] = star
             }
         }
 
         return starMap
+    }
+
+    /**
+     * 谱面文件解析失败后的唯一一次重试: 删掉本地缓存并重新下载 .osu。
+     * 只有刷新后依然失败才把谱面拉黑, 避免把「只是缓存烂了」的谱面永久跳过。
+     */
+    private fun retryStarFromRosu(nd: BeatmapDetails): Double? {
+        val refreshed = try {
+            beatmapApiService.refreshBeatmapFileFromDirectory(nd.beatmapID)
+        } catch (e: Exception) {
+            log.warn("刷新谱面文件失败: beatmapID={}", nd.beatmapID, e)
+            false
+        }
+
+        if (!refreshed) {
+            // 连文件都拿不到(源站异常), 记入黑名单避免每个对局都重复下载
+            suspiciousBeatmapIds.add(nd.beatmapID)
+            log.warn("刷新谱面文件失败, 跳过这张图的 Rosu 计算: beatmapID={}, mode={}", nd.beatmapID, nd.mode)
+            return null
+        }
+
+        return try {
+            calculateStarFromRosu(nd)
+        } catch (e: Exception) {
+            suspiciousBeatmapIds.add(nd.beatmapID)
+            log.warn(
+                "刷新 .osu 文件后 Rosu 仍无法解析, 跳过该谱面: beatmapID={}, mode={}",
+                nd.beatmapID, nd.mode, e
+            )
+            null
+        }
+    }
+
+    private fun calculateStarFromRosu(nd: BeatmapDetails): Double? {
+        val r = rosu ?: return null
+        if (!nd.mods.isRosuCalculateAbleMod()) return null
+        val bytes = beatmapApiService.getBeatmapFileByte(nd.beatmapID) ?: return null
+
+        return r.loadBeatmap(bytes).use { beatmap ->
+            val difficulty = customDifficultyRequest(nd.mods.filterByMode(nd.mode), null, nd.mode)
+            r.calculateDifficulty(beatmap, difficulty).stars
+        }
     }
 
     private fun getBeatmapStarFromOfficial(details: Collection<BeatmapDetails>): Map<BeatmapDetails, Double> {
@@ -685,7 +772,7 @@ class CalculateApiImpl(
     }
 
     private fun getScoreRosuPerformance(score: LazerScore): RosuPerformance? {
-        if (rosu == null) return null
+        if (rosu == null || !score.mods.isRosuCalculateAbleMod()) return null
 
         val bytes = beatmapApiService.getBeatmapFileByte(score.beatmapID) ?: return null
 

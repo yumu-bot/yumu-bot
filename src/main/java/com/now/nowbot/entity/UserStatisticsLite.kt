@@ -3,13 +3,7 @@ package com.now.nowbot.entity
 import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.model.osu.Statistics
-import jakarta.persistence.Column
-import jakarta.persistence.Entity
-import jakarta.persistence.GeneratedValue
-import jakarta.persistence.GenerationType
-import jakarta.persistence.Id
-import jakarta.persistence.Index
-import jakarta.persistence.Table
+import jakarta.persistence.*
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -119,6 +113,21 @@ class UserStatisticsLite(
             return this.updateFrom(user.userID, user.mode, statistics)
         }
     }
+}
+
+interface UserStatisticsHistoryProjection {
+    val date: LocalDate
+    val pp: Float
+    val totalHits: Long
+    val playCount: Long
+    val playTime: Long
+    val accuracy: Float
+    val rankedScore: Long
+    val totalScore: Long
+    val maxCombo: Int
+    val countSS: Long
+    val countS: Long
+    val countA: Int
 }
 
 interface UserStatisticsProjection {

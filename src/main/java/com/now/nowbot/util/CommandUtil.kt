@@ -132,7 +132,7 @@ class CommandUtil(
      * 2. `s123` / `set123` / `beatmapset123`（[ExtractType.BEATMAPSET_ID]）：按 SID 取谱面集，
      *    返回其中星数最高的难度。调用方如果要做「整套谱面里的最佳成绩」，
      *    可以继续读 `ctx[ExtractType.BEATMAPSET_ID]`；
-     * 3. `scoreid=123` / `成绩编号=123`（[ScoreClassifier.SCORE_ID]）：按成绩 ID 取成绩，
+     * 3. `scoreid=123` / `eid=123` / `e=123` / `成绩编号=123`（[ScoreClassifier.SCORE_ID]）：按成绩 ID 取成绩，
      *    再按成绩的 BID 取谱面；
      * 4. 剩余文本里的裸数字（旧指令 `appendBID()` 的 `(?<bid>\d+)`，例如 `osu 1234567 mre`）：
      *    只有一个数字时仍然只认最左边那个；有两个及以上时取数值最大的，大小相同取最左，
@@ -165,6 +165,30 @@ class CommandUtil(
         onNull: (Boolean) -> Unit = {},
         type: BanchoType = BanchoType.OFFICIAL,
     ): Pair<Beatmap, LazerScore?> {
+        getExplicitBeatmap(ctx)?.let { return it }
+
+        // 5. 默认获取之前查询记录的谱面编号。
+        // 两分钟内同一群的 SCORE 记录优先，其次是 24 小时内的任意记录
+        val lastBeatmapID = serviceCallStatisticsDao.getLastBeatmapID(
+            event,
+            name = "SCORE",
+            from = LocalDateTime.now().minusMinutes(2L)
+        ) ?: serviceCallStatisticsDao.getLastBeatmapID(event)
+
+        if (lastBeatmapID != null) {
+            return beatmapApiService.getBeatmap(lastBeatmapID) to null
+        }
+
+        // 6. 没有可用记录时，取玩家最近的第 1 个成绩对应的谱面
+        return getRecentBeatmap(ctx, event, onNull, type)
+    }
+
+    /**
+     * 仅解析指令中显式给出的谱面或成绩编号，不做任何历史记录回退。
+     *
+     * @return 没有显式指定谱面时返回 null
+     */
+    fun getExplicitBeatmap(ctx: StripContext): Pair<Beatmap, LazerScore?>? {
         // 1. b123 / beatmap123
         getContextBeatmapID(ctx)?.let { beatmapID ->
             return beatmapApiService.getBeatmap(beatmapID) to null
@@ -190,20 +214,7 @@ class CommandUtil(
             }
         }
 
-        // 5. 默认获取之前查询记录的谱面编号。
-        // 两分钟内同一群的 SCORE 记录优先，其次是 24 小时内的任意记录
-        val lastBeatmapID = serviceCallStatisticsDao.getLastBeatmapID(
-            event,
-            name = "SCORE",
-            from = LocalDateTime.now().minusMinutes(2L)
-        ) ?: serviceCallStatisticsDao.getLastBeatmapID(event)
-
-        if (lastBeatmapID != null) {
-            return beatmapApiService.getBeatmap(lastBeatmapID) to null
-        }
-
-        // 6. 没有可用记录时，取玩家最近的第 1 个成绩对应的谱面
-        return getRecentBeatmap(ctx, event, onNull, type)
+        return null
     }
 
     enum class BanchoType {
@@ -530,7 +541,7 @@ class CommandUtil(
         return ctx[ExtractType.BEATMAPSET_ID].firstNotNullOfOrNull(::parseID)
     }
 
-    /** `scoreid=123` / `成绩编号=123`：显式成绩。 */
+    /** `scoreid=123` / `eid=123` / `e=123` / `成绩编号=123`：显式成绩。 */
     private fun getContextScoreID(ctx: StripContext): Long? {
         return getSyntaxValues(ctx, ScoreClassifier.SCORE_ID.name).firstNotNullOfOrNull(::parseID)
     }

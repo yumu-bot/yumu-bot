@@ -7,7 +7,7 @@ class FontFace internal constructor(
 ) {
     internal val source: OpenTypeFace by lazy { OpenTypeFace(resource) }
 
-    fun width(text: Any?, size: Double): Double = Typography.width(this, text?.toString().orEmpty(), size)
+    fun width(text: Any?, size: Double): Double = Typography.width(this, Typography.preprocess(text), size)
 
     fun getTextWidth(text: Any?, size: Double): Double = width(text, size)
 
@@ -26,7 +26,7 @@ class FontFace internal constructor(
     ): String {
         return Typography.textPath(
             this,
-            text?.toString().orEmpty(),
+            Typography.preprocess(text),
             x,
             y,
             size,
@@ -68,18 +68,18 @@ class FontFace internal constructor(
     }
 
     fun cutStringTail(text: Any?, size: Double, maxWidth: Double, ellipsis: Boolean = true): String {
-        return Typography.cutStringTail(this, text?.toString().orEmpty(), size, maxWidth, ellipsis)
+        return Typography.cutStringTail(this, Typography.preprocess(text), size, maxWidth, ellipsis)
     }
 
-    fun getTextMetrics(text: Any?, size: Double): TextMetrics = Typography.metrics(this, text?.toString().orEmpty(), size)
+    fun getTextMetrics(text: Any?, size: Double): TextMetrics = Typography.metrics(this, Typography.preprocess(text), size)
 }
 
 object Fonts {
     private val faces = linkedMapOf(
         "torus" to FontFace("torus", "Torus", "/static/font/draw/Torus-SemiBold.ttf"),
-        "torusBold" to FontFace("torusBold", "Torus Bold", "/static/font/draw/Torus-Bold.ttf"),
-        "torusRegular" to FontFace("torusRegular", "Torus Regular", "/static/font/draw/Torus-Regular.ttf"),
-        "poppinsBold" to FontFace("poppinsBold", "Poppins Bold", "/static/font/draw/Poppins-Bold.ttf"),
+        "torusBold" to FontFace("torusBold", "TorusBold", "/static/font/draw/Torus-Bold.ttf"),
+        "torusRegular" to FontFace("torusRegular", "TorusRegular", "/static/font/draw/Torus-Regular.ttf"),
+        "poppinsBold" to FontFace("poppinsBold", "PoppinsBold", "/static/font/draw/Poppins-Bold.ttf"),
         "puhuiti" to FontFace("puhuiti", "PuHuiTi", "/static/font/draw/AlibabaPuHuiTi3.0-75SemiBold-CJKTGv4.3.ttf"),
         "extra" to FontFace("extra", "Extra", "/static/font/draw/extra.gamemode.ttf"),
         "lineseedsans" to FontFace("lineseedsans", "LineSeedSansBold", "/static/font/draw/LINESeedSans_Bd.ttf"),

@@ -18,6 +18,7 @@ class SvgScreenshotRenderer(
         transparent: Boolean = false,
     ): ByteArray {
         val size = SvgDocument.parseSize(svg)
+        // Bun 仅将页面 CSS 设为透明, 不主动移除 Chromium 的默认底色.
         val omitBackground = transparent && format != ScreenshotType.JPEG
         val options = ScreenshotOptions(
             width = size.width,
@@ -27,7 +28,7 @@ class SvgScreenshotRenderer(
             omitBackground = omitBackground,
             allowedResourceUrls = allowedResourceUrls,
         )
-        val html = SvgDocument.toHtml(svg, size)
+        val html = SvgDocument.toHtml(svg, whiteBackground = format == ScreenshotType.JPEG)
         return try {
             htmlRenderer.render(html, options)
         } catch (e: Exception) {

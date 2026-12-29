@@ -3,14 +3,21 @@ package com.now.nowbot.service.messageServiceImpl
 import com.now.nowbot.dao.ScoreDao
 import com.now.nowbot.entity.ServiceCallStatistic
 import com.now.nowbot.model.enums.OsuMode
+import com.now.nowbot.model.enums.OsuMode.Companion.takeIfConvertable
 import com.now.nowbot.model.filter.ScoreClassifier
 import com.now.nowbot.model.filter.ScoreClassifier.Companion.classify
 import com.now.nowbot.model.filter.hasCondition
-import com.now.nowbot.model.osu.*
+import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.Covers.Companion.CoverType
+import com.now.nowbot.model.osu.LazerMod
+import com.now.nowbot.model.osu.LazerMod.Companion.toAcronyms
+import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.LazerScore.Companion.putRank
+import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.qq.event.MessageEvent
-import com.now.nowbot.qq.message.KeyboardMessage
+import com.now.nowbot.qq.interactions.ButtonActionType
+import com.now.nowbot.qq.interactions.ButtonStyle
+import com.now.nowbot.qq.interactions.keyboardMessage
 import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.tencent.TencentMessageService
 import com.now.nowbot.service.ImageService
@@ -26,19 +33,13 @@ import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.BindException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
-import com.now.nowbot.util.*
-import com.now.nowbot.util.command.BeatmapIDExtractor
-import com.now.nowbot.util.command.BeatmapsetIDExtractor
-import com.now.nowbot.util.command.FLAG_ANY
-import com.now.nowbot.util.command.LazerModExtractor
-import com.now.nowbot.util.command.OsuModeExtractor
-import com.now.nowbot.util.command.QQExtractor
-import com.now.nowbot.util.command.RangeExtractor
-import com.now.nowbot.util.command.ScoreClassifierExtractor
-import com.now.nowbot.util.command.StripPipeline
-import com.now.nowbot.util.command.UserIDExtractor
-import com.yumu.qq.message.Keyboard
+import com.now.nowbot.util.BeatmapUtil
+import com.now.nowbot.util.CommandUtil
+import com.now.nowbot.util.Instruction
+import com.now.nowbot.util.OfficialInstruction
+import com.now.nowbot.util.command.*
 import kotlinx.coroutines.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -127,6 +128,8 @@ import kotlin.time.Duration.Companion.seconds
         }
 
         val scores = param.scores
+        // 只有单成绩才记录成绩 id；多成绩不记录
+        val scoreIDs = scores.singleOrNull()?.scoreID?.takeIf { it > 0 }?.let { listOf(it) }
 
         return if (param.isRecordCallStatistics) {
             ServiceCallStatistic.builds(
@@ -134,6 +137,7 @@ import kotlin.time.Duration.Companion.seconds
                 beatmapIDs = scores.map { it.beatmapID }.distinct(),
                 userIDs = listOf(param.user.userID),
                 modes = listOf(param.user.mode),
+                scoreIDs = scoreIDs,
             )
         } else {
             // 部分情况下不记录 bids
@@ -141,6 +145,7 @@ import kotlin.time.Duration.Companion.seconds
                 event,
                 userIDs = listOf(param.user.userID),
                 modes = listOf(param.user.mode),
+                scoreIDs = scoreIDs,
             )
         }
     }
@@ -173,37 +178,52 @@ import kotlin.time.Duration.Companion.seconds
         return getParam(event, matcher, isMultipleScore, isShow, isCompact = true)
     }
 
-    override fun reply(event: MessageEvent, param: ScoreParam): MessageChain? {
-        if (ContextUtil.isTestUser) {
-            log.warn(
-                "ContextUtil.getContext(ContextUtil.IS_TENCENT_MESSAGE, Boolean::class.java): ${
-                    ContextUtil.getContext(
-                        ContextUtil.IS_TENCENT_MESSAGE,
-                        Boolean::class.java
-                    ) == true
-                }"
-            )
-        }
-        if (ContextUtil.getContext(ContextUtil.IS_TENCENT_MESSAGE, Boolean::class.java) == true) {
-            val result = param.getMessageChain()
+    private fun ScoreParam.rebuildQuery(): String {
+        val sb = StringBuilder()
 
-            val buttonGroup = listOf(
-                listOf(Keyboard.Button("我也要查", "/s"))
-            )
-            val kb = KeyboardMessage(Keyboard(keyboards = buttonGroup))
-            result.addMessage(kb)
-            if (ContextUtil.isTestUser) {
-                log.warn("keyboard: $kb")
-            }
-            return result
+        sb.append(":${this.mode.safeModeValue}")
+        sb.append(' ').append(this.map.beatmapID)
+
+        if (this.mods.isNotEmpty()) {
+            sb.append(' ').append("+${this.mods.toAcronyms()}")
         }
-        return param.getMessageChain()
+        
+        return sb.toString()
+    }
+
+    override fun reply(event: MessageEvent, param: ScoreParam): MessageChain? {
+        val result = param.getMessageChain()
+        
+        val query = param.rebuildQuery()
+
+        result.addMessage(keyboardMessage {
+            row {
+                button("\u2139\uFE0F谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
+                button("\uD83C\uDFC6谱面排行榜", "/l $query", style = ButtonStyle.GREY, enter = true)
+            }
+
+            row {
+                button("\uD83C\uDFE0谱面主页",
+                    data = "https://osu.ppy.sh/b/${param.map.beatmapID}",
+                    actionType = ButtonActionType.LINK,
+                    tips = "当前客户端不支持打开链接"
+                )
+            }
+
+            row {
+                button("\uD83D\uDD16我的谱面成绩", "/s $query", enter = true)
+                button("\uD83C\uDD9A对比成绩", "/vs e=${param.scores.firstOrNull()?.scoreID}", enter = true)
+            }
+        })
+
+        return result
     }
 
     private fun getParam(event: MessageEvent, matcher: Matcher, isMultiple: Boolean, isShow: Boolean, isCompact: Boolean): ScoreParam {
         val any: String = matcher.group(FLAG_ANY) ?: ""
 
         val pipeline = StripPipeline(any)
+            .apply(ScoreQueryExtractor)
             .apply(OsuModeExtractor)
             .apply(LazerModExtractor)
             .apply(BeatmapIDExtractor)
@@ -228,8 +248,10 @@ import kotlin.time.Duration.Companion.seconds
         // 只有 ScoreClassifier 真的会用来筛成绩的参数才算条件；模式、玩家名、范围不算；`+HR` 会被 LazerModExtractor 桥接成 mod 条件，算。
         val hasCondition = context.hasCondition(ScoreClassifier.entries)
 
-        val defaultLimit = when {
-            hasCondition -> 100
+        // 这里只是「最终展示多少条」，不是「抓多少条」：带条件时候选窗口由后面的完整成绩列表决定。
+        // `!s +DT` 必须从 1 条起，下面的「多条命中取 pp 最高」塌缩才会生效；`!ss +DT` 才放宽到 100。
+        val resultLimit = when {
+            isMultiple && hasCondition -> 100
             isMultiple -> 20
             else -> 1
         }
@@ -237,10 +259,15 @@ import kotlin.time.Duration.Companion.seconds
         val (offset, limit) = commandUtil.getRange(
             context,
             defaultOffset = 0,
-            defaultLimit = defaultLimit,
-            multiple = false, // score 不展示前几条，而是指定某一条
+            defaultLimit = resultLimit,
+            // `!ss #2` 是「前两条」，`!s #3` 是「第 3 条」：单个数字的含义由指令本身决定
+            multiple = isMultiple,
             max = 100,
         )
+
+        // `!ss`、带筛选条件、`#范围`（`#1-5` 取多条，`#3` 取第 3 条）都要保留完整成绩列表：
+        // 否则会先塌缩成一条，条件筛不到，按序号取也会切空。
+        val multiple = isMultiple || hasCondition || context[ExtractType.RANGE].isNotEmpty()
 
         var isRecordCallStatistics = true
 
@@ -265,7 +292,7 @@ import kotlin.time.Duration.Companion.seconds
                 },
             ) ?: throw NoSuchElementException.Player()
 
-            val mode = commandUtil.getMode(context, event, userID)
+            val mode = commandUtil.getMode(context, event, userID).takeIfConvertable(beatmap)
             val user = userApiService.getOsuUser(userID, mode)
 
             // 有榜时优先取在线分数
@@ -277,7 +304,9 @@ import kotlin.time.Duration.Companion.seconds
 
             if (onlineScores.isNotEmpty()) {
 
-                val ss = if (isMultiple) {
+                // 多条时不能先塌缩成一条：先取 pp 最高的那条会把符合条件的成绩挤掉，
+                // 后面的 classify 再筛就只剩空列表，`#1-5` 之类的范围也会切空。
+                val ss = if (multiple) {
                     onlineScores
                 } else {
                     listOf(onlineScores.maxBy { it.pp })
@@ -294,6 +323,11 @@ import kotlin.time.Duration.Companion.seconds
                     local.applyFromLocal(beatmap)
                     ScoreData(user, beatmap, local, mode)
                 } else if (beatmap.hasLeaderBoard) {
+                    // 新人群内不能自动去查其他难度，否则可能查到超星难度并误触发超星禁言
+                    if (restrict.isNewbieGroup(event)) {
+                        throw NoSuchElementException.NewbieGroupAnyBeatmapScore(beatmap.previewName)
+                    }
+
                     // 这个难度上没有成绩，去谱面集里的其他难度找
                     val fallback = findBestScoreInBeatmapset(event, user, beatmap, mode, mods)
                         ?: throw NoSuchElementException.AnyBeatmapScore(beatmap.previewName)
@@ -312,20 +346,32 @@ import kotlin.time.Duration.Companion.seconds
             throw NoSuchElementException.BeatmapScore(data.map.previewName)
         }
 
-        val scores = data.scores.drop(offset).take(limit)
+        // 名次要在筛选之前固定下来：先排好名，再按条件筛、按 `#范围` 切片，
+        // 这样留下来的成绩依然带着它在原始列表里的位置。
+        val ranked = data.scores.putRank()
 
-        if (scores.isEmpty()) {
-            throw NoSuchElementException.BeatmapScoreRange(data.map.previewName)
+        // 有条件时先补齐属性、筛完再按 `#范围` 切片：`pp>=600` 这类条件依赖 applyPPToScores 算出的 pp，
+        // 先切片会把符合条件的成绩切掉。没有条件时 classify 是恒等，先切片能少算一批 pp。
+        val candidates: List<LazerScore>
+        if (hasCondition) {
+            beatmapApiService.applyAlias(ranked)
+            BeatmapUtil.applyBeatmapChanges(ranked)
+            calculateApiService.applyStarToScores(ranked)
+            calculateApiService.applyPPToScores(ranked)
+            candidates = ranked
+        } else {
+            val sliced = ranked.drop(offset).take(limit)
+            if (sliced.isEmpty()) {
+                throw NoSuchElementException.BeatmapScoreRange(data.map.previewName)
+            }
+            beatmapApiService.applyAlias(sliced)
+            BeatmapUtil.applyBeatmapChanges(sliced)
+            calculateApiService.applyStarToScores(sliced)
+            calculateApiService.applyPPToScores(sliced)
+            candidates = sliced
         }
 
-        beatmapApiService.applyAlias(scores)
-        BeatmapUtil.applyBeatmapChanges(scores)
-        calculateApiService.applyStarToScores(scores)
-        calculateApiService.applyPPToScores(scores)
-
-        val scoresByRank = scores.putRank(offset)
-
-        val classified = scoresByRank.classify(context)
+        val classified = candidates.classify(context)
 
         if (classified.isEmpty()) {
             val name = data.map.previewName
@@ -336,8 +382,26 @@ import kotlin.time.Duration.Companion.seconds
             }
         }
 
-        return ScoreParam(data.user, data.map, classified, data.mode, mods,
-            isMultiple, isShow, isCompact, isRecordCallStatistics)
+        val scores = when {
+            // `!s` 带筛选条件、且范围只取一条时：`#3` 这种按序号取第 3 个符合条件的；
+            // 没有指定序号时，多条命中只留 pp 最高的一条。`#1-5` 这类 limit > 1 的范围仍然保留多条。
+            hasCondition && !isMultiple && limit <= 1 -> {
+                if (offset > 0) {
+                    classified.drop(offset).take(limit)
+                } else {
+                    listOfNotNull(classified.maxByOrNull { it.pp })
+                }
+            }
+            hasCondition -> classified.drop(offset).take(limit)
+            else -> classified
+        }
+
+        if (scores.isEmpty()) {
+            throw NoSuchElementException.BeatmapScoreRange(data.map.previewName)
+        }
+
+        return ScoreParam(data.user, data.map, scores, data.mode, mods,
+            multiple, isShow, isCompact, isRecordCallStatistics)
     }
 
     private fun List<LazerScore>.applyFromLocal(beatmap: Beatmap) = apply {
@@ -473,6 +537,9 @@ import kotlin.time.Duration.Companion.seconds
 
                 MessageChain(imageService.getPanel(e5Param.toMap(), if (isShow) "E10" else "E5"))
             }
+        } catch (e: NetworkException) {
+            log.info("谱面成绩：渲染失败，回退到文字成绩（{}）", e.code)
+            return getUUMessageChain()
         } catch (e: Exception) {
             log.error(e.message)
             return getUUMessageChain()

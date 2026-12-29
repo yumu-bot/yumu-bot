@@ -1,5 +1,6 @@
 package com.now.nowbot.image.render
 
+import com.now.nowbot.entity.UserProfileLite
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.resource.RenderResourceService
@@ -12,13 +13,17 @@ class PanelRenderContextFactory(
     private val renderer: SvgScreenshotRenderer,
     private val policy: RenderOutputPolicy,
 ) {
-    fun open(report: RenderReport = RenderReport()): PanelRenderContext {
+    fun open(
+        report: RenderReport = RenderReport(),
+        profiles: Map<Any, UserProfileLite> = emptyMap(),
+    ): PanelRenderContext {
         return PanelRenderContext(
             renderer = renderer,
             policy = policy,
             lease = renderResourceService.lease(),
             remoteImageSource = remoteImageSource,
             report = report,
+            profiles = profiles,
         )
     }
 

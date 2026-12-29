@@ -38,7 +38,8 @@ build/
 ### Logs ###
 logs/
 data/
-config/
+/config/
 .jpb
 log*.xml
-/.agents/mcp.json
+/.agents/
+/.dsh/

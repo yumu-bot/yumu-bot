@@ -103,6 +103,7 @@ internal class GposKerning private constructor(
                 if (readTag(buffer, recordOffset) != "kern") continue
                 val featureOffset = featureListOffset + u16(buffer, recordOffset + 4)
                 lookupIndices += readIndices(buffer, featureOffset + 2)
+                break
             }
             if (lookupIndices.isEmpty()) return GposKerning(buffer, emptyList())
 
@@ -243,11 +244,7 @@ internal class GposKerning private constructor(
         private fun findDefaultLangSys(buffer: ByteBuffer, scriptOffset: Int): Int {
             if (scriptOffset + 4 > buffer.limit()) return -1
             val defaultOffset = u16(buffer, scriptOffset)
-            if (defaultOffset != 0) return scriptOffset + defaultOffset
-            val languageCount = u16(buffer, scriptOffset + 2)
-            if (languageCount == 0) return -1
-            val record = scriptOffset + 4
-            return scriptOffset + u16(buffer, record + 4)
+            return if (defaultOffset == 0) -1 else scriptOffset + defaultOffset
         }
 
         private fun readIndices(buffer: ByteBuffer, offset: Int): List<Int> {

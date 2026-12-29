@@ -2,6 +2,7 @@ package com.now.nowbot.image.render
 
 import com.microsoft.playwright.options.ScreenshotType
 import com.now.nowbot.entity.IDUser
+import com.now.nowbot.entity.UserProfileLite
 import com.now.nowbot.image.card.CardC3Data
 import com.now.nowbot.browser.HtmlRenderer
 import com.now.nowbot.image.draw.ImageAssets
@@ -15,6 +16,7 @@ import com.now.nowbot.image.panel.PanelA13
 import com.now.nowbot.image.panel.PanelA14
 import com.now.nowbot.image.panel.PanelA15
 import com.now.nowbot.image.panel.PanelA16
+import com.now.nowbot.image.panel.PanelA17
 import com.now.nowbot.image.panel.PanelA2
 import com.now.nowbot.image.panel.PanelA3
 import com.now.nowbot.image.panel.PanelA4
@@ -126,12 +128,20 @@ class PanelRenderDispatcher(
     private val beatmapApiService: OsuBeatmapApiService,
     private val userApiService: OsuUserApiService,
 ) {
-    fun render(name: String, payload: Any?): ByteArray {
+    fun render(name: String, payload: Any?, profiles: Map<Any, UserProfileLite> = emptyMap()): ByteArray {
+        return contextFactory.open(profiles = profiles).use { context -> dispatch(context, name, payload) }
+    }
+
+    private fun dispatch(context: PanelRenderContext, name: String, payload: Any?): ByteArray {
+        fun renderWith(format: ScreenshotType, block: (ImageAssets) -> String) = context.renderSvg(format, block = block)
+
         return when (val key = name.trim().uppercase(Locale.ROOT)) {
             "A1" -> {
                 val body = payloadMap(payload, key)
                 val param = UserListMapParams.a1(body)
-                renderWith(policy.defaultFormat) { assets -> PanelA1.toSvg(param, assets) }
+                renderWith(policy.defaultFormat) { assets ->
+                    PanelA1.toSvg(param.copy(profile = param.profile ?: assets.profile(param.me)), assets)
+                }
             }
 
             "A2" -> {
@@ -174,25 +184,16 @@ class PanelRenderDispatcher(
                 val pageName = optionalString(body, "name", key).orEmpty()
                 val width = optionalInt(body, "width", key) ?: 1840
                 val height = optionalInt(body, "height", key) ?: 600
-                renderContext { context ->
-                    context.renderSvg(policy.advancedFormat) { _ ->
-                        PanelA6.toSvg(
-                            user = user,
-                            markdown = markdown,
-                            name = pageName,
-                            width = width,
-                            height = height,
-                            lease = context.lease,
-                            markdownRenderer = markdownRenderer,
-                            remote = context.remoteImageSource,
-                        )
-                    }
+                renderWith(policy.advancedFormat) { assets ->
+                    PanelA6.toSvg(user, markdown, pageName, width, height, context.lease, markdownRenderer, assets)
                 }
             }
 
             "A7" -> {
                 val param = ScoreListMapParams.a7(strictMap(payloadMap(payload, key)))
-                renderWith(policy.defaultFormat) { assets -> PanelA7.toSvg(param, assets) }
+                renderWith(policy.defaultFormat) { assets ->
+                    PanelA7.toSvg(param.copy(banner = assets.profile(param.user)?.banner), assets)
+                }
             }
 
             "A8" -> {
@@ -207,10 +208,8 @@ class PanelRenderDispatcher(
 
             "A9" -> {
                 val body = payloadMap(payload, key)
-                renderContext { context ->
-                    context.renderSvg(policy.defaultFormat) { _ ->
-                        PanelA9.toSvg(body, context.lease, markdownRenderer, context.remoteImageSource)
-                    }
+                renderWith(policy.defaultFormat) {
+                    PanelA9.toSvg(body, context.lease, markdownRenderer, context.remoteImageSource)
                 }
             }
 
@@ -247,8 +246,11 @@ class PanelRenderDispatcher(
             }
 
             "A15" -> {
-                val param = ScoreListMapParams.a15(strictMap(payloadMap(payload, key)))
-                renderWith(policy.defaultFormat) { assets -> PanelA15.toSvg(param, assets) }
+                val body = payloadMap(payload, key)
+                val param = ScoreListMapParams.a15(strictMap(body))
+                renderWith(policy.defaultFormat) { assets ->
+                    PanelA15.toSvg(param.copy(banner = assets.profile(body["me"])?.banner), assets)
+                }
             }
 
             "A16" -> {
@@ -268,6 +270,11 @@ class PanelRenderDispatcher(
                 }
             }
 
+            "A17" -> {
+                val param = UserListMapParams.a17(payloadMap(payload, key))
+                renderWith(policy.defaultFormat) { assets -> PanelA17.toSvg(param, assets) }
+            }
+
             "C" -> {
                 val rating = payloadTyped<MatchRating>(payload, key)
                 renderWith(policy.advancedFormat) { assets -> PanelC.toSvg(rating, assets) }
@@ -281,19 +288,25 @@ class PanelRenderDispatcher(
             "D" -> {
                 val body = payloadMap(payload, key)
                 val param = dParam(body)
-                renderWith(policy.defaultFormat) { assets -> PanelD.render(param, assets) }
+                renderWith(policy.defaultFormat) { assets ->
+                    PanelD.render(param.copy(profileBanner = assets.profile(param.user)?.banner), assets)
+                }
             }
 
             "D2" -> {
                 val body = payloadMap(payload, key)
                 val param = d2Param(body)
-                renderWith(policy.defaultFormat) { assets -> PanelD2.render(param, assets) }
+                renderWith(policy.defaultFormat) { assets ->
+                    PanelD2.render(param.copy(profileBanner = assets.profile(param.user)?.banner), assets)
+                }
             }
 
             "D3" -> {
                 val body = payloadMap(payload, key)
                 val param = d3Param(body)
-                renderWith(policy.defaultFormat) { assets -> PanelD3.render(param, assets) }
+                renderWith(policy.defaultFormat) { assets ->
+                    PanelD3.render(param.copy(profileBanner = assets.profile(param.user)?.banner), assets)
+                }
             }
 
             "E5" -> {
@@ -308,7 +321,9 @@ class PanelRenderDispatcher(
 
             "E10" -> {
                 val param = e5Param(payload, key)
-                renderWith(policy.defaultFormat) { assets -> PanelE10.render(param, assets) }
+                renderWith(policy.defaultFormat) { assets ->
+                    PanelE10.render(param, assets, profileCard = assets.profile(param.user)?.card)
+                }
             }
 
             "F" -> {
@@ -389,7 +404,9 @@ class PanelRenderDispatcher(
 
             "S" -> {
                 val param = PanelSParam.fromMap(strictMap(payloadMap(payload, key)))
-                renderWith(policy.defaultFormat) { assets -> PanelS.toSvg(param, assets) }
+                renderWith(policy.defaultFormat) { assets ->
+                    PanelS.toSvg(param.copy(banner = assets.profile(param.user)?.banner), assets)
+                }
             }
 
             "B1" -> {
@@ -419,7 +436,12 @@ class PanelRenderDispatcher(
 
             "U" -> {
                 val param = UserListMapParams.u(payloadMap(payload, key))
-                renderWith(policy.defaultFormat) { assets -> PanelU.toSvg(param, assets) }
+                renderWith(policy.defaultFormat) { assets ->
+                    PanelU.toSvg(param.copy(
+                        userProfile = param.userProfile ?: assets.profile(param.user),
+                        partnerProfile = param.partnerProfile ?: assets.profile(param.partner),
+                    ), assets)
+                }
             }
 
             "V" -> {
@@ -440,21 +462,22 @@ class PanelRenderDispatcher(
                 renderWith(policy.advancedFormat) { assets -> PanelV2.toSvg(param, source, assets) }
             }
 
-            "Alpha" -> {
+            "ALPHA" -> {
                 val lines = alphaLines(payload, key)
-                renderAlpha(lines)
+                renderWith(policy.defaultFormat) { PanelAlpha.toSvg(lines) }
             }
 
-            "Gamma" -> {
+            "GAMMA" -> renderWith(policy.defaultFormat) { assets ->
                 when (payload) {
-                    is LazerScore -> renderGamma(payload)
-                    is IDUser -> renderGamma(payload)
+                    is LazerScore -> PanelGamma.toSvg(payload, assets)
+                    is IDUser -> gammaInfo(payload, assets)
                     is Map<*, *> -> {
                         val body = payloadMap(payload, key)
                         when (optionalString(body, "panel", key)) {
-                            "score" -> renderGamma(requireTyped<LazerScore>(body, "score", key))
-                            "info" -> renderGamma(requireTyped<IDUser>(body, "user", key))
-                            else -> renderWith(policy.defaultFormat) { assets -> PanelGamma.toSvgSanity(body, assets) }
+                            "score" -> PanelGamma.toSvg(requireTyped<LazerScore>(body, "score", key), assets)
+                            "info" -> gammaInfo(requireTyped(body, "user", key), assets)
+                            "sanity" -> PanelGamma.toSvgSanity(body, assets)
+                            else -> throw IllegalArgumentException("Gamma 分类无效: ${body["panel"]}")
                         }
                     }
 
@@ -464,7 +487,7 @@ class PanelRenderDispatcher(
                 }
             }
 
-            "Delta" -> {
+            "DELTA" -> {
                 when (payload) {
                     is PanelDeltaParam -> renderWith(policy.defaultFormat) { assets -> PanelDelta.render(payload, assets) }
                     is Map<*, *> -> {
@@ -474,7 +497,8 @@ class PanelRenderDispatcher(
                         val mod = optionalString(body, "mod", key) ?: "NM"
                         val position = (body["position"] as? Number)?.toShort() ?: 1
                         val hasBg = body["hasBG"] as? Boolean ?: true
-                        renderDelta(beatmap, round, mod, position, hasBg)
+                        val param = PanelDeltaParam(beatmap, round, mod, position, hasBg)
+                        renderWith(policy.defaultFormat) { PanelDelta.render(param, it) }
                     }
 
                     else -> throw IllegalArgumentException(
@@ -483,32 +507,32 @@ class PanelRenderDispatcher(
                 }
             }
 
-            "Epsilon" -> {
+            "EPSILON" -> {
                 val user = epsilonUser(payload, key)
-                renderBytes { context ->
+                context.renderBytes {
                     PanelEpsilon.render(user, context.lease, context.remoteImageSource, htmlRenderer)
                 }
             }
 
-            "Epsilon2" -> {
+            "EPSILON2" -> {
                 val user = epsilonUser(payload, key)
-                renderBytes { context ->
+                context.renderBytes {
                     PanelEpsilon2.renderImage(
                         user, context.lease, context.remoteImageSource, htmlRenderer, policy.defaultFormat,
                     )
                 }
             }
 
-            "Zeta" -> {
+            "ZETA" -> {
                 val user = zetaUser(payload, key)
-                renderBytes { context ->
+                context.renderBytes {
                     PanelZeta.render(
                         user, context.lease, context.remoteImageSource, htmlRenderer, policy.defaultFormat,
                     )
                 }
             }
 
-            "Theta" -> {
+            "THETA" -> {
                 val param = when (payload) {
                     is MaiVersusRenderParam -> payload
                     is Map<*, *> -> readMaiVersusRenderParam(payloadMap(payload, key))
@@ -575,33 +599,16 @@ class PanelRenderDispatcher(
     }
 
     fun renderAlpha(lines: List<String?>): ByteArray {
-        return renderWith(policy.defaultFormat) { _ -> PanelAlpha.toSvg(lines) }
+        return render("Alpha", lines)
     }
 
-    fun renderA6(user: OsuUser?, markdown: String, name: String, width: Int = 1840): ByteArray {
-        return renderContext { context ->
-            context.renderSvg(policy.advancedFormat) { _ ->
-                PanelA6.toSvg(
-                    user = user,
-                    markdown = markdown,
-                    name = name,
-                    width = width,
-                    height = 600,
-                    lease = context.lease,
-                    markdownRenderer = markdownRenderer,
-                    remote = context.remoteImageSource,
-                )
-            }
-        }
+    fun renderMarkdown(markdown: String, width: Int): ByteArray {
+        return markdownRenderer.render(markdown, width).png
     }
 
-    fun renderGamma(score: LazerScore): ByteArray {
-        return renderWith(policy.defaultFormat) { assets -> PanelGamma.toSvg(score, assets) }
-    }
-
-    fun renderGamma(user: IDUser): ByteArray {
+    private fun gammaInfo(user: IDUser, assets: ImageAssets): String {
         val osuUser = user as? OsuUser ?: userApiService.getOsuUser(user.userID)
-        return renderWith(policy.defaultFormat) { assets -> PanelGamma.toSvg(osuUser, assets) }
+        return PanelGamma.toSvg(osuUser, assets)
     }
 
     fun renderGamma(user: OsuUser?, mode: OsuMode, my: PPMinus?): ByteArray {
@@ -618,31 +625,28 @@ class PanelRenderDispatcher(
         )
         val stat = mapOf("is_vs" to false, "mode_int" to mode.modeValue)
         val body: Map<String, Any?> = mapOf("users" to users, "my" to mine, "stat" to stat, "panel" to "sanity")
-        return renderWith(policy.defaultFormat) { assets -> PanelGamma.toSvgSanity(body, assets) }
+        return render("Gamma", body)
     }
 
     fun renderDelta(beatmap: Beatmap, round: String, mod: String, position: Short, hasBG: Boolean): ByteArray {
         val param = PanelDeltaParam(beatmap, round, mod, position, hasBG)
-        return renderWith(policy.defaultFormat) { assets -> PanelDelta.render(param, assets) }
-    }
-
-    private fun renderBytes(block: (PanelRenderContext) -> ByteArray): ByteArray {
-        return contextFactory.open().use { context -> context.renderBytes(block) }
+        return render("Delta", param)
     }
 
     private fun alphaLines(payload: Any?, name: String): List<String?> {
         val values = when (payload) {
-            is List<*> -> payload
+            is Collection<*> -> payload
             is Array<*> -> payload.toList()
-            is Map<*, *> -> {
-                val body = payloadMap(payload, name)
-                val strs = body["strs"] ?: throw IllegalArgumentException("$name 缺少关键字段 strs")
-                strs as? Collection<*> ?: throw IllegalArgumentException("$name 的 strs 期望集合，实际为 ${strs.javaClass.name}")
+            is Map<*, *> -> when (val strs = payload["strs"]) {
+                is Array<*> -> strs.toList()
+                is Collection<*> -> strs
+                else -> throw IllegalArgumentException("$name 的 strs 期望数组或集合")
             }
 
             else -> throw IllegalArgumentException("$name 期望 Map/List payload，实际为 ${payload?.javaClass?.name ?: "null"}")
         }
         return values.mapIndexed { index, value ->
+            if (value == null) return@mapIndexed null
             value as? String ?: throw IllegalArgumentException("$name 的 strs[$index] 期望字符串，实际为 ${value?.javaClass?.name ?: "null"}")
         }
     }
@@ -675,16 +679,6 @@ class PanelRenderDispatcher(
                 "$name 期望 UserAvatarCardParam/OsuUser/Map payload，实际为 ${payload?.javaClass?.name ?: "null"}",
             )
         }
-    }
-
-    private fun renderWith(format: ScreenshotType, block: (ImageAssets) -> String): ByteArray {
-        return contextFactory.open().use { context ->
-            context.renderSvg(format) { assets -> block(assets) }
-        }
-    }
-
-    private fun <T> renderContext(block: (PanelRenderContext) -> T): T {
-        return contextFactory.open().use(block)
     }
 
     private fun formatOf(format: ScoreListOutputFormat): ScreenshotType {

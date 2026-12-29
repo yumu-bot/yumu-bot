@@ -4,6 +4,7 @@ import com.now.nowbot.entity.UserProfileLite
 import com.now.nowbot.model.osu.MicroUser
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.model.osu.OsuUserPlus
+import com.now.nowbot.model.osu.RecordUser
 import com.now.nowbot.service.messageServiceImpl.FriendService
 import com.now.nowbot.service.messageServiceImpl.GuestDifficultyService
 
@@ -33,6 +34,19 @@ data class PanelA11Param(
     val bannerIndex: Int? = null,
 )
 
+data class PanelA17Param(
+    val users: List<RecordUser>,
+    val groupName: String,
+    val groupId: String,
+    val userCount: Int,
+    val bindCount: Int,
+    val unbindCount: Int,
+    val filterCount: Int,
+    val page: Int,
+    val maxPage: Int,
+    val banner: String?,
+)
+
 data class PanelUParam(
     val user: OsuUser? = null,
     val partner: OsuUser? = null,
@@ -48,7 +62,7 @@ object UserListMapParams {
         return PanelA1Param(
             me = osuUser(me),
             profile = osuProfile(me),
-            friends = (body["friends"] as? Collection<*>).orEmpty().filterIsInstance<MicroUser>(),
+            friends = users<MicroUser>(body["friends"], "A1.friends"),
             sortType = body["type"]?.toString().orEmpty(),
             bannerIndex = int(body["banner_index"]),
         )
@@ -78,6 +92,31 @@ object UserListMapParams {
             banner = string(body["banner"]),
             bannerIndex = int(body["banner_index"]),
         )
+    }
+
+    fun a17(body: Map<String, Any?>): PanelA17Param {
+        val group = body["group"] as? Map<*, *>
+        return PanelA17Param(
+            users = users<RecordUser>(body["users"], "A17.users"),
+            groupName = group?.get("group_name")?.toString() ?: "-",
+            groupId = group?.get("group_id")?.toString() ?: "-",
+            userCount = int(group?.get("user_count")) ?: 0,
+            bindCount = int(group?.get("bind_count")) ?: 0,
+            unbindCount = int(group?.get("unbind_count")) ?: 0,
+            filterCount = int(group?.get("filter_count")) ?: 0,
+            page = int(body["page"]) ?: 0,
+            maxPage = int(body["max_page"]) ?: 0,
+            banner = string(group?.get("banner")),
+        )
+    }
+
+    private inline fun <reified T> users(value: Any?, key: String): List<T> {
+        if (value == null) return emptyList()
+        require(value is Collection<*>) { "$key 期望用户列表" }
+        return value.mapIndexed { index, item ->
+            require(item is T) { "$key[$index] 期望 ${T::class.java.simpleName}" }
+            item
+        }
     }
 
     fun u(body: Map<String, Any?>): PanelUParam {

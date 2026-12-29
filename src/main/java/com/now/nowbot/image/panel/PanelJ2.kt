@@ -258,7 +258,7 @@ object PanelJ2 {
                 Svg.group(1390.0, 530.0, j7) + Svg.group(1390.0, 740.0, j8),
             MARK_COMPONENT,
         )
-        val banner = assets.resolveRef(user.profileBanners.firstOrNull()?.image) ?: assets.randomBanner()
+        val banner = assets.resolveRef(assets.profile(user)?.banner) ?: assets.randomBanner()
         svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7, "xMidYMid slice") }, MARK_BANNER)
         val background = MascotAssets.rankBackground(user, assets) ?: assets.localBanner()
         svg = Svg.setText(svg, background?.let { Svg.image(0.0, 280.0, 1920.0, 1080.0, it, 0.6) }, MARK_BACKGROUND)

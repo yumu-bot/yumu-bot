@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Player Statistics</title>
+    <script src="lib.js"></script>
+    <style>
+        * { box-sizing: border-box }
+        body {
+            margin: 0;
+            padding: 28px;
+            background: #eef1f8;
+            color: #20263b;
+            font-family: Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif
+        }
+        .card {
+            width: 900px;
+            padding: 30px 34px;
+            background: #fff;
+            border: 1px solid #e5e9f2;
+            border-radius: 24px;
+            box-shadow: 0 12px 40px #26365b0c;
+            margin: 0 auto 24px
+        }
+        .card:last-child { margin-bottom: 0 }
+        h1 { font-size: 25px; letter-spacing: -.7px; margin: 0 0 7px }
+        .muted, .footer { color: #8992a6; font-size: 13px }
+        .player { margin-top: 24px }
+        .identity { font-weight: 600; overflow-wrap: anywhere }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+            margin: 12px 0
+        }
+        .stat { background: #f6f7fb; border-radius: 14px; padding: 17px 20px }
+        .stat strong {
+            display: block;
+            font-size: 24px;
+            letter-spacing: -.5px;
+            margin-top: 6px;
+            font-variant-numeric: tabular-nums;
+            overflow-wrap: anywhere
+        }
+        .positive { color: #15966a }
+        .chart { height: 380px; width: 100%; margin-top: 20px }
+        .footer { border-top: 1px solid #edf0f5; padding-top: 18px; margin-top: 8px }
+    </style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+    const metrics = {
+        PP: {name: 'PP', unit: 'pp'},
+        TOTAL_HITS: {name: 'Total Hits', unit: 'hits'},
+        PLAY_COUNT: {name: 'Play Count', unit: 'plays'},
+        DAY: {name: 'Date', unit: 'epochDay'},
+        PLAY_TIME: {name: 'Play Time', unit: 'seconds'},
+        ACCURACY: {name: 'Accuracy', unit: 'percent'},
+        RANKED_SCORE: {name: 'Ranked Score', unit: 'score'},
+        TOTAL_SCORE: {name: 'Total Score', unit: 'score'},
+        MAX_COMBO: {name: 'Max Combo', unit: 'combo'},
+        COUNT_SS: {name: 'SS + SSH', unit: 'count'},
+        COUNT_S: {name: 'S + SH', unit: 'count'},
+        COUNT_A: {name: 'A', unit: 'count'}
+    };
+    const modes = ['osu', 'taiko', 'catch', 'mania'];
+    const number = n => new Intl.NumberFormat('en-US', {maximumFractionDigits: 2}).format(n);
+    const compact = n => new Intl.NumberFormat('en-US', {notation: 'compact', maximumFractionDigits: 2}).format(n);
+    const epochDate = n => new Date(Math.round(n) * 86400000).toISOString().slice(0, 10);
+    const identity = item => `${item.user.id}:${item.mode}`;
+    const metricName = metric => metrics[metric]?.name ?? metric;
+    const axisName = metric => {
+        const info = metrics[metric];
+        if (!info) return metric;
+        const unit = {epochDay: 'UTC', seconds: 'duration', percent: '%'}[info.unit] ?? info.unit;
+        return `${info.name} (${unit})`;
+    };
+
+    function duration(value) {
+        let seconds = Math.round(Math.abs(value));
+        const days = Math.floor(seconds / 86400);
+        seconds %= 86400;
+        const hours = Math.floor(seconds / 3600);
+        const minutes = Math.floor(seconds % 3600 / 60);
+        const parts = [];
+        if (days) parts.push(`${days}d`);
+        if (hours) parts.push(`${hours}h`);
+        if (minutes) parts.push(`${minutes}m`);
+        if (seconds % 60 || !parts.length) parts.push(`${seconds % 60}s`);
+        return (value < 0 ? '-' : '') + parts.join(' ');
+    }
+
+    function formatMetric(metric, value, short = false) {
+        if (metric === 'DAY') return epochDate(value);
+        if (metric === 'PLAY_TIME') {
+            if (!short) return duration(value);
+            const magnitude = Math.abs(value);
+            if (magnitude >= 86400) return `${number(value / 86400)}d`;
+            if (magnitude >= 3600) return `${number(value / 3600)}h`;
+            if (magnitude >= 60) return `${number(value / 60)}m`;
+            return `${number(value)}s`;
+        }
+        if (metric === 'ACCURACY') return `${number(value)}%`;
+        const text = short ? compact(value) : number(value);
+        return short ? text : `${text} ${metrics[metric]?.unit ?? ''}`.trim();
+    }
+
+    function axis(metric, min, max) {
+        const padding = max > min ? 0
+            : metric === 'DAY' ? 1 : Math.max(.01, Math.abs(min) * .01);
+        return {
+            type: 'value',
+            name: axisName(metric),
+            min: min - padding,
+            max: max + padding,
+            scale: true,
+            minInterval: metric === 'DAY' ? 1 : 0,
+            nameTextStyle: {color: '#8992a6', fontSize: 12},
+            axisLabel: {color: '#8992a6', fontSize: 12, formatter: n => formatMetric(metric, n, true), hideOverlap: true},
+            axisLine: {show: false},
+            axisTick: {show: false},
+            splitNumber: 5,
+            splitLine: {show: true, lineStyle: {color: '#e8ebf3', type: 'dashed'}}
+        };
+    }
+
+    function render(groups, palette) {
+        window.renderReady = false;
+        const app = document.getElementById('app');
+        app.querySelectorAll('.chart').forEach(el => echarts.getInstanceByDom(el)?.dispose());
+        app.replaceChildren();
+        for (const users of groups) {
+            const colors = new Map(users.map((item, i) => [identity(item), palette[i % palette.length]]));
+            const active = users.filter(item => item.points.length);
+            const reference = active[0];
+            const card = document.createElement('section');
+            card.className = 'card';
+            const title = document.createElement('h1');
+            title.textContent = reference
+                ? `${metricName(reference.yAxis.metric)} / ${metricName(reference.xAxis.metric)}`
+                : 'No chart data';
+            card.append(title);
+            for (const item of users) {
+                const player = document.createElement('div');
+                player.className = 'player';
+                player.dataset.userId = item.user.id;
+                player.innerHTML = '<div class="identity"></div><div class="muted dates"></div>';
+                const label = player.querySelector('.identity');
+                label.textContent = `${item.user.username} #${item.user.id} / ${modes[item.mode]}`;
+                label.style.color = colors.get(identity(item));
+                if (!item.points.length) {
+                    player.querySelector('.dates').textContent = 'No history available';
+                    card.append(player);
+                    continue;
+                }
+                const first = item.points[0], last = item.points.at(-1);
+                player.querySelector('.dates').textContent = `${first.date} - ${last.date}`;
+                const stats = document.createElement('div');
+                stats.className = 'stats';
+                const delta = last.y - first.y;
+                const values = [
+                    [`Current ${metricName(item.yAxis.metric)}`, formatMetric(item.yAxis.metric, last.y)],
+                    [`${metricName(item.yAxis.metric)} Change`, (delta >= 0 ? '+' : '') +
+                        (item.yAxis.metric === 'DAY' ? `${number(delta)} days` : formatMetric(item.yAxis.metric, delta))],
+                    [metricName(item.xAxis.metric), formatMetric(item.xAxis.metric, last.x)]
+                ];
+                for (const [index, [name, value]] of values.entries()) {
+                    const stat = document.createElement('div');
+                    stat.className = 'stat';
+                    stat.innerHTML = '<span class="muted"></span><strong></strong>';
+                    stat.querySelector('span').textContent = name;
+                    stat.querySelector('strong').textContent = value;
+                    if (index === 1 && delta >= 0) stat.querySelector('strong').className = 'positive';
+                    stats.append(stat);
+                }
+                player.append(stats);
+                const footer = document.createElement('div');
+                footer.className = 'footer';
+                footer.textContent = `${number(item.originalPointCount ?? item.points.length)} data points before sampling`;
+                player.append(footer);
+                card.append(player);
+            }
+            app.append(card);
+            if (!reference) continue;
+            const element = document.createElement('div');
+            element.className = 'chart';
+            card.append(element);
+            const labels = new Map(active.map(item => [identity(item), `${item.user.username} #${item.user.id} / ${modes[item.mode]}`]));
+            const sharedAxis = key => {
+                const axes = users.map(item => item[key]).filter(Boolean);
+                return axis(reference[key].metric,
+                    Math.min(...axes.map(value => value.min)),
+                    Math.max(...axes.map(value => value.max)));
+            };
+            const chart = echarts.init(element, null, {renderer: 'svg'});
+            chart.setOption({
+                animation: false,
+                tooltip: {show: false},
+                legend: {type: 'scroll', top: 0, selectedMode: false, formatter: name => labels.get(name) ?? name},
+                grid: {left: 30, right: 35, top: 75, bottom: 60, containLabel: true},
+                xAxis: {...sharedAxis('xAxis'), nameLocation: 'middle', nameGap: 40, splitLine: {show: false}},
+                yAxis: {...sharedAxis('yAxis'), nameLocation: 'end', nameTextStyle: {color: '#8992a6', fontSize: 12, align: 'left'}},
+                series: active.map(item => ({
+                    id: identity(item),
+                    name: identity(item),
+                    type: 'line',
+                    data: item.points.map(point => [point.x, point.y]),
+                    smooth: false,
+                    symbol: 'none',
+                    silent: true,
+                    itemStyle: {color: colors.get(identity(item))},
+                    lineStyle: {width: 3, color: colors.get(identity(item)), cap: 'round'},
+                    markPoint: {
+                        silent: true,
+                        symbol: 'circle',
+                        symbolSize: 9,
+                        label: {show: false},
+                        itemStyle: {color: colors.get(identity(item)), borderColor: '#fff', borderWidth: 2},
+                        data: [{coord: [item.points.at(-1).x, item.points.at(-1).y]}]
+                    }
+                }))
+            });
+        }
+        window.renderReady = true;
+    }
+</script>
+</body>
+</html>

@@ -1,12 +1,17 @@
 package com.now.nowbot.service.messageServiceImpl
 
+import com.mikuac.shiro.core.BotContainer
 import com.now.nowbot.dao.GroupDao
 import com.now.nowbot.dao.GuessDao
 import com.now.nowbot.dao.ServiceCallStatisticsDao
+import com.now.nowbot.entity.Recoverable
 import com.now.nowbot.entity.ServiceCallStatistic
 import com.now.nowbot.model.enums.OsuGenre
 import com.now.nowbot.model.enums.OsuLanguage
 import com.now.nowbot.model.enums.OsuMode
+import com.now.nowbot.model.enums.OsuMode.Companion.orElse
+import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
+import com.now.nowbot.model.osu.Beatmapset
 import com.now.nowbot.model.osu.Covers
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.OsuUser
@@ -16,6 +21,9 @@ import com.now.nowbot.qq.message.MessageChain.MessageChainBuilder
 import com.now.nowbot.qq.tencent.TencentMessageService
 import com.now.nowbot.service.ImageService
 import com.now.nowbot.service.MessageService
+import com.now.nowbot.service.RecoverableManager
+import com.now.nowbot.service.RecoverableResumeResult
+import com.now.nowbot.service.RecoverableService
 import com.now.nowbot.service.messageServiceImpl.GuessService.GuessGame.Hint.*
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
@@ -32,12 +40,19 @@ import com.now.nowbot.util.command.REGEX_SPACE_MORE
 import kotlinx.coroutines.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import org.springframework.context.event.ContextClosedEvent
+import org.springframework.context.event.EventListener
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicIntegerArray
 import java.util.concurrent.atomic.AtomicReferenceArray
@@ -47,6 +62,58 @@ import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+
+/**
+ * 猜歌展示时使用的别名：取第一个已审核且非空的别名。
+ */
+private fun Beatmapset.primaryAlias(): String? =
+    aliases?.firstOrNull { it.isNotBlank() }
+
+/**
+ * 猜歌面板把别名放在原本 titleUnicode 的位置展示。
+ *
+ * yumu-image 的猜歌面板只读取 title_unicode，因此这里不额外增加字段；
+ * 未解锁时由 [GuessService.GuessGame.encrypt] 用 * 掩盖，避免直接暴露答案。
+ */
+private fun Beatmapset.displayUnicodeTitle(): String =
+    primaryAlias() ?: titleUnicode
+
+/**
+ * 纯文字展示时使用：别名里的违禁词先和谐掉。
+ */
+private fun Beatmapset.displayUnicodeTitleForText(): String =
+    primaryAlias()?.let { RestrictWordUtil.harmonize(it) } ?: titleUnicode
+
+/**
+ * 猜歌可接受的全部标题：罗马字标题、Unicode 标题以及别名。
+ */
+private fun Beatmapset.guessableTitles(): List<String> =
+    buildList {
+        add(title)
+        add(titleUnicode)
+        addAll(aliases.orEmpty())
+    }.filter { it.isNotBlank() }.distinct()
+
+/**
+ * 复制一份用于渲染的成绩，只替换展示用的谱面集。
+ *
+ * [LazerScore.copy] 只复制主构造参数，beatmapset、beatmap 等不在主构造参数里的字段
+ * 需要手动带过去，否则渲染时拿不到谱面和玩家信息。
+ */
+private fun LazerScore.copyForRender(beatmapset: Beatmapset): LazerScore =
+    copy().apply {
+        this.beatmapset = beatmapset
+        this.beatmap = this@copyForRender.beatmap.copy(beatmapset = beatmapset)
+        this.user = this@copyForRender.user
+        this.ranking = this@copyForRender.ranking
+        this.playerStat = this@copyForRender.playerStat
+        this.weight = this@copyForRender.weight
+        this.mods = this@copyForRender.mods
+        this.rank = this@copyForRender.rank
+        this.mode = this@copyForRender.mode
+        this.pp = this@copyForRender.pp
+    }
 
 @Service("GUESS")
 class GuessService(
@@ -58,10 +125,18 @@ class GuessService(
     private val calculateApiService: OsuCalculateApiService,
     private val groupDao: GroupDao,
     private val guessDao: GuessDao,
-): MessageService<GuessService.GuessParam>, TencentMessageService<GuessService.GuessParam> {
+    private val botContainer: BotContainer,
+    private val recoverableManager: RecoverableManager,
+): MessageService<GuessService.GuessParam>, TencentMessageService<GuessService.GuessParam>, RecoverableService {
+    private val rebootNotification = CompletableFuture<Void>()
+    private val rebootNotificationStarted = AtomicBoolean(false)
+    private val recoverableLock = Any()
+
     companion object {
         private val KALEI_DX_SCOPE = CoroutineScope(Dispatchers.IO + SupervisorJob())
         private val CURRENT_GAMES = ConcurrentHashMap<Long, GuessGame>()
+        /** 已经完整恢复过的猜歌；恢复过程中的任务结束由 resume 末尾统一校准快照。 */
+        private val managedRecoverableIDs = ConcurrentHashMap.newKeySet<Long>()
 
         // 1. 括号匹配正则（支持圆括号、方括号、尖括号等）
         private val BRACKET_REGEX = Regex("[(\\[<【{《].*?[》})\\]>】]")
@@ -99,11 +174,15 @@ class GuessService(
                             try {
                                 delay(200L.milliseconds)
 
-                                g.event.replyAsync(GuessReply.Restart)
+                                g.event.reply(GuessReply.Restart)
 
                                 log.info("在群组 ${g.event.subject.contactID} 的猜词游戏重启通知发送成功")
                             } catch (e: Exception) {
-                                log.warn("发送重启通知失败: ${e.message}")
+                                if (e is CancellationException) {
+                                    ensureActive()
+                                } else {
+                                    log.warn("发送重启通知失败: ${e.message}")
+                                }
                             }
                         }
                     }
@@ -150,9 +229,10 @@ class GuessService(
         object Restart: GuessReply(
             listOf(
                 listOf("猜歌游戏", "本局猜歌", "正在进行的猜歌"),
-                listOf("遇到服务器重启", "因为系统维护", "由于老大要睡觉"),
-                listOf("已被迫中断。", "被掐掉了。", "已经终止。", "已经结束了（我是来退出这个乐队的）。"),
-                listOf("请稍后再试。", "请重新开始。", "抱歉！"),
+                listOf("遇到服务器重启", "因为系统维护", "由于不可明说的原因"),
+                listOf("被迫暂停。", "被掐掉了。", "暂时停止。"),
+                listOf("将会在不久后", "一会儿后", "最快一分钟后"),
+                listOf("恢复。", "完成重新加载。"),
             )
         )
 
@@ -342,7 +422,8 @@ class GuessService(
         data class GuessStartParam(
             val user: OsuUser,
             val scores: List<LazerScore>,
-            val size: Int = 10
+            val size: Int = 10,
+            val mode: OsuMode = user.mode,
         ): GuessParam()
 
         data object GuessEndParam: GuessParam()
@@ -370,6 +451,7 @@ class GuessService(
 
             if (game.timeout) {
                 iterator.remove()
+                onGameFinished(game)
 
                 // 结算需要渲染并上传结果图，比较耗时，不能卡住共用的调度线程
                 KALEI_DX_SCOPE.launch {
@@ -385,6 +467,39 @@ class GuessService(
 
     data class Guesser(val guesserID: Long, val groupID: Long, val reward: Int, val beatmapID: Long)
 
+    data class GuessState(
+        val games: List<GuessGameSnapshot> = emptyList(),
+    )
+
+    /**
+     * 猜歌任务的停机快照。
+     *
+     * 不保存 [LazerScore] 本身，只保存 BP 所有者和对应的 scoreID；
+     * 恢复时重新拉取 BP，再按 scoreID（必要时用 beatmapID）映射回来。
+     */
+    data class GuessGameSnapshot(
+        val groupID: Long = 0L,
+        val botID: Long? = null,
+        val senderID: Long = 0L,
+        val senderName: String? = null,
+        val userID: Long = 0L,
+        val username: String = "",
+        /** OsuMode.modeValue，猜歌只会用到 0-3 */
+        val mode: Byte = -1,
+        val scoreIDs: List<Long> = emptyList(),
+        val beatmapIDs: List<Long> = emptyList(),
+        val artist: Boolean = false,
+        val unicode: Boolean = false,
+        val revealedLetters: String = "",
+        val standardisedLetters: List<String> = emptyList(),
+        val decrypted: List<Int> = emptyList(),
+        val rewards: List<Int> = emptyList(),
+        val results: List<Guesser?> = emptyList(),
+        val startTime: Long = 0L,
+        val lastPlayedTime: Long = 0L,
+        val reminded: Boolean = false,
+    )
+
     data class GuessGame(
         val user: OsuUser,
         val scores: List<LazerScore>,
@@ -392,8 +507,14 @@ class GuessService(
         val event: MessageEvent,
 
         val artist: Boolean,
-        val unicode: Boolean
+        val unicode: Boolean,
+
+        val mode: OsuMode = user.mode,
+        val startTime: LocalDateTime = LocalDateTime.now(),
     ) {
+        /** 从数据库快照恢复出来时所属的 Recoverable 记录；运行期间新建的游戏为空。 */
+        var recoverableID: Long? = null
+
         val revealedLetters: ConcurrentHashMap.KeySetView<Char, Boolean> = ConcurrentHashMap.newKeySet<Char>()
         val standardisedLetters: ConcurrentHashMap.KeySetView<String, Boolean> = ConcurrentHashMap.newKeySet<String>()
 
@@ -416,7 +537,6 @@ class GuessService(
             return (0 until size).forEach { decrypted.set(it, value) }
         }
 
-        val startTime: LocalDateTime = LocalDateTime.now()
         var lastPlayedTime: LocalDateTime = startTime
 
         var reminded: AtomicBoolean = AtomicBoolean(false)
@@ -468,11 +588,11 @@ class GuessService(
 
             val score = scores[index]
 
-            val uniqueChars = if (unicode) {
-                score.beatmapset.titleUnicode
+            val uniqueChars = (if (unicode) {
+                score.beatmapset.displayUnicodeTitle()
             } else {
                 score.beatmapset.title
-            }.toCharArray()
+            }).toCharArray()
                 .map { it.toString().standardised() }
                 .toSet()
 
@@ -604,8 +724,13 @@ class GuessService(
 
                     val titleRevealed = isFullyRevealed(s.title)
                     val unicodeRevealed = unicode && isFullyRevealed(s.titleUnicode)
+                    val aliasRevealed = s.aliases.orEmpty().any { alias ->
+                        alias.isNotBlank() &&
+                                alias.any { it.isLetterOrDigit() } &&
+                                isFullyRevealed(alias, includeUnicodeCharacters = true)
+                    }
 
-                    if (titleRevealed || unicodeRevealed) {
+                    if (titleRevealed || unicodeRevealed || aliasRevealed) {
                         rewards.set(i, reward(i))
                         decrypted.set(i, -1)
                         autoDecryptedIndices.add(i)
@@ -621,8 +746,11 @@ class GuessService(
             return true
         }
 
-        private fun isFullyRevealed(text: String): Boolean {
-            val validText = text.replace(Regex("[^a-zA-Z0-9]"), "")
+        private fun isFullyRevealed(text: String, includeUnicodeCharacters: Boolean = false): Boolean {
+            val validText = text.replace(
+                if (includeUnicodeCharacters) Regex("[^\\p{L}\\p{N}]") else Regex("[^a-zA-Z0-9]"),
+                ""
+            )
 
             if (validText.isEmpty()) return true
 
@@ -676,11 +804,10 @@ class GuessService(
 
                 val s = b.beatmapset
 
-                // 分别评估罗马音和原生 Unicode 标题
-                val statusT = evaluate(s.title, processedInput)
-                val statusU = evaluate(s.titleUnicode, processedInput)
-
-                val bestStatus = maxOf(statusT, statusU)
+                // 罗马音标题、Unicode 标题和别名都算作可猜中的标题
+                val bestStatus = s.guessableTitles()
+                    .map { evaluate(it, processedInput) }
+                    .maxOrNull() ?: GuessResultStatus.NOT_CLOSE
 
                 if (bestStatus != GuessResultStatus.NOT_CLOSE) {
                     matchResults.add(i to bestStatus)
@@ -759,9 +886,10 @@ class GuessService(
                 if (isDecrypted) return@mapIndexedNotNull null
 
                 val s = score.beatmapset
-                // 检查标题或原名中是否包含玩家输入的那个标记
-                val hasMark = s.title.contains(matchedMark, ignoreCase = true) ||
-                        s.titleUnicode.contains(matchedMark, ignoreCase = true)
+                // 检查标题、原名或别名中是否包含玩家输入的那个标记
+                val hasMark = s.guessableTitles().any {
+                    it.contains(matchedMark, ignoreCase = true)
+                }
 
                 if (hasMark) index + 1 else null
             }
@@ -786,13 +914,27 @@ class GuessService(
                 val score = scores[i]
 
                 if (decrypted[i] < 0) {
+                    val set = score.beatmapset
+
                     val decrypt = if (unicode) {
-                        score.beatmapset.artistUnicode + " - " + score.beatmapset.titleUnicode
+                        set.artistUnicode + " - " + set.displayUnicodeTitleForText()
                     } else {
-                        score.beatmapset.artist + " - " + score.beatmapset.title
+                        set.artist + " - " + set.title
                     }
 
-                    builder.append("${i + 1}: ").append(decrypt).append('\n')
+                    builder.append("${i + 1}: ").append(decrypt)
+
+                    // 绘图模块失效时，保底文字里的已猜出歌曲需要展示它的全部别名。
+                    // 别名可能包含违禁词，展示前统一和谐。
+                    val aliases = set.aliases.orEmpty()
+                        .filter { it.isNotBlank() }
+                        .map { RestrictWordUtil.harmonize(it) }
+
+                    if (aliases.isNotEmpty()) {
+                        builder.append(" ｜ 别名：").append(aliases.joinToString("、"))
+                    }
+
+                    builder.append('\n')
                 } else {
                     val artist = if (this.artist) {
                         if (unicode) {
@@ -807,7 +949,7 @@ class GuessService(
                     builder.append("${i + 1}: ").append(artist)
 
                     val title = if (unicode) {
-                        score.beatmapset.titleUnicode
+                        score.beatmapset.displayUnicodeTitle()
                     } else {
                         score.beatmapset.title
                     }.let { encrypt(it) }
@@ -831,7 +973,7 @@ class GuessService(
                             "beatmapset" to mapOf(
                                 "id" to s.beatmapsetID,
                                 "title" to encrypt(s.title),
-                                "title_unicode" to encrypt(s.titleUnicode),
+                                "title_unicode" to encrypt(s.displayUnicodeTitle()),
                                 "artist" to encrypt(s.artist),
                                 "artist_unicode" to encrypt(s.artistUnicode),
                                 "creator" to encrypt(s.creator),
@@ -850,7 +992,17 @@ class GuessService(
 
                         )
                     } else {
-                        score
+                        if (s.aliases != null) {
+                            // 别名只通过 title_unicode 的位置展示，不让 yumu-image
+                            // 的通用别名逻辑再显示一次；解密后直接展示完整别名。
+                            val displaySet = s.copy(
+                                titleUnicode = s.displayUnicodeTitle(),
+                                aliases = null,
+                            )
+                            score.copyForRender(displaySet)
+                        } else {
+                            score
+                        }
                     }
                 },
                 "letters" to revealedLetters.toSet(),
@@ -1001,8 +1153,15 @@ class GuessService(
 
                 beatmapApiService.applyBeatmapExtend(selected)
                 calculateApiService.applyStarToScores(selected)
+                beatmapApiService.applyAlias(selected)
 
-                val game = GuessGame(param.user, selected, event = event, artist = false, unicode = false)
+                val game = GuessGame(
+                    param.user, selected,
+                    event = event,
+                    artist = false,
+                    unicode = false,
+                    mode = param.mode,
+                )
 
                 val maybePrevious = CURRENT_GAMES.putIfAbsent(groupID, game)
 
@@ -1088,16 +1247,19 @@ class GuessService(
             val b = game.scores[r]
             val set = b.beatmapset
 
-            val title = if (game.unicode) set.titleUnicode else set.title
+            val displayUnicode = set.displayUnicodeTitle()
+            val textUnicode = set.displayUnicodeTitleForText()
 
-            val additional = if (set.title.compareSimilarity(set.titleUnicode) < SIMILARITY_THRESHOLD) {
+            val title = if (game.unicode) displayUnicode else set.title
+
+            val additional = if (set.title.compareSimilarity(textUnicode) < SIMILARITY_THRESHOLD) {
                 " (${set.title})"
             } else {
                 ""
             }
 
             val decrypt =
-                "${set.artistUnicode} - ${set.titleUnicode}" + additional
+                "${set.artistUnicode} - $textUnicode" + additional
 
             reply.append("#${r + 1}: $decrypt")
 
@@ -1157,7 +1319,7 @@ class GuessService(
                 { scoreApiService.getBestScores(userID, mode.data!!) },
             )
 
-            return GuessParam.GuessStartParam(user, scores)
+            return GuessParam.GuessStartParam(user, scores, mode = mode.data.orElse(user.mode))
         } else {
 
             val user = runCatching {
@@ -1176,7 +1338,7 @@ class GuessService(
 
             val scores = scoreApiService.getBestScores(user.userID, mode.data!!)
 
-            return GuessParam.GuessStartParam(user, scores)
+            return GuessParam.GuessStartParam(user, scores, mode = mode.data.orElse(user.mode))
         }
     }
 
@@ -1245,7 +1407,9 @@ class GuessService(
             game.event.replyGuess(game, text)
         }
 
-        CURRENT_GAMES.remove(this.subject.contactID)
+        if (CURRENT_GAMES.remove(this.subject.contactID, game)) {
+            onGameFinished(game)
+        }
 
         // 没猜出，或是根本没猜的就不放进去了
         return if (decryptedSetIDs.isNotEmpty()) {
@@ -1269,5 +1433,263 @@ class GuessService(
         param: GuessParam
     ): MessageChain? {
         return null
+    }
+
+    /**
+     * 停机开始时立即启动猜歌的重启通知，不等待快照/清理流程。
+     */
+    @EventListener(ContextClosedEvent::class)
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    fun startRebootNotification() {
+        if (!rebootNotificationStarted.compareAndSet(false, true)) return
+
+        Thread.ofVirtual().name("guess-reboot-notify").start {
+            try {
+                runBlocking { stopAllGamesFromReboot() }
+                rebootNotification.complete(null)
+            } catch (e: Throwable) {
+                log.warn("猜歌停机通知发送失败: {}", e.message ?: e::class.java.simpleName)
+                rebootNotification.complete(null)
+            }
+        }
+    }
+
+    /**
+     * 等待停机通知发送完成。
+     *
+     * 通知在 [startRebootNotification] 已经开始；这里只负责在容器关闭前等它结束。
+     */
+    fun awaitRebootNotification(timeoutMillis: Long) {
+        startRebootNotification()
+
+        try {
+            rebootNotification.get(timeoutMillis, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            log.warn("猜歌停机通知等待超时")
+        }
+    }
+
+    override fun pause(current: RecoverableService): Recoverable? {
+        return buildSnapshot(CURRENT_GAMES.entries.toList())
+    }
+
+    /**
+     * 把仍在运行的一组猜歌压缩成停机快照。
+     *
+     * [entries] 只会传入属于同一个 Recoverable 记录的猜歌，供部分任务结束时刷新使用。
+     */
+    private fun buildSnapshot(entries: Collection<Map.Entry<Long, GuessGame>>): Recoverable? {
+        if (entries.isEmpty()) return null
+
+        val games = entries.map { (groupID, game) ->
+            GuessGameSnapshot(
+                groupID = groupID,
+                botID = game.event.bot?.getBotID(),
+                senderID = game.event.sender.contactID,
+                senderName = game.event.sender.name,
+                userID = game.user.userID,
+                username = game.user.username,
+                mode = game.mode.modeValue,
+                scoreIDs = game.scores.map { it.scoreID },
+                beatmapIDs = game.scores.map { it.beatmapID },
+                artist = game.artist,
+                unicode = game.unicode,
+                revealedLetters = game.revealedLetters.joinToString(""),
+                standardisedLetters = game.standardisedLetters.toList(),
+                decrypted = game.getAllDecrypted(),
+                rewards = List(game.scores.size) { game.rewards.get(it) },
+                results = game.getAllResults(),
+                startTime = game.startTime.toEpochMillis(),
+                lastPlayedTime = game.lastPlayedTime.toEpochMillis(),
+                reminded = game.reminded.get(),
+            )
+        }
+
+        val earliest = games.map { it.startTime }.filter { it > 0L }.minOrNull()
+
+        return Recoverable(
+            time = earliest?.toLocalDateTime() ?: LocalDateTime.now(),
+            expire = 30.minutes.inWholeSeconds,
+            param = JacksonUtil.toJson(GuessState(games)),
+        )
+    }
+
+    /**
+     * 猜歌自然结束（猜完、手动结束、超时）后同步 Recoverable 记录。
+     *
+     * 同一个快照里还有别的猜歌在运行时，只刷新 param 去掉已经结束的猜歌；
+     * 最后一个猜歌也结束时把记录标记为 FINISHED，避免下次启动把它恢复回来。
+     */
+    private fun onGameFinished(game: GuessGame) {
+        val taskID = game.recoverableID ?: return
+
+        synchronized(recoverableLock) {
+            if (taskID !in managedRecoverableIDs) return@synchronized
+
+            val remaining = CURRENT_GAMES.entries.filter { it.value.recoverableID == taskID }
+            if (remaining.isEmpty()) {
+                recoverableManager.finish(taskID)
+                managedRecoverableIDs.remove(taskID)
+            } else {
+                val snapshot = buildSnapshot(remaining) ?: return@synchronized
+                recoverableManager.updateSnapshot(taskID, snapshot)
+            }
+        }
+    }
+
+    override fun targetGroups(recoverable: Recoverable): Set<Long> {
+        val state = recoverable.param
+            ?.let { JacksonUtil.parseObject<GuessState>(it) }
+            ?: return emptySet()
+
+        return state.games.map { it.groupID }.toSet()
+    }
+
+    override fun resume(recoverable: Recoverable): RecoverableResumeResult {
+        val state = recoverable.param
+            ?.let { JacksonUtil.parseObject<GuessState>(it) }
+            ?: return RecoverableResumeResult.RETRY
+        if (state.games.isEmpty()) return RecoverableResumeResult.FINISHED
+
+        // 先构造出全部猜歌，全部成功后再一起放进 CURRENT_GAMES。
+        // 这样可以避免部分恢复后重试时重复恢复，也不会对未恢复的任务误写快照。
+        val pending = mutableListOf<Pair<Long, GuessGame>>()
+
+        for (snapshot in state.games) {
+            val existing = CURRENT_GAMES[snapshot.groupID]
+            if (existing != null) {
+                log.warn("猜歌恢复：群 {} 已经有进行中的猜歌，跳过", snapshot.groupID)
+                continue
+            }
+
+            val event = RecoverableService.restoreGroupMessageEvent(
+                botContainer = botContainer,
+                botID = snapshot.botID,
+                groupID = snapshot.groupID,
+                senderID = snapshot.senderID.takeIf { it > 0L } ?: snapshot.userID,
+                senderName = snapshot.senderName,
+            )
+            if (event == null) {
+                log.debug("猜歌恢复：等待机器人或群聊，groupID={}", snapshot.groupID)
+                continue
+            }
+
+            val mode = snapshot.mode.toOsuMode()
+
+            val user = try {
+                userApiService.getOsuUser(snapshot.userID, mode)
+            } catch (e: Exception) {
+                log.warn("猜歌恢复：获取用户失败 {}，使用最小用户信息", snapshot.userID, e)
+                OsuUser(snapshot.userID).apply {
+                    username = snapshot.username
+                    defaultMode = mode
+                }
+            }
+
+            val bestScores = try {
+                scoreApiService.getBestScores(snapshot.userID, mode)
+            } catch (e: Exception) {
+                log.warn("猜歌恢复：获取玩家 BP 失败 {}", snapshot.userID, e)
+                continue
+            }
+
+            val byScoreID = bestScores.associateBy { it.scoreID }
+            val byBeatmapID = bestScores.associateBy { it.beatmapID }
+
+            val scores = snapshot.scoreIDs.mapIndexed { index, scoreID ->
+                byScoreID[scoreID] ?: byBeatmapID[snapshot.beatmapIDs.getOrNull(index) ?: -1L]
+            }
+
+            if (scores.any { it == null }) {
+                log.warn(
+                    "猜歌恢复：部分 BP 已不存在，groupID={}, userID={}",
+                    snapshot.groupID, snapshot.userID,
+                )
+                continue
+            }
+
+            val selected = scores.filterNotNull()
+
+            if (selected.size != snapshot.decrypted.size ||
+                selected.size != snapshot.rewards.size ||
+                selected.size != snapshot.results.size
+            ) {
+                log.warn("猜歌恢复：快照数据长度不匹配，groupID={}", snapshot.groupID)
+                continue
+            }
+
+            runCatching { beatmapApiService.applyBeatmapExtend(selected) }
+                .onFailure { log.warn("猜歌恢复：补全谱面失败", it) }
+
+            runCatching { calculateApiService.applyStarToScores(selected) }
+                .onFailure { log.warn("猜歌恢复：计算星数失败", it) }
+            runCatching { beatmapApiService.applyAlias(selected) }
+                .onFailure { log.warn("猜歌恢复：应用别名失败", it) }
+
+            val startTime = snapshot.startTime.takeIf { it > 0L }?.toLocalDateTime()
+                ?: LocalDateTime.now()
+
+            val game = GuessGame(
+                user = user,
+                scores = selected,
+                event = event,
+                artist = snapshot.artist,
+                unicode = snapshot.unicode,
+                mode = mode,
+                startTime = startTime,
+            )
+
+            snapshot.revealedLetters.forEach { game.revealedLetters.add(it) }
+            game.standardisedLetters.addAll(snapshot.standardisedLetters)
+
+            snapshot.decrypted.forEachIndexed { index, value -> game.decrypted.set(index, value) }
+            snapshot.rewards.forEachIndexed { index, value -> game.rewards.set(index, value) }
+            snapshot.results.forEachIndexed { index, value -> game.results.set(index, value) }
+
+            game.lastPlayedTime = snapshot.lastPlayedTime.takeIf { it > 0L }?.toLocalDateTime()
+                ?: startTime
+            game.reminded.set(snapshot.reminded)
+
+            pending.add(snapshot.groupID to game)
+        }
+
+        if (pending.size != state.games.size) return RecoverableResumeResult.RETRY
+
+        val inserted = mutableListOf<Pair<Long, GuessGame>>()
+        for ((groupID, game) in pending) {
+            if (CURRENT_GAMES.putIfAbsent(groupID, game) != null) {
+                inserted.forEach { (gid, g) -> CURRENT_GAMES.remove(gid, g) }
+                log.warn("猜歌恢复：群 {} 已经有进行中的猜歌，回滚本次恢复", groupID)
+                return RecoverableResumeResult.RETRY
+            }
+            inserted.add(groupID to game)
+        }
+
+        inserted.forEach { (_, game) -> game.recoverableID = recoverable.id }
+        log.info("猜歌恢复：成功恢复 {}/{} 个任务", inserted.size, state.games.size)
+
+        val taskID = recoverable.id ?: return RecoverableResumeResult.RESUMED
+        synchronized(recoverableLock) {
+            val remaining = buildSnapshot(
+                CURRENT_GAMES.entries.filter { it.value.recoverableID == taskID }
+            )
+            if (remaining == null) {
+                return RecoverableResumeResult.FINISHED
+            }
+            if (remaining.param != recoverable.param) {
+                recoverableManager.updateSnapshot(taskID, remaining)
+            }
+            managedRecoverableIDs.add(taskID)
+        }
+
+        return RecoverableResumeResult.RESUMED
+    }
+
+    private fun LocalDateTime.toEpochMillis(): Long {
+        return atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }
+
+    private fun Long.toLocalDateTime(): LocalDateTime {
+        return LocalDateTime.ofInstant(Instant.ofEpochMilli(this), ZoneId.systemDefault())
     }
 }

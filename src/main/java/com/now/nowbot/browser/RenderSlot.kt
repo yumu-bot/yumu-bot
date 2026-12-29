@@ -5,6 +5,7 @@ import com.microsoft.playwright.options.LoadState
 import com.microsoft.playwright.options.ScreenshotType
 import com.microsoft.playwright.options.WaitUntilState
 import com.now.nowbot.config.BrowserConfig
+import dev.matrixlab.webp4j.WebPCodec
 import org.slf4j.LoggerFactory
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -14,6 +15,7 @@ import java.time.format.DateTimeFormatter
 import java.util.*
 import java.util.concurrent.*
 import java.util.function.Predicate
+import javax.imageio.ImageIO
 
 internal class RenderSlot(
     private val slotIndex: Int,
@@ -24,14 +26,24 @@ internal class RenderSlot(
         private val DUMP_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")
     }
 
-    val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "html-renderer-slot-$slotIndex").apply { isDaemon = true }
-    }
-
     private var playwright: Playwright? = null
     private var browser: Browser? = null
     private var context: BrowserContext? = null
     private var page: Page? = null
+
+    val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread({
+            try {
+                runnable.run()
+            } finally {
+                // shutdownNow 可能丢弃排队的清理任务, Playwright 仍须由所属线程关闭.
+                if (playwright != null) {
+                    Thread.interrupted()
+                    closeResources()
+                }
+            }
+        }, "html-renderer-slot-$slotIndex").apply { isDaemon = true }
+    }
 
     fun execute(html: String, options: ScreenshotOptions): ByteArray {
         val startedAt = System.nanoTime()
@@ -175,19 +187,28 @@ internal class RenderSlot(
     }
 
     private fun capture(page: Page, options: ScreenshotOptions, deadline: RenderDeadline): ByteArray {
-        val screenshotOptions = Page.ScreenshotOptions()
-            .setFullPage(options.fullPage)
-            .setOmitBackground(options.omitBackground)
-            .setType(options.format)
-            .setTimeout(deadline.timeout("截图"))
-
-        if (options.format == ScreenshotType.JPEG || options.format == ScreenshotType.WEBP) {
-            screenshotOptions.setQuality(options.jpegQuality)
+        fun screenshot(format: ScreenshotType): ByteArray {
+            val screenshotOptions = Page.ScreenshotOptions()
+                .setFullPage(options.fullPage)
+                .setOmitBackground(options.omitBackground)
+                .setType(format)
+                .setTimeout(deadline.timeout("截图"))
+            if (format != ScreenshotType.PNG) {
+                screenshotOptions.setQuality(options.jpegQuality)
+            }
+            return page.screenshot(screenshotOptions)
         }
+
         return try {
-            page.screenshot(screenshotOptions)
+            screenshot(options.format)
         } catch (e: PlaywrightException) {
-            throw RenderException("截图失败: ${e.message}", e)
+            if (options.format != ScreenshotType.WEBP || !WebPCodec.isAvailable()) {
+                throw RenderException("截图失败: ${e.message}", e)
+            }
+            log.warn("WebP 截图失败, 改用 PNG 转码: {}", e.message)
+            val image = ImageIO.read(screenshot(ScreenshotType.PNG).inputStream())
+                ?: throw RenderException("无法解码 PNG 截图", e)
+            WebPCodec.encodeImage(image, options.jpegQuality.toFloat(), false, false)
         }
     }
 

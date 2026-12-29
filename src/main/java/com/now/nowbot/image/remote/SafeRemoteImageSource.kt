@@ -3,8 +3,10 @@ package com.now.nowbot.image.remote
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import com.github.benmanes.caffeine.cache.Ticker
+import com.now.nowbot.config.BeatmapMirrorConfig
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.resource.RenderResourceMediaTypes
+import com.now.nowbot.util.JacksonUtil
 import okhttp3.HttpUrl
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -28,15 +30,15 @@ class SafeRemoteImageSource internal constructor(
     private val permits: Semaphore,
 ) : RemoteImageSource {
     @Autowired
-    constructor(config: RemoteImageConfig) : this(
+    constructor(config: RemoteImageConfig, mirror: BeatmapMirrorConfig) : this(
         config,
-        OkHttpRemoteImageTransport(config),
+        OkHttpRemoteImageTransport(config, mirror),
         Ticker.systemTicker(),
         { System.nanoTime() },
         Semaphore(config.maxConcurrentRequests),
     )
 
-    private val urlPolicy = RemoteImageUrlPolicy()
+    private val urlPolicy = RemoteImageUrlPolicy(config)
 
     private val cache: Cache<String, ByteArray> = Caffeine.newBuilder()
         .expireAfterWrite(Duration.ofMillis(config.cacheTtlMillis))
@@ -46,15 +48,26 @@ class SafeRemoteImageSource internal constructor(
         .executor { command -> command.run() }
         .build()
 
-    override fun read(url: String): ByteArray? {
+    override fun read(url: String): ByteArray? = readAsset(url, useCache = true)
+
+    override fun readAsset(url: String, useCache: Boolean): ByteArray? {
         val target = urlPolicy.parse(url) ?: return null
-        val key = target.toString()
-        cachedCopy(key)?.let { return it }
+        return fetch(if (useCache) target.toString() else null) { load(target) }
+    }
+
+    override fun readDiffBackground(bid: Long): ByteArray? {
+        if (bid <= 0) return null
+        return fetch("diff-bg:$bid") { loadDiffBackground(bid) }
+    }
+
+    private fun fetch(key: String?, loader: () -> ByteArray?): ByteArray? {
+        if (key != null) cachedCopy(key)?.let { return it }
 
         if (!acquirePermit()) return null
         try {
+            if (key == null) return loader()
             cachedCopy(key)?.let { return it }
-            val bytes = cache.get(key) { _ -> load(target) ?: NOT_FOUND }
+            val bytes = cache.get(key) { _ -> loader() ?: NOT_FOUND }
             if (bytes === NOT_FOUND) {
                 // Caffeine 不缓存 null；用哨兵避免负缓存，并在返回前按值移除。
                 cache.asMap().remove(key, NOT_FOUND)
@@ -91,6 +104,43 @@ class SafeRemoteImageSource internal constructor(
     } catch (e: InterruptedException) {
         Thread.currentThread().interrupt()
         false
+    }
+
+    private fun loadDiffBackground(bid: Long): ByteArray? {
+        val bytes = try {
+            transport.executeDiffBackground(bid, minOf(config.callTimeoutMillis, 2_000L))?.use { response ->
+                if (response.statusCode != 200) return null
+                val data = readBody(response) ?: return null
+                val type = RenderResourceMediaTypes.detect(data)
+                if (type != null) {
+                    return data.takeIf { type.subtype != "svg+xml" && isAllowedContentType(response.contentType) }
+                }
+                data
+            } ?: return null
+        } catch (e: IOException) {
+            log.debug("谱面背景请求失败: bid={}, error={}", bid, e.javaClass.simpleName)
+            return null
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        if (bytes.size > 64 * 1024) return null
+        val text = bytes.toString(Charsets.UTF_8).trim()
+        val target = urlPolicy.parse(text) ?: try {
+            findBackgroundUrl(JacksonUtil.mapper.readValue(text, Any::class.java))
+        } catch (_: RuntimeException) {
+            null
+        }
+        return target?.let { load(it) }
+    }
+
+    private fun findBackgroundUrl(value: Any?, depth: Int = 0): HttpUrl? {
+        if (value is String) return urlPolicy.parse(value)
+        if (depth > 4) return null
+        return when (value) {
+            is Map<*, *> -> BACKGROUND_KEYS.firstNotNullOfOrNull { findBackgroundUrl(value[it], depth + 1) }
+            is List<*> -> value.firstNotNullOfOrNull { findBackgroundUrl(it, depth + 1) }
+            else -> null
+        }
     }
 
     private fun load(start: HttpUrl): ByteArray? {
@@ -137,14 +187,16 @@ class SafeRemoteImageSource internal constructor(
 
     private fun readImage(response: RemoteImageResponse): ByteArray? {
         if (!isAllowedContentType(response.contentType)) return null
-        if (response.contentLength > config.maxImageBytes) return null
-        val body = response.body ?: return null
-        val bytes = readLimited(body, config.maxImageBytes) ?: return null
-        if (bytes.isEmpty()) return null
-
+        val bytes = readBody(response) ?: return null
         val mediaType = RenderResourceMediaTypes.detect(bytes) ?: return null
         if (mediaType.subtype.equals("svg+xml", ignoreCase = true)) return null
         return bytes
+    }
+
+    private fun readBody(response: RemoteImageResponse): ByteArray? {
+        if (response.contentLength > config.maxImageBytes) return null
+        val body = response.body ?: return null
+        return readLimited(body, config.maxImageBytes)?.takeIf { it.isNotEmpty() }
     }
 
     private fun readLimited(body: InputStream, limit: Long): ByteArray? {
@@ -185,6 +237,10 @@ class SafeRemoteImageSource internal constructor(
 
     private companion object {
         private const val CACHE_ENTRY_OVERHEAD_BYTES = 128L
+        private val BACKGROUND_KEYS = listOf(
+            "background", "background_url", "bg", "bg_url", "url", "path", "image", "image_url",
+            "cover", "fullsize", "data", "result",
+        )
         private val log = LoggerFactory.getLogger(SafeRemoteImageSource::class.java)
         private val NOT_FOUND = ByteArray(0)
     }

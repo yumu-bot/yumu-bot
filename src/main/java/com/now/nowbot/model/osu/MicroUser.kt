@@ -17,7 +17,7 @@ import java.time.format.DateTimeFormatterBuilder
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY) //扫描非public的值并注入
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-class MicroUser: Comparable<MicroUser>, IDUser {
+class MicroUser: Comparable<MicroUser>, IDUser, UserProfile {
     @JsonProperty("avatar_url")
     var avatarUrl: String? = null
 
@@ -88,7 +88,7 @@ class MicroUser: Comparable<MicroUser>, IDUser {
     var groups: List<UserGroup> = listOf()
 
     @JsonProperty("statistics")
-    var statistics: Statistics? = null
+    override var statistics: Statistics? = null
 
     // 只有 getUsers包含
     @JsonProperty("statistics_rulesets")

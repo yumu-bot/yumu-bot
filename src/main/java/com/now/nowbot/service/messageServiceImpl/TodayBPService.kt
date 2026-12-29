@@ -23,6 +23,7 @@ import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
 import com.now.nowbot.util.StringUtil.asConditions
@@ -56,7 +57,8 @@ class TodayBPService(
         val scores: Map<Int, LazerScore>,
         val filteredCount: Int = 0,
         val isToday: Boolean = true,
-        val isCompact: Boolean = false
+        val isCompact: Boolean = false,
+        val newbieFilteredCount: Int = 0,
     )
 
     @Throws(Throwable::class)
@@ -202,9 +204,18 @@ class TodayBPService(
             throw NoSuchElementException.TodayBestScoreFiltered(user.username)
         }
 
+        val newbieFiltered = restrict.filterForNewbieGroup(event, filteredScores)
+
+        if (newbieFiltered.scores.isEmpty()) {
+            throw NoSuchElementException.TodayBestScoreFilteredNewbie(user.username, newbieFiltered.filteredCount)
+        }
+
         val historyUser = infoDao.getHistoryUser(user)
 
-        return TodayBPParam(user, historyUser, mode.data!!, filteredScores, dataMap.size - filteredScores.size, isToday, isCompact)
+        return TodayBPParam(
+            user, historyUser, mode.data!!, newbieFiltered.scores,
+            dataMap.size - filteredScores.size, isToday, isCompact, newbieFiltered.filteredCount
+        )
     }
 
 //    fun TodayBPParam.asyncImage() {
@@ -212,7 +223,7 @@ class TodayBPService(
 //    }
 
     fun TodayBPParam.getMessageChain(): MessageChain {
-        return try {
+        val message = try {
             if (scores.size > 1) {
                 val ranks = scores.keys
                 val ss = scores.values
@@ -236,10 +247,14 @@ class TodayBPService(
 
                 MessageChain(imageService.getPanel(body, "E5"))
             }
+        } catch (e: NetworkException) {
+            log.info("今日最好成绩：渲染失败，回退到文字成绩（{}）", e.code)
+            getUUMessageChain()
         } catch (e: Exception) {
             log.error(e.message)
-            return getUUMessageChain()
+            getUUMessageChain()
         }
+        return restrict.appendNewbieFilteredTip(message, newbieFilteredCount)
     }
     private fun TodayBPParam.getUUMessageChain(): MessageChain {
         return if (scores.size > 1) {

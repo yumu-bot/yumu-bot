@@ -121,7 +121,9 @@ class SBScoreApiImpl(private val base: SBBaseService): SBScoreApiService {
                 403 -> throw NetworkException.ScoreException.Forbidden()
                 404 -> throw NetworkException.ScoreException.NotFound()
                 408 -> throw NetworkException.ScoreException.RequestTimeout()
-                422 -> throw NetworkException.UserException.UnprocessableEntity()
+                422 -> throw NetworkException.ScoreException.UnprocessableEntity()
+                500 -> throw NetworkException.ScoreException.InternalServerError()
+                502 -> throw NetworkException.ScoreException.BadGateway()
                 503 -> throw NetworkException.ScoreException.ServiceUnavailable()
                 504 -> throw NetworkException.ScoreException.GatewayTimeout()
 

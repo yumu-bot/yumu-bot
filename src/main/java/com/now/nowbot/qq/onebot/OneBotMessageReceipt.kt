@@ -14,7 +14,7 @@ class OneBotMessageReceipt private constructor() : MessageReceipt() {
     var contact: Contact? = null
 
     override fun recall() {
-        bot?.deleteMsg(messageID) ?: return
+        bot?.deleteMsg(messageID)
     }
 
     override fun recallIn(time: Long) {

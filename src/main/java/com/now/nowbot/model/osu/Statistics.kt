@@ -72,6 +72,20 @@ open class Statistics : Cloneable {
     @JsonProperty("global_rank_percent")
     var globalRankPercent: Double? = null
 
+    @JsonProperty("global_rank_exp")
+    var globalRankExp: Long? = null
+
+    @JsonProperty("pp_exp")
+    var ppExp: Double? = null
+
+    @JsonProperty("rank")
+    var rank: Rank? = null
+
+    data class Rank(
+        @field:JsonProperty("country")
+        var country: Long? = null
+    )
+
     @JsonProperty("replays_watched_by_others")
     var replaysWatchedByOthers: Int = 0
 

@@ -2,7 +2,10 @@ package com.now.nowbot.service
 
 import com.now.nowbot.browser.RenderException
 import com.now.nowbot.entity.IDUser
+import com.now.nowbot.entity.UserProfileLite
 import com.now.nowbot.image.render.PanelRenderDispatcher
+import com.now.nowbot.mapper.UserProfileRepository
+import com.now.nowbot.model.YearSummary
 import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.LazerScore
@@ -13,25 +16,39 @@ import com.now.nowbot.util.command.REGEX_CRLF
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.util.IdentityHashMap
+import java.util.Optional
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeoutException
 
 @Service("NOWBOT_IMAGE")
 class ImageService(
     private val dispatcher: PanelRenderDispatcher,
+    private val userProfileRepository: UserProfileRepository
 ) {
     /**
      * @param name 面板的内部编号，并非功能编号
      */
     fun getPanel(body: Map<String, Any>, name: String): ByteArray {
-        return dispatch(name) { dispatcher.render(name, body) }
+        return getPanel(any = body, name = name)
     }
 
-    /**
-     * @param name 面板的内部编号，并非功能编号
-     */
     fun getPanel(any: Any?, name: String): ByteArray {
-        return dispatch(name) { dispatcher.render(name, any) }
+        return dispatch(name) { dispatcher.render(name, any, profilesFor(any)) }
+    }
+
+    fun getPanelYear(summary: YearSummary): List<ByteArray> {
+        if (summary.modes.isEmpty()) return emptyList()
+        throw NetworkException.RenderModuleException("年度总结多图渲染尚未接入.")
+    }
+
+    @Deprecated("Use getPanelA6")
+    fun getMarkdownImage(markdown: String): ByteArray = getMarkdownImage(markdown, 1500)
+
+    @Deprecated("Use getPanelA6")
+    fun getMarkdownImage(markdown: String, width: Int): ByteArray {
+        return dispatch("md") { dispatcher.renderMarkdown(markdown, width) }
     }
 
     /**
@@ -72,7 +89,7 @@ class ImageService(
      * @return 图片流
      */
     fun getPanelA6(user: OsuUser?, markdown: String, name: String, width: Int = 1840): ByteArray {
-        return dispatch("A6") { dispatcher.renderA6(user, markdown, name, width) }
+        return getPanel(mapOf("user" to user, "markdown" to markdown, "name" to name, "width" to width), "A6")
     }
 
     fun getPanelAlpha(vararg lines: String?): ByteArray {
@@ -80,11 +97,11 @@ class ImageService(
     }
 
     fun getPanelGamma(score: LazerScore): ByteArray {
-        return dispatch("Gamma") { dispatcher.renderGamma(score) }
+        return getPanel(score, "Gamma")
     }
 
     fun getPanelGamma(user: IDUser): ByteArray {
-        return dispatch("Gamma") { dispatcher.renderGamma(user) }
+        return getPanel(user, "Gamma")
     }
 
     fun getPanelGamma(user: OsuUser?, mode: OsuMode, my: PPMinus?): ByteArray {
@@ -117,6 +134,9 @@ class ImageService(
     }
 
     private fun mapRenderFailure(panel: String, error: Throwable): NetworkException.RenderModuleException {
+        val causes = generateSequence(error) { it.cause }.take(6).toList()
+        causes.filterIsInstance<CancellationException>().firstOrNull()?.let { throw it }
+        if (causes.any { it is InterruptedException }) Thread.currentThread().interrupt()
         log.error("渲染模块：面板 {} 渲染失败", panel, error)
         return when (error) {
             is TimeoutException -> NetworkException.RenderModuleException.GatewayTimeout()
@@ -127,7 +147,7 @@ class ImageService(
             -> NetworkException.RenderModuleException.BadRequest()
 
             is RenderException -> when {
-                isTimeout(error) -> NetworkException.RenderModuleException.GatewayTimeout()
+                causes.any(::isTimeout) -> NetworkException.RenderModuleException.GatewayTimeout()
                 error.cause is IllegalArgumentException || error.cause is IllegalStateException ->
                     NetworkException.RenderModuleException.BadRequest()
 
@@ -139,20 +159,43 @@ class ImageService(
     }
 
     private fun isTimeout(error: Throwable): Boolean {
-        var current: Throwable? = error
-        repeat(6) {
-            val cause = current ?: return false
-            if (cause is TimeoutException || cause is InterruptedException) return true
-            val message = cause.message
-            if (message != null && (message.contains("超时") || message.contains("timeout", ignoreCase = true))) {
-                return true
+        if (error is TimeoutException || error is InterruptedException) return true
+        val message = error.message ?: return false
+        return message.contains("超时") || message.contains("timeout", ignoreCase = true)
+    }
+
+    private fun profilesFor(body: Any?): Map<Any, UserProfileLite> {
+        // 只绑定顶层对象, 不让列表里同 ID 的另一份用户继承资料.
+        val profiles = IdentityHashMap<Any, UserProfileLite>()
+        fun attach(value: Any?) {
+            if (value == null) return
+            val id = when (value) {
+                is OsuUser -> value.userID
+                is LazerScore -> value.user.userID
+                else -> return
             }
-            current = cause.cause
+            if (id > 0) getCachedUserProfile(id)?.let { profiles[value] = it }
         }
-        return false
+        if (body is Map<*, *>) {
+            for ((key, value) in body) if (key is String) attach(value)
+        } else {
+            attach(body)
+        }
+        return profiles
+    }
+
+    private fun getCachedUserProfile(userId: Long): UserProfileLite? {
+        return USER_PROFILE_CACHE.computeIfAbsent(userId) { id ->
+            Optional.ofNullable(userProfileRepository.findTopById(id))
+        }.orElse(null)
     }
 
     companion object {
         private val log: Logger = LoggerFactory.getLogger(ImageService::class.java)
+        private val USER_PROFILE_CACHE = ConcurrentHashMap<Long, Optional<UserProfileLite>>()
+
+        fun evictUserProfileCache(userId: Long) {
+            USER_PROFILE_CACHE.remove(userId)
+        }
     }
 }

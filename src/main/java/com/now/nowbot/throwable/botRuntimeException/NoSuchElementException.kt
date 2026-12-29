@@ -4,10 +4,18 @@ import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.throwable.BotException
 import com.now.nowbot.throwable.TipsRuntimeException
 
+private fun newbieFilteredMessage(message: String, filteredCount: Int): String = """
+    $message
+    由于新人群超星限制，已过滤 $filteredCount 条成绩。
+""".trimIndent()
+
 open class NoSuchElementException(message: String?): TipsRuntimeException(message), BotException {
 
     class AnyBeatmapScore(name: String):
         NoSuchElementException("谱面 $name 有榜，但是奇异博士也没找到您的成绩。")
+
+    class NewbieGroupAnyBeatmapScore(name: Any):
+        NoSuchElementException("没有获取到您在谱面 $name 这个难度上的成绩。新人群内不会自动查询同一谱面集中的其他难度。")
 
     class Audio:
         NoSuchElementException("""
@@ -18,6 +26,9 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
 
     class Alias(title: Any = ""):
         NoSuchElementException("""「$title」下没有别名。""".trimIndent())
+
+    class BindUser(group: Any = ""):
+        NoSuchElementException("""没有找到群聊 $group 内的绑定玩家。""".trimIndent())
 
     class Beatmap(name: Any):
         NoSuchElementException("没有找到谱面 $name。")
@@ -43,11 +54,17 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
     class BeatmapScoreFiltered(name: Any):
         NoSuchElementException("没有找到您在谱面 $name 内符合条件的成绩。")
 
+    class PlayerBeatmapScoreFiltered(name: Any, username: String):
+        NoSuchElementException("没有找到玩家 $username 在谱面 $name 内符合条件的成绩。")
+
     class BeatmapScoreRange(name: Any):
         NoSuchElementException("没有找到您在谱面 $name 内所属范围的成绩。")
 
     class BestScore(name: String):
         NoSuchElementException("无法获取玩家 $name 的最好成绩...")
+
+    class BestScoreNewbie(name: String, filteredCount: Int):
+        NoSuchElementException(newbieFilteredMessage("无法获取玩家 $name 的最好成绩...", filteredCount))
 
     class BestScoreWithOffset(name: Any, offset: Int):
         NoSuchElementException("无法获取玩家 $name #$offset 之后的最好成绩...")
@@ -60,6 +77,9 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
 
     class BestScoreFiltered(name: Any):
         NoSuchElementException("无法获取玩家 $name 符合条件的最好成绩...")
+
+    class BestScoreFilteredNewbie(name: Any, filteredCount: Int):
+        NoSuchElementException(newbieFilteredMessage("无法获取玩家 $name 符合条件的最好成绩...", filteredCount))
 
     class BestScoreTheoretical:
         NoSuchElementException("您（选中）的最好成绩已经全是理论值了！")
@@ -97,6 +117,9 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
     class GroupBeatmapScoreFiltered(name: Any):
         NoSuchElementException("没有找到群内玩家在谱面 $name 内符合条件的成绩。")
 
+    class GroupPlayerFiltered(group: Any, mode: OsuMode):
+        NoSuchElementException("没有找到群聊 $group 在 ${mode.fullName} 模式内符合条件的玩家。")
+
     class Leaderboard:
         NoSuchElementException("这张谱面没有在线排行榜。")
 
@@ -133,11 +156,37 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
     class MaiVersion:
         NoSuchElementException("没有找到这个游戏版本。")
 
-    class Match:
-        NoSuchElementException("没有找到比赛。")
+    class Match(id: Any? = null):
+        NoSuchElementException(
+            if (id == null) "没有找到比赛。"
+            else "没有找到比赛 $id。\n请检查比赛编号是否正确、比赛记录是否过期！"
+        )
+
+    class Room(id: Any? = null):
+        NoSuchElementException(
+            if (id == null) "没有找到房间。"
+            else "没有找到房间 $id。\n请检查房间编号是否正确、房间记录是否过期！"
+        )
+
+    /**
+     * 纯数字的编号在旧版比赛和新版房间两边都没查到。
+     */
+    class MatchOrRoom(id: Any? = null):
+        NoSuchElementException(
+            if (id == null) "没有找到比赛和房间。"
+            else """
+            没有找到编号为 $id 的比赛，也没有找到同编号的房间。
+            请检查编号是否正确、记录是否已经过期！
+        """.trimIndent())
 
     class MatchRound:
         NoSuchElementException("没有找到比赛里的对局。")
+
+    class MatchRoundSelected(round: Any):
+        NoSuchElementException("没有找到比赛里的对局 $round。")
+
+    class MatchRoundKeyword:
+        NoSuchElementException("没有找到含有此关键字的对局...")
 
     class MostPlayed:
         NoSuchElementException("没有找到您的最多游玩谱面。")
@@ -145,11 +194,17 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
     class PassedScore(name: String, mode: OsuMode):
         NoSuchElementException("没有找到玩家 $name 在 ${mode.fullName} 模式内的最近通过成绩。")
 
+    class PassedScoreNewbie(name: String, mode: OsuMode, filteredCount: Int):
+        NoSuchElementException(newbieFilteredMessage("没有找到玩家 $name 在 ${mode.fullName} 模式内的最近通过成绩。", filteredCount))
+
     class PassedScoreWithOffset(name: Any, mode: OsuMode, offset: Int):
         NoSuchElementException("无法获取玩家 $name 在 ${mode.fullName} 内，#$offset 之后的最近通过成绩...")
 
     class PassedScoreFiltered(name: String, mode: OsuMode):
         NoSuchElementException("无法获取玩家 $name 在 ${mode.fullName} 模式内符合条件的最近通过成绩...")
+
+    class PassedScoreFilteredNewbie(name: String, mode: OsuMode, filteredCount: Int):
+        NoSuchElementException(newbieFilteredMessage("无法获取玩家 $name 在 ${mode.fullName} 模式内符合条件的最近通过成绩...", filteredCount))
 
     class PeriodBestScore(name: String, mode: OsuMode):
         NoSuchElementException("""
@@ -229,11 +284,17 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
     class RecentScore(name: String, mode: OsuMode):
         NoSuchElementException("没有找到玩家 $name 在 ${mode.fullName} 模式内的最近成绩。")
 
+    class RecentScoreNewbie(name: String, mode: OsuMode, filteredCount: Int):
+        NoSuchElementException(newbieFilteredMessage("没有找到玩家 $name 在 ${mode.fullName} 模式内的最近成绩。", filteredCount))
+
     class RecentScoreWithOffset(name: Any, mode: OsuMode, offset: Int):
         NoSuchElementException("无法获取玩家 $name 在 ${mode.fullName} 内，#$offset 之后的最近成绩...")
 
     class RecentScoreFiltered(name: String, mode: OsuMode):
         NoSuchElementException("无法获取玩家 $name 在 ${mode.fullName} 模式内符合条件的最近成绩...")
+
+    class RecentScoreFilteredNewbie(name: String, mode: OsuMode, filteredCount: Int):
+        NoSuchElementException(newbieFilteredMessage("无法获取玩家 $name 在 ${mode.fullName} 模式内符合条件的最近成绩...", filteredCount))
 
     class RecentMatchScore(name: String, matchID: Long):
         NoSuchElementException("""
@@ -302,6 +363,9 @@ open class NoSuchElementException(message: String?): TipsRuntimeException(messag
 
     class TodayBestScoreFiltered(name: Any):
         NoSuchElementException("无法获取玩家 $name 符合条件的今日最好成绩...")
+
+    class TodayBestScoreFilteredNewbie(name: Any, filteredCount: Int):
+        NoSuchElementException(newbieFilteredMessage("无法获取玩家 $name 符合条件的今日最好成绩...", filteredCount))
 
     class UserBeatmapset(type: String):
         NoSuchElementException("没有找到玩家的 $type 谱面。")

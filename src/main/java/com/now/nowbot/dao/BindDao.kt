@@ -511,6 +511,13 @@ class BindDao(
     }
 
     private fun refreshOldUserTokenOnce(userApiService: OsuUserApiService) {
+        // 刷新玩家令牌依赖机器人全局令牌（同一个 osu! OAuth 应用）。
+        // 每次任务执行时实时检查，获取不到就跳过本轮，避免无意义的重试和绑定降级。
+        if (!userApiService.isBotTokenAvailable()) {
+            log.warn("刷新用户令牌：当前没有可用的机器人全局令牌，跳过本轮刷新")
+            return
+        }
+
         val now = System.currentTimeMillis()
         var user = bindUserMapper.getEarliestBindUser(now)
         if (user != null) {

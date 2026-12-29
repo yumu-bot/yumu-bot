@@ -15,7 +15,7 @@ import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
 import com.now.nowbot.image.draw.RenderReport
-import com.now.nowbot.image.draw.mapBackground
+import com.now.nowbot.image.draw.diffBackground
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.resource.RenderResourceLease
 import com.now.nowbot.image.svg.Svg
@@ -62,7 +62,7 @@ object PanelE10 {
         background: String? = null,
     ): String {
         val score = param.score
-        val backgroundUrl = assets.resolveRef(background) ?: assets.mapBackground(score, "fullsize")
+        val backgroundUrl = assets.resolveRef(background) ?: assets.diffBackground(score, mustFull = true)
         var svg = """
             <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1920 1080">
                 <g id="Base">

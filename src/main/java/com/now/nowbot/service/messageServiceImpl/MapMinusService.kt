@@ -10,7 +10,7 @@ import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.LazerMod.Companion.getFinalRate
 import com.now.nowbot.model.osu.LazerMod.Companion.isAffectStarRating
 import com.now.nowbot.model.osu.LazerMod.Companion.toLazerMods
-import com.now.nowbot.model.skill.Skill6
+import com.now.nowbot.model.skill.SkillMania7
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.message.MessageChain.MessageChainBuilder
@@ -134,10 +134,10 @@ import kotlin.math.absoluteValue
             param.rate
         }
 
-        val mapMinus = Skill6(
-            file,
-            param.mode,
-            clockRate,
+        val mapMinus = SkillMania7(
+            file.getMania().apply {
+                this.clockRate = clockRate
+            },
         )
 
         // val type = SkillType.getType(mapMinus)
@@ -153,7 +153,8 @@ import kotlin.math.absoluteValue
             "beatmap" to map,
             "map_minus" to mapMinus,
             "type" to "null",//type.keys.first().name,
-            "type_percent" to 0//type.values.first()
+            "type_percent" to 0,//type.values.first(),
+            "version" to "v7"// 传给 panel B2，用于区分 SkillMania7 与 Skill6 的标题
         )
 
         return imageService.getPanel(body, "B2")

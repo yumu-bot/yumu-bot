@@ -1,11 +1,13 @@
 package com.now.nowbot.service.messageServiceImpl
 
 import com.now.nowbot.config.NewbieConfig
+import com.now.nowbot.dao.BindDao
 import com.now.nowbot.dao.PPMinusDao
 import com.now.nowbot.entity.PPMinusLite
 import com.now.nowbot.entity.ServiceCallStatistic
 import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.enums.OsuMode.*
+import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.model.ppminus.PPMinus
@@ -19,9 +21,11 @@ import com.now.nowbot.service.MessageService.DataValue
 import com.now.nowbot.service.messageServiceImpl.PPMinusService.PPMinusParam
 import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
+import com.now.nowbot.throwable.botRuntimeException.BindException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
+import com.now.nowbot.util.command.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -35,6 +39,8 @@ class PPMinusService(
     private val userApiService: OsuUserApiService,
     private val ppMinusDao: PPMinusDao,
     private val imageService: ImageService,
+    private val commandUtil: CommandUtil,
+    private val bindDao: BindDao,
     newbieConfig: NewbieConfig
 ) : MessageService<PPMinusParam>, TencentMessageService<PPMinusParam> {
 
@@ -47,9 +53,14 @@ class PPMinusService(
         val other: OsuUser?,
         val otherBests: List<LazerScore>?,
         val mode: OsuMode,
-        val version: Int = 4
+        val version: Int = 4,
+        val mySurrounding: List<PPMinusLite> = emptyList(),
+        val otherSurrounding: List<PPMinusLite> = emptyList(),
+        val myDelta: Int = 0,
+        val otherDelta: Int = 0,
+        val isSubset: Boolean = false,
     ) {
-        fun toMap(dao: PPMinusDao): Map<String, Any> {
+        fun toMap(): Map<String, Any> {
             when (version) {
                 2 -> {
                     val my: PPMinus
@@ -57,22 +68,14 @@ class PPMinusService(
 
                     if (isVs) {
                         val async = AsyncMethodExecutor.awaitPair(
-                            { getPPMinus2(me, myBests, dao) },
-                            { getPPMinus2(other!!, otherBests!!, dao) }
+                            { getPPMinus2(me, myBests) },
+                            { getPPMinus2(other!!, otherBests!!) }
                         )
                         my = async.first
                         others = async.second
                     } else {
-                        my = getPPMinus2(me, myBests, dao)
+                        my = getPPMinus2(me, myBests)
                         others = null
-                    }
-
-                    if (other != null) {
-                        if (other.userID == 17064371L) {
-                            customizePerformanceMinus(others, 999.99f)
-                        } else if (other.userID == 19673275L) {
-                            customizePerformanceMinus(others, 0f)
-                        }
                     }
 
                     val cardA1s = ArrayList<OsuUser>(2)
@@ -90,16 +93,19 @@ class PPMinusService(
                         "OVA" to my.value7,
                         "SAN" to my.value8
                     )
-                    val cardB2 = if (isVs) mapOf(
-                        "ACC" to others!!.value1,
-                        "PTT" to others.value2,
-                        "STA" to others.value3,
-                        (if (mode == MANIA) "PRE" else "STB") to others.value4,
-                        "EFT" to others.value5,
-                        "STH" to others.value6,
-                        "OVA" to others.value7,
-                        "SAN" to others.value8
-                    ) else null
+                    val cardB2 = if (isVs) {
+                        val values = getPPMinus2Values(other, others!!)
+                        mapOf(
+                            "ACC" to values[0],
+                            "PTT" to values[1],
+                            "STA" to values[2],
+                            (if (mode == MANIA) "PRE" else "STB") to values[3],
+                            "EFT" to values[4],
+                            "STH" to values[5],
+                            "OVA" to values[6],
+                            "SAN" to values[7]
+                        )
+                    } else null
 
                     val statistics: Map<String, Any> = mapOf("is_vs" to isVs, "mode_int" to mode.modeValue)
 
@@ -123,13 +129,13 @@ class PPMinusService(
 
                     if (isVs) {
                         val async = AsyncMethodExecutor.awaitPair(
-                            { getPPMinus4(me, myBests, dao) },
-                            { getPPMinus4(other!!, otherBests!!, dao) }
+                            { getPPMinus4(me, myBests, mySurrounding, myDelta) },
+                            { getPPMinus4(other!!, otherBests!!, otherSurrounding, otherDelta) }
                         )
                         my = async.first
                         others = async.second
                     } else {
-                        my = getPPMinus4(me, myBests, dao)
+                        my = getPPMinus4(me, myBests, mySurrounding, myDelta)
                         others = null
                     }
 
@@ -151,7 +157,9 @@ class PPMinusService(
                         )
                     val cardB1 = my.values.mapIndexed { i, it -> titles[i] to it }.toMap()
 
-                    val cardB2 = others?.values?.mapIndexed { i, it -> titles[i] to it }?.toMap()
+                    val cardB2 = others?.let { getPPMinus4Values(other, it) }
+                        ?.mapIndexed { i, it -> titles[i] to it }
+                        ?.toMap()
 
                     val statistics: Map<String, Any> = mapOf("is_vs" to (other != null), "mode_int" to mode.modeValue)
 
@@ -165,9 +173,7 @@ class PPMinusService(
                         "panel" to "PM4",
                     )
 
-                    if (other != null && other.userID == 17064371L) {
-                        body["others"] = List(others!!.values.size) { i -> titles[i] to 999 }.toMap()
-                    } else if (cardB2 != null) {
+                    if (cardB2 != null) {
                         body["others"] = cardB2
                     }
 
@@ -175,7 +181,7 @@ class PPMinusService(
                 }
 
                 else -> {
-                    val my = getPPMinus2(me, myBests, dao, -1)
+                    val my = getPPMinus2(me, myBests, -1)
 
                     val users = listOf(me)
 
@@ -294,86 +300,274 @@ class PPMinusService(
 
 
     fun PPMinusParam.getPPMImage(): ByteArray {
+        val prepared = prepare(this, ppMinusDao)
+
         return when (version) {
-            2, 4 -> imageService.getPanel(this.toMap(ppMinusDao), "B1")
-            else -> imageService.getPanel(this.toMap(ppMinusDao), "Gamma")
+            2, 4 -> imageService.getPanel(prepared.toMap(), "B1")
+            else -> imageService.getPanel(prepared.toMap(), "Gamma")
         }
     }
 
     private fun getParam(event: MessageEvent, matcher: Matcher, isVs: Boolean = false, version: Int = 4): PPMinusParam {
-        val inputMode = InstructionUtil.getMode(matcher)
+        val any: String = matcher.group(FLAG_ANY) ?: ""
 
-        val ids = UserIDUtil.get2UserID(event, matcher, inputMode, isVs)
+        // 新版解析只负责剥离玩家、模式、范围等入参；成绩条件不由 PP- 处理
+        val pipeline = StripPipeline(any)
+            .apply(OsuModeExtractor)
+            .apply(UserIDExtractor)
+            .apply(QQExtractor)
+            .apply(RangeExtractor)
+            .trim()
 
-        val me: OsuUser
-        val other: OsuUser?
-        val myBests: List<LazerScore>
-        val otherBests: List<LazerScore>?
-        val mode: OsuMode = if (version == -1) OSU else inputMode.data ?: OSU
+        val context = pipeline.context
 
-        val targetIDs = when {
-            ids.first != null && ids.second != null -> listOf(ids.first!!, ids.second!!)
-            ids.first != null && !isVs -> listOf(ids.first!!)
-            else -> emptyList()
-        }
+        restoreColonSeparatedNames(context)
 
-        if (targetIDs.isNotEmpty()) {
-            val results = if (targetIDs.size == 2) {
-                val async = AsyncMethodExecutor.awaitQuad(
-                    { userApiService.getOsuUser(targetIDs[0], mode) },
-                    { scoreApiService.getBestScores(targetIDs[0], mode, 0, 100) },
-                    { userApiService.getOsuUser(targetIDs[1], mode) },
-                    { scoreApiService.getBestScores(targetIDs[1], mode, 0, 100) }
-                )
+        val (meID, otherID) = resolveUserIDs(event, context, isVs)
 
-                listOf(async.first.first to async.first.second, async.second.first to async.second.second)
-            } else {
-                val async = AsyncMethodExecutor.awaitPair(
-                    { userApiService.getOsuUser(targetIDs[0], mode) },
-                    { scoreApiService.getBestScores(targetIDs[0], mode, 0, 100) }
-                )
+        val mode = if (version == -1) OSU else commandUtil.getMode(context, event, meID)
 
-                listOf(async.first to async.second)
-            }
+        val hasRange = context.exists(ExtractType.RANGE)
 
-            me = results[0].first
-            myBests = results[0].second
-            other = results.getOrNull(1)?.first
-            otherBests = results.getOrNull(1)?.second
+        val (offset, limit) = commandUtil.getRange(
+            context,
+            defaultOffset = 0,
+            defaultLimit = 100,
+            multiple = true,
+            max = 100,
+        )
 
+        val meAsync: Pair<OsuUser, List<LazerScore>>
+        val otherAsync: Pair<OsuUser?, List<LazerScore>?>
+
+        if (otherID != null) {
+            val async = AsyncMethodExecutor.awaitQuad(
+                { userApiService.getOsuUser(meID, mode) },
+                { scoreApiService.getBestScores(meID, mode, 0, 100) },
+                { userApiService.getOsuUser(otherID, mode) },
+                { scoreApiService.getBestScores(otherID, mode, 0, 100) },
+            )
+
+            meAsync = async.first
+            otherAsync = async.second
         } else {
-            val users = InstructionUtil.get2User(event, matcher, inputMode, isVs)
-
-            val m = if (version != -1) {
-                users.first().mode
-            } else mode
-
-            me = users.first()
-            myBests = scoreApiService.getBestScores(me.userID, m, 0, 100)
-
-            other = users.getOrNull(1)
-            otherBests = other?.let { scoreApiService.getBestScores(it.userID, mode, 0, 100) }
+            meAsync = AsyncMethodExecutor.awaitPair(
+                { userApiService.getOsuUser(meID, mode) },
+                { scoreApiService.getBestScores(meID, mode, 0, 100) },
+            )
+            otherAsync = null to null
         }
 
-        return PPMinusParam(other != null, me, myBests, other, otherBests, mode, version)
+        val me = meAsync.first
+        val myBests = sliceBests(me, meAsync.second, offset, limit)
+
+        val other = otherAsync.first
+        val otherBests = other?.let {
+            sliceBests(it, otherAsync.second.orEmpty(), offset, limit)
+        }
+
+        return PPMinusParam(
+            other != null, me, myBests, other, otherBests, mode, version,
+            isSubset = hasRange,
+        )
+    }
+
+    /**
+     * 新版入参的玩家解析。
+     *
+     * 只要给出两个玩家，无论是 PM 还是 PV、无论通过分隔符 / `vs` / 双 at，都按 VS 处理：
+     * - 同时 at 两位玩家时，直接取这两位玩家；
+     * - `玩家A, 玩家B` / `玩家A vs 玩家B` / `玩家A:玩家B` 等分隔符写法取两位玩家。
+     *
+     * 只有一个玩家时，PM 和 PV 语义不同：
+     * - PM：只查询这个玩家（`@` / `qq=` / `uid=` / 玩家名）；
+     * - PV：发送者自己和这个玩家比较；
+     * 没有指定玩家时查询发送者自己。
+     */
+    private fun resolveUserIDs(event: MessageEvent, context: StripContext, isVs: Boolean): Pair<Long, Long?> {
+        if (event.targets.size > 1) {
+            return resolveQQ(event.targets[0], event) to resolveQQ(event.targets[1], event)
+        }
+
+        if (context.exists(ExtractType.USER_ID) || context.exists(ExtractType.QQ) || event.hasAt()) {
+            val target = commandUtil.getUserID(context, event, onNull = { isMyself -> throwIfNotBound(isMyself) })
+                ?: throw NoSuchElementException.Player()
+
+            if (!isVs) return target to null
+
+            val self = getSelfUserID(event)
+            return if (self != null) self to target else target to null
+        }
+
+        val text = context.separatedText.trim()
+
+        if (text.isEmpty()) {
+            val self = getSelfUserID(event) ?: throwIfNotBound(true)
+            return self to null
+        }
+
+        val names = splitNames(text)
+
+        if (names.size >= 2) {
+            val first = resolveName(event, names[0])
+            val second = resolveName(event, names[1])
+
+            // 两个名字已经消费掉，剩下的残留内容不再参与解析
+            context.reset("")
+            return first to second
+        }
+
+        val target = commandUtil.getUserID(context, event, onNull = { isMyself -> throwIfNotBound(isMyself) })
+            ?: throw NoSuchElementException.Player()
+
+        if (isVs) {
+            val self = getSelfUserID(event)
+            if (self != null) return self to target
+        }
+
+        return target to null
+    }
+
+    /**
+     * `REGEX_SEPARATOR_NO_SPACE` 里的 `:` / `：` 也是双人分隔符，但 OsuModeExtractor 会先把
+     * `Alice:Bob` 里的 `:Bob` 当成模式。这里把「紧贴玩家名、且值不是合法模式」的冒号参数还原
+     * 成名字分隔符，这样 `!pv Alice:Bob +DT` 仍然可以按两位玩家处理。
+     */
+    private fun restoreColonSeparatedNames(context: StripContext) {
+        val modes = context[ExtractType.MODE]
+        if (modes.size != 1) return
+
+        val value = modes.single()
+        if (value.toOsuMode() != DEFAULT) return
+
+        val pattern = Regex("(\\S)[:：]\\s*${Regex.escape(value)}(?=\\s|$)")
+        if (!pattern.containsMatchIn(context.rawText)) return
+
+        context.extracted.remove(ExtractType.MODE.name)
+        context.reset(context.text.trimEnd() + ": " + value)
+    }
+
+    private fun splitNames(text: String): List<String> {
+        val vs = text.split(Regex("\\s+vs\\.?\\s+", RegexOption.IGNORE_CASE), limit = 2)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        if (vs.size == 2) return vs
+
+        return text.split(REGEX_SEPARATOR_NO_SPACE)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+    }
+
+    private fun resolveName(event: MessageEvent, name: String): Long {
+        val ctx = StripContext(name)
+        return commandUtil.getUserID(ctx, event, onNull = { isMyself -> throwIfNotBound(isMyself) })
+            ?: throw NoSuchElementException.Player()
+    }
+
+    private fun getSelfUserID(event: MessageEvent): Long? {
+        return bindDao.getBindFromQQOrNull(event.sender.contactID)?.userID
+    }
+
+    private fun resolveQQ(qq: Long, event: MessageEvent): Long {
+        if (qq < 0) return -qq
+        return bindDao.getBindFromQQOrNull(qq)?.userID ?: throwIfNotBound(qq == event.sender.contactID)
+    }
+
+    private fun throwIfNotBound(isMyself: Boolean): Nothing {
+        if (isMyself) throw BindException.NotBindException.YouNotBind()
+        throw BindException.NotBindException.UserNotBind()
+    }
+
+    /**
+     * PP- 只按范围对前 100 条 best 做切片，不使用 ScoreClassifier 筛选成绩。
+     * 没有范围时保持原始 bests 不变。
+     */
+    private fun sliceBests(
+        user: OsuUser,
+        bests: List<LazerScore>,
+        offset: Int,
+        limit: Int,
+    ): List<LazerScore> {
+        if (offset == 0 && limit >= bests.size) return bests
+
+        val selected = bests.drop(offset).take(limit)
+        if (selected.isEmpty()) throw NoSuchElementException.BestScoreFiltered(user.username)
+        return selected
     }
 
     companion object {
         private val log: Logger = LoggerFactory.getLogger(PPMinusService::class.java)
 
+        /**
+         * 抽取出来的存档逻辑，避免 getPPMinus2/4 内部再去碰 dao；
+         * 存档本身异步进行，失败不影响面板返回。
+         */
         @JvmStatic
-        fun getPPMinus2(user: OsuUser, bests: List<LazerScore>, ppMinusDao: PPMinusDao, version: Int = 2): PPMinus {
-            if (version != -1) {
-                if (user.statistics!!.playTime!! < 60 || user.statistics!!.playCount!! < 30) {
-                    throw NoSuchElementException.PlayerPlayWithMode(user.username, user.mode)
-                }
+        fun savePPMinus(param: PPMinusParam, ppMinusDao: PPMinusDao) {
+            // 按范围切出来的只是临时子集，不能覆盖玩家完整最好成绩算出来的快照
+            if (param.version == -1 || param.isSubset) return
+
+            fun save(user: OsuUser, bests: List<LazerScore>) {
+                if (user.statistics!!.playTime!! < 60 || user.statistics!!.playCount!! < 30) return
 
                 AsyncMethodExecutor.asyncRunnableExecute {
                     try {
                         ppMinusDao.savePPMinus(user, bests)
                     } catch (e: Exception) {
-                        log.error("PPM2：数据保存失败", e)
+                        log.error("PPM：数据保存失败", e)
                     }
+                }
+            }
+
+            save(param.me, param.myBests)
+            if (param.other != null && param.otherBests != null) {
+                save(param.other, param.otherBests)
+            }
+        }
+
+        /**
+         * 把 dao 相关的准备全部放在 toMap 之外完成：保存数据、查询 PPM4 的周边玩家。
+         * toMap 只负责拼装面板数据。
+         */
+        @JvmStatic
+        fun prepare(param: PPMinusParam, ppMinusDao: PPMinusDao): PPMinusParam {
+            savePPMinus(param, ppMinusDao)
+
+            if (param.version != 4) return param
+
+            val my = getSurrounding(param.me, param.myBests, ppMinusDao)
+            val other = param.other?.let { getSurrounding(it, param.otherBests.orEmpty(), ppMinusDao) }
+
+            return param.copy(
+                mySurrounding = my.first,
+                myDelta = my.second,
+                otherSurrounding = other?.first.orEmpty(),
+                otherDelta = other?.second ?: 0,
+            )
+        }
+
+        private fun getSurrounding(
+            user: OsuUser,
+            bests: List<LazerScore>,
+            ppMinusDao: PPMinusDao,
+        ): Pair<List<PPMinusLite>, Int> {
+            var delta = 0
+            var surrounding: List<PPMinusLite>
+
+            do {
+                delta += 200
+                surrounding = ppMinusDao.getSurroundingPPMinus(user, bests, delta)
+            } while (delta < 3000 && surrounding.size < 50)
+
+            return surrounding to delta
+        }
+
+        @JvmStatic
+        fun getPPMinus2(user: OsuUser, bests: List<LazerScore>, version: Int = 2): PPMinus {
+            if (version != -1) {
+                if (user.statistics!!.playTime!! < 60 || user.statistics!!.playCount!! < 30) {
+                    throw NoSuchElementException.PlayerPlayWithMode(user.username, user.mode)
                 }
             }
 
@@ -386,29 +580,14 @@ class PPMinusService(
         }
 
         @JvmStatic
-        fun getPPMinus4(user: OsuUser, bests: List<LazerScore>, ppMinusDao: PPMinusDao): PPMinus4 {
+        fun getPPMinus4(
+            user: OsuUser,
+            bests: List<LazerScore>,
+            surrounding: List<PPMinusLite>,
+            delta: Int = 0,
+        ): PPMinus4 {
             if (user.statistics!!.playTime!! < 60 || user.statistics!!.playCount!! < 30) {
                 throw NoSuchElementException.PlayerPlayWithMode(user.username, user.mode)
-            }
-
-            AsyncMethodExecutor.asyncRunnableExecute {
-                try {
-                    ppMinusDao.savePPMinus(user, bests)
-                } catch (e: Exception) {
-                    log.error("PPM4：数据保存失败", e)
-                }
-            }
-
-            var delta = 0
-            val surrounding = run {
-                var surrounding: List<PPMinusLite>
-
-                do {
-                    delta += 200
-                    surrounding = ppMinusDao.getSurroundingPPMinus(user, bests, delta)
-                } while (delta < 3000 && surrounding.size < 50)
-
-                return@run surrounding
             }
 
             try {
@@ -419,23 +598,27 @@ class PPMinusService(
             }
         }
 
-        private fun customizePerformanceMinus(minus: PPMinus?, value: Float) {
-            if (minus == null) return
+        private fun getPPMinus4Values(other: OsuUser?, minus: PPMinus4): List<Double> {
+            return when (other?.userID) {
+                17064371L -> List(minus.values.size) { 999.99 }
+                else -> minus.values
+            }
+        }
 
-            val ppmClass = Class.forName("com.now.nowbot.model.ppminus.PPMinus")
-            val valueFields = arrayOf(
-                ppmClass.getDeclaredField("value1"),
-                ppmClass.getDeclaredField("value2"),
-                ppmClass.getDeclaredField("value3"),
-                ppmClass.getDeclaredField("value4"),
-                ppmClass.getDeclaredField("value5"),
-                ppmClass.getDeclaredField("value6"),
-                ppmClass.getDeclaredField("value7"),
-                ppmClass.getDeclaredField("value8"),
-            )
-            for (i in valueFields) {
-                i.isAccessible = true
-                i[minus] = value
+        private fun getPPMinus2Values(other: OsuUser?, minus: PPMinus): List<Double> {
+            return when (other?.userID) {
+                17064371L -> List(8) { 999.99 }
+                19673275L -> List(8) { 0.0 }
+                else -> listOf(
+                    minus.value1,
+                    minus.value2,
+                    minus.value3,
+                    minus.value4,
+                    minus.value5,
+                    minus.value6,
+                    minus.value7,
+                    minus.value8,
+                )
             }
         }
 

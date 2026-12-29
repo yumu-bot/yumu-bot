@@ -91,7 +91,8 @@ object Numbers {
 
     private fun floorOrRound(input: Any?, level: Int, subLevel: Int, isRound: Boolean): NumberParts {
         if (isNotNumber(input)) {
-            return NumberParts((input ?: "").toString(), "")
+            val text = if (input is Number || input == false) "" else input?.toString().orEmpty()
+            return NumberParts(text, "")
         }
 
         val numeric = toDouble(input)
@@ -259,7 +260,8 @@ object Numbers {
     }
 
     fun jsRound(value: Double): Double {
-        if (!value.isFinite()) return value
-        return mathFloor(value + 0.5)
+        if (!value.isFinite() || value == truncate(value)) return value
+        if (value < 0.0 && value >= -0.5) return -0.0
+        return Math.round(value).toDouble()
     }
 }

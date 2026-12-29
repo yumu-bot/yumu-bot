@@ -2,6 +2,7 @@ package com.now.nowbot.image.render
 
 import com.microsoft.playwright.options.ScreenshotType
 import jakarta.annotation.PostConstruct
+import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.stereotype.Component
 import org.springframework.validation.annotation.Validated
@@ -16,15 +17,28 @@ import org.springframework.validation.annotation.Validated
 @Component
 @ConfigurationProperties(prefix = "render.output", ignoreInvalidFields = true)
 class RenderOutputPolicy {
-    var defaultFormat: ScreenshotType = ScreenshotType.JPEG
+    var defaultFormat: ScreenshotType = environmentFormat("IMAGE_FORMAT", ScreenshotType.JPEG)
 
-    var advancedFormat: ScreenshotType = ScreenshotType.WEBP
+    var advancedFormat: ScreenshotType = environmentFormat("ADVANCED_FORMAT", ScreenshotType.WEBP)
 
     var jpegQuality: Int = 90
 
     var webpQuality: Int = 90
 
     var svgScreenshotTimeoutMillis: Long = 90_000L
+
+    private fun environmentFormat(name: String, default: ScreenshotType): ScreenshotType {
+        val value = System.getenv(name) ?: return default
+        return when (value.lowercase()) {
+            "jpeg", "jpg" -> ScreenshotType.JPEG
+            "png" -> ScreenshotType.PNG
+            "webp" -> ScreenshotType.WEBP
+            else -> {
+                LoggerFactory.getLogger(javaClass).warn("{} 不支持格式 {}, 改用 JPEG", name, value)
+                ScreenshotType.JPEG
+            }
+        }
+    }
 
     @PostConstruct
     fun validate() {

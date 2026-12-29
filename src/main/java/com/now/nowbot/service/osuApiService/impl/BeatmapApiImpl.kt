@@ -39,6 +39,7 @@ import com.now.nowbot.util.StringUtil.removeSongSuffix
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.util.DigestUtils
@@ -212,7 +213,7 @@ class BeatmapApiImpl(
         try {
             return request { client ->
                 client.get()
-                    .uri("https://osu.ppy.sh/osu/{bid}", bid)
+                    .uri("https://osu.direct/api/osu/{bid}", bid)
                     .exchangeToBody<String>()
             }
         } catch (e: HttpClientErrorException) {
@@ -221,24 +222,20 @@ class BeatmapApiImpl(
         }
     }
 
+    // 刷新谱面文件: 先把新内容拿到手, 成功之后再覆盖本地文件。
+    // 不能先删再下 —— 下载失败(网络抖动/源站异常)时会把本来还能用的本地缓存也删掉。
     override fun refreshBeatmapFileFromDirectory(beatmapID: Long): Boolean {
-        val path = osuDir.resolve("$beatmapID.osu")
+        val content = getBeatmapFileStringFromOutside(beatmapID)?.takeIf { it.isNotBlank() }
 
-        if (hasBeatmapFileFromDirectory(beatmapID)) {
-            try {
-                Files.deleteIfExists(path)
-            } catch (e: IOException) {
-                log.error("osu 谱面 API：删除本地谱面文件失败: ", e)
-                return false
-            } finally {
-                beatmapPathCacheProvider.remove(beatmapID)
-                beatmapFileCacheProvider.remove(beatmapID)
-            }
+        if (content == null) {
+            log.warn("osu 谱面 API：刷新谱面文件失败, 保留原有本地文件: {}", beatmapID)
+            return false
         }
 
-        val content = getBeatmapFileString(beatmapID)
+        beatmapPathCacheProvider.remove(beatmapID)
+        beatmapFileCacheProvider.remove(beatmapID)
 
-        return !content.isNullOrBlank()
+        return writeBeatmapFileToDirectory(content, beatmapID)
     }
 
     private fun writeBeatmapFileToDirectory(str: String?, beatmapID: Long): Boolean {
@@ -316,7 +313,7 @@ class BeatmapApiImpl(
         }
     }
 
-    private fun getBeatmapFileStringFromOutside(bid: Long): String? {
+    private fun getBeatmapFileStringFromOutside(bid: Long, allowOfficial: Boolean = true): String? {
         var str: String? = try {
             getBeatmapFileFromLocalService(bid)
         } catch (_: Exception) {
@@ -326,6 +323,8 @@ class BeatmapApiImpl(
         if (!str.isNullOrBlank()) {
             return str
         }
+
+        if (!allowOfficial) return null
 
         str = try {
             getBeatmapFileFromOfficialWebsite(bid)
@@ -337,17 +336,17 @@ class BeatmapApiImpl(
     }
 
     // 获取谱面：先获取本地，再获取 bs api，最后获取网页
-    override fun getBeatmapFileString(beatmapID: Long, noSave: Boolean): String? {
+    override fun getBeatmapFileString(beatmapID: Long, noSave: Boolean, allowOfficial: Boolean): String? {
         return if (noSave) {
-            fetchBeatmapFileString(beatmapID)
+            fetchBeatmapFileString(beatmapID, allowOfficial)
         } else {
             beatmapFileCacheProvider.getOrFetchString(beatmapID) {
-                fetchBeatmapFileString(beatmapID)
+                fetchBeatmapFileString(beatmapID, allowOfficial)
             }
         }
     }
 
-    private fun fetchBeatmapFileString(beatmapID: Long): String? {
+    private fun fetchBeatmapFileString(beatmapID: Long, allowOfficial: Boolean = true): String? {
         if (hasBeatmapFileFromDirectory(beatmapID)) {
             val local = getBeatmapFileFromDirectory(beatmapID)
             if (!local.isNullOrBlank()) {
@@ -355,7 +354,7 @@ class BeatmapApiImpl(
             }
         }
 
-        return getBeatmapFileStringFromOutside(beatmapID)
+        return getBeatmapFileStringFromOutside(beatmapID, allowOfficial)
             ?.takeIf { it.isNotBlank() }
             ?.also { writeBeatmapFileToDirectory(it, beatmapID) }
     }
@@ -591,6 +590,31 @@ class BeatmapApiImpl(
         } catch (_: Exception) {
             return getBeatmap(beatmapID)
         }
+    }
+
+    override fun getBeatmapsFromDatabase(beatmapIDs: Collection<Long>): List<Beatmap> {
+        val ids = beatmapIDs.filter { it > 0L }.distinct()
+        if (ids.isEmpty()) return emptyList()
+
+        val result = HashMap<Long, Beatmap>(ids.size * 4 / 3 + 1)
+
+        // 一次查库，避免每个 round 单独查一次
+        runCatching { beatmapDao.getBeatmapLites(ids) }
+            .getOrNull()
+            ?.forEach { lite ->
+                runCatching { lite.toModel() }
+                    .onSuccess { result[lite.beatmapID] = it }
+            }
+
+        // 数据库缺失的谱面再逐张走网络；这一步通常只会命中极少数
+        for (id in ids) {
+            if (result.containsKey(id)) continue
+
+            runCatching { getBeatmap(id) }
+                .onSuccess { result[id] = it }
+        }
+
+        return ids.mapNotNull { result[it] }
     }
 
     override fun getBeatmapsetFromDatabase(beatmapsetID: Long): Beatmapset {
@@ -861,22 +885,36 @@ class BeatmapApiImpl(
         if (!md5.isNullOrBlank()) {
             val entity = beatmapCountMapper.getDensityResultByBeatmapID(beatmap.beatmapID)
 
-            result = entity?.takeIf { it.hash == UUIDConverter.md5ToUUID(md5) }?.density
+            result = entity?.takeIf { it.hash == UUIDConverter.md5ToUUID(md5) }?.density?.toDensityArray()
         }
 
         if (result == null) {
-            result = beatmapCountMapper.getDensityByBeatmapID(beatmap.beatmapID)
+            result = beatmapCountMapper.getDensityByBeatmapID(beatmap.beatmapID)?.toDensityArray()
         }
 
 
         if (result == null) {
-            val entity = beatmapCountMapper.saveAndFlush(getBeatmapCountLite(beatmap.beatmapID) ?: return intArrayOf(0))
+            val count = getBeatmapCountLite(beatmap.beatmapID)
 
-            result = entity.density
+            if (count == null) {
+                log.warn("谱面密度：获取谱面 {} 文件失败，无法计算 density", beatmap.beatmapID)
+                return intArrayOf(0)
+            }
+
+            result = try {
+                beatmapCountMapper.saveAndFlush(count).density
+            } catch (e: DataIntegrityViolationException) {
+                // 首次访问同一张谱面时，并发请求可能已经先一步插入。
+                // 此时回查即可；如果回查仍为空，则按失败处理。
+                log.debug("谱面密度：谱面 {} 可能已被并发写入，尝试回查: {}", beatmap.beatmapID, e.message)
+                beatmapCountMapper.getDensityResultByBeatmapID(beatmap.beatmapID)?.density?.toDensityArray()
+            }
         }
 
         return result ?: intArrayOf(0)
     }
+
+    private fun Array<Int?>.toDensityArray(): IntArray = IntArray(size) { this[it] ?: 0 }
 
     override fun getFailTime(beatmapID: Long, index: Int): Int {
         if (index <= 0) return 0

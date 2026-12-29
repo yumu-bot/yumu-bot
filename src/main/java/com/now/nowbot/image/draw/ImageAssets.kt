@@ -1,7 +1,11 @@
 package com.now.nowbot.image.draw
 
 import com.now.nowbot.config.NowbotConfig
+import com.now.nowbot.entity.UserProfileLite
 import com.now.nowbot.image.svg.Svg
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
@@ -15,6 +19,10 @@ fun interface RenderAssetRegistry {
 
 fun interface RemoteImageSource {
     fun read(url: String): ByteArray?
+
+    fun readAsset(url: String, useCache: Boolean): ByteArray? = read(url)
+
+    fun readDiffBackground(bid: Long): ByteArray? = null
 }
 
 class RenderReport {
@@ -31,6 +39,7 @@ class ImageAssets(
     private val remote: RemoteImageSource? = null,
     rootPath: Path? = defaultRoot(),
     private val report: RenderReport = RenderReport(),
+    private val profiles: Map<Any, UserProfileLite> = emptyMap(),
 ) {
     private val cache = HashMap<String, String?>()
     private val registeredUrls = HashSet<String>()
@@ -42,33 +51,87 @@ class ImageAssets(
         }
     }
 
+    fun profile(target: Any?): UserProfileLite? = target?.let(profiles::get)
+
     fun local(name: String): String? {
         return cache.getOrPut("local:$name") { loadLocal(name) }?.also { registeredUrls += it }
     }
 
-    fun resolveRef(ref: String?): String? {
+    fun resolveRef(ref: String?): String? = resolveRef(ref, useCache = true)
+
+    fun resolveRef(ref: String?, useCache: Boolean): String? {
         val value = ref?.trim().orEmpty()
         if (value.isEmpty()) return null
         if (value in registeredUrls) return value
-        return if (isHttpUrl(value)) remote(value) else local(value)
+        if (profiles.values.any { value == it.card || value == it.banner || value == it.mascot }) {
+            val path = try {
+                Path.of(value)
+            } catch (_: InvalidPathException) {
+                return null
+            }
+            if (path.isAbsolute) return cache.getOrPut("profile:$value") { loadProfile(path) }
+        }
+        return if (isHttpUrl(value)) remote(value, useCache) else local(value)
     }
 
-    fun remote(url: String?): String? {
+    private fun loadProfile(path: Path): String? {
+        val bg = NowbotConfig.BG_PATH ?: return null
+        return try {
+            val root = Path.of(bg, "user-profile").toRealPath()
+            val file = path.toRealPath()
+            if (file.parent != root || !Files.isRegularFile(file)) return null
+            register(Files.readAllBytes(file), path.toString())
+        } catch (_: IOException) {
+            report.missing(path.toString())
+            null
+        }
+    }
+
+    fun remote(url: String?): String? = remote(url, useCache = true)
+
+    internal fun prefetch(requests: Map<String, Boolean>) {
+        val source = remote ?: return
+        val pending = requests.filterKeys { isHttpUrl(it) && it !in registeredUrls && "remote:$it" !in cache }
+        if (pending.isEmpty()) return
+        // 只并发下载, 缓存和 lease 注册仍由渲染线程按顺序处理.
+        runBlocking {
+            for (batch in pending.entries.chunked(8)) {
+                val downloads = batch.map { (url, useCache) ->
+                    async(Dispatchers.IO) { source.readAsset(url, useCache) }
+                }
+                batch.forEachIndexed { i, entry -> storeRemote(entry.key, downloads[i].await()) }
+            }
+        }
+    }
+
+    fun remote(url: String?, useCache: Boolean): String? {
         val value = url?.trim().orEmpty()
         if (value.isEmpty()) return null
         if (!isHttpUrl(value)) {
             report.missing(value)
             return null
         }
-        return cache.getOrPut("remote:$value") {
-            val bytes = remote?.read(value)
-            if (bytes == null || bytes.isEmpty()) {
-                report.missing(value)
-                null
-            } else {
-                register(bytes, value)
-            }
+        val key = "remote:$value"
+        if (key !in cache) storeRemote(value, remote?.readAsset(value, useCache))
+        return cache[key]
+    }
+
+    private fun storeRemote(url: String, bytes: ByteArray?) {
+        cache["remote:$url"] = if (bytes == null || bytes.isEmpty()) {
+            report.missing(url)
+            null
+        } else {
+            register(bytes, url)
         }
+    }
+
+    fun diffBackground(bid: Long): String? {
+        if (bid <= 0 || remote == null) return null
+        val key = "diff-bg:$bid"
+        if (key !in cache) {
+            cache[key] = remote.readDiffBackground(bid)?.let { register(it, key) }
+        }
+        return cache[key]
     }
 
     fun countryFlag(code: String?, x: Double, y: Double, height: Double): String? {

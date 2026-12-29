@@ -22,8 +22,8 @@ import java.time.OffsetDateTime
     indexes = [
         Index(name = "idx_tachyon_user_time", columnList = "user_id, mode, time DESC"),
         Index(
-            name = "idx_tachyon_score_beatmap_best",
-            columnList = "beatmap_id, mode, user_id, rank DESC, accuracy DESC"
+            name = "idx_tachyon_score_beatmap_mode_user",
+            columnList = "beatmap_id, mode, user_id"
         )
     ],
 )

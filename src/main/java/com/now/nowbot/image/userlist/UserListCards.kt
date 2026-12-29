@@ -3,15 +3,14 @@ package com.now.nowbot.image.userlist
 import com.now.nowbot.image.card.CardA1
 import com.now.nowbot.image.card.CardA1Data
 import com.now.nowbot.image.draw.ImageAssets
+import com.now.nowbot.image.draw.avatar
+import com.now.nowbot.image.draw.avatarRef
 import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.image.util.TimeFormat
 import com.now.nowbot.image.util.duration
 import com.now.nowbot.model.osu.MicroUser
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.service.messageServiceImpl.GuestDifficultyService
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
-import java.util.Locale
 
 object UserListCards {
     fun me(
@@ -37,8 +36,8 @@ object UserListCards {
 
         val country = user.countryCode.ifBlank { "CN" }
         val globalRank = statistics?.globalRank?.takeIf { it != 0L }
-        val level = statistics?.levelCurrent ?: 0
-        val progress = statistics?.levelProgress ?: 0
+        val level = statistics?.levelCurrent?.toInt() ?: 0
+        val progress = statistics?.levelProgress?.toInt() ?: 0
         val accuracy = Numbers.floor(statistics?.accuracy, 2).ifBlank { "0" }
         val pp = statistics?.pp?.takeIf { it != 0.0 }
 
@@ -55,8 +54,8 @@ object UserListCards {
         }
 
         return CardA1Data(
-            background = banner(user, assets),
-            avatar = avatarOf(user.userID, user.avatarUrl, assets),
+            background = user.coverUrl?.takeIf { it.isNotBlank() } ?: user.cover?.url,
+            avatar = avatarRef(user.avatarUrl, user.userID),
             subIcon1 = subIcon1,
             subIcon2 = subIcon2,
             country = country,
@@ -72,13 +71,9 @@ object UserListCards {
 
     fun mapper(user: OsuUser, assets: ImageAssets, profileCard: String? = null): CardA1Data {
         val country = user.country?.code?.ifBlank { "CN" } ?: "CN"
-        val background = assets.resolveRef(user.coverUrl)
-            ?: assets.resolveRef(user.cover?.url)
-            ?: assets.resolveRef(profileCard)
-            ?: assets.localBanner()
 
         return CardA1Data(
-            background = background,
+            background = CardA1.background(user, assets, profileCard),
             avatar = avatarOf(user.userID, user.avatarUrl, assets),
             subIcon1 = if (user.isSupporter) assets.local("object-card-supporter.png") else null,
             country = country,
@@ -111,12 +106,7 @@ object UserListCards {
     }
 
     fun avatarOf(userID: Long, avatarUrl: String?, assets: ImageAssets): String? {
-        val direct = assets.resolveRef(avatarUrl)
-        if (direct != null) return direct
-        if (userID > 0) {
-            assets.remote("https://a.ppy.sh/$userID")?.let { return it }
-        }
-        return assets.local("avatar-guest.png")
+        return assets.avatar(avatarUrl, userID)
     }
 
     fun banner(user: MicroUser, assets: ImageAssets): String? {
@@ -125,7 +115,8 @@ object UserListCards {
 
     fun typeText(user: MicroUser, type: String?): String {
         return when (type) {
-            "time" -> seenAt(user)
+            // JS 只显示数组形式的 last_visit, MicroUser 提供的是 ISO 字符串.
+            "time" -> ""
             "play_count" -> "PC: ${user.statistics?.playCount ?: 0}"
             "play_time" -> "PT: " + TimeFormat.duration((user.statistics?.playTime ?: 0L).toDouble(), false)
             "total_hits" -> "TTH: ${user.statistics?.totalHits ?: 0}"
@@ -133,17 +124,5 @@ object UserListCards {
             "uid" -> "U${user.userID}"
             else -> ""
         }
-    }
-
-    /**
-     * 好友列表的 last_visit 在当前类型里是 ISO 字符串，源实现按 moment 数组读取，取不到值。
-     * 这里按字符串补出同一行 Seen 文本。
-     */
-    private fun seenAt(user: MicroUser): String {
-        val text = user.lastVisitString ?: return ""
-        val time = runCatching { OffsetDateTime.parse(text) }.getOrNull()
-            ?: runCatching { user.lastVisitTime }.getOrNull()?.atOffset(ZoneOffset.ofHours(8))
-            ?: return ""
-        return String.format(Locale.ROOT, "Seen: %02d-%d-%d", time.year % 100, time.monthValue, time.dayOfMonth)
     }
 }

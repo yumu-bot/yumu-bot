@@ -48,7 +48,7 @@ object PanelE7 {
             ScoreListGenerate.matchRating2CardA2(
                 param.match,
                 assets,
-                background = assets.mapBackground(beatmap, "list@2x"),
+                background = banner,
                 isMatchStart = true,
             ),
             assets,
@@ -58,7 +58,7 @@ object PanelE7 {
         val e3 = E3Component.render(synthetic, param.original, assets)
         val e4 = E4Component.render(beatmap, assets)
         val e5 = E7Components.e5(E5Data(beatmapset.favouriteCount, beatmapset.playCount), assets)
-        val e6 = E6Component.render(beatmap, beatmapset, background)
+        val e6 = E6Component.render(beatmap, beatmapset, banner)
         val e8 = E7Components.e8(E8Data(param.mods), assets)
         val e11 = E7Components.e11(E11Data(banner), assets)
         val lastRound = param.match.rounds.lastOrNull() ?: param.match.match.lastRound

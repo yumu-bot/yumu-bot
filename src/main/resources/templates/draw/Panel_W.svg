@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1920 1080">
+    <defs>
+        <clipPath id="clippath-PE-BR">
+            <rect width="1920" height="320" rx="20" ry="20" style="fill: none;"/>
+        </clipPath>
+        <clipPath id="clippath-PE-BG">
+            <rect y="290" width="1920" height="790" rx="20" ry="20" style="fill: none;"/>
+        </clipPath>
+        <filter id="blur-PE-BG" height="110%" width="110%" x="-5%" y="-5%" filterUnits="userSpaceOnUse">
+            <feGaussianBlur in="userSpaceOnUse" stdDeviation="15" result="blur"/>
+        </filter>
+        <linearGradient id="grad-W-RankLeftFade" gradientUnits="userSpaceOnUse" x1="940" y1="0" x2="980" y2="0">
+            <stop offset="0" style="stop-color:#fff; stop-opacity:1"/>
+            <stop offset="1" style="stop-color:#fff; stop-opacity:0"/>
+        </linearGradient>
+        <linearGradient id="grad-W-RankRightFade" gradientUnits="userSpaceOnUse" x1="940" y1="0" x2="980" y2="0">
+            <stop offset="0" style="stop-color:#fff; stop-opacity:0"/>
+            <stop offset="1" style="stop-color:#fff; stop-opacity:1"/>
+        </linearGradient>
+        <mask id="mask-W-RankLeft" maskUnits="userSpaceOnUse" x="0" y="290" width="980" height="790">
+            <rect x="0" y="290" width="980" height="790" fill="url(#grad-W-RankLeftFade)"/>
+        </mask>
+        <mask id="mask-W-RankRight" maskUnits="userSpaceOnUse" x="940" y="290" width="980" height="790">
+            <rect x="940" y="290" width="980" height="790" fill="url(#grad-W-RankRightFade)"/>
+        </mask>
+    </defs>
+    <g id="BannerBase">
+        <rect width="1920" height="320" rx="20" ry="20" style="fill: #1c1719"/>
+    </g>
+    <g id="Banner">
+        <g style="clip-path: url(#clippath-PE-BR);">
+        </g>
+    </g>
+    <g id="BannerBlurred">
+        <g filter="url(#blur-PE-BG)" style="clip-path: url(#clippath-PE-BR);">
+        </g>
+    </g>
+    <g id="Background">
+        <rect y="290" width="1920" height="790" rx="20" ry="20" style="fill: #2a2226;"/>
+        <g filter="url(#blur-PE-BG)" style="clip-path: url(#clippath-PE-BG);">
+            <g mask="url(#mask-W-RankLeft)">
+                <g id="Background_RankLeft"></g>
+            </g>
+            <g mask="url(#mask-W-RankRight)">
+                <g id="Background_RankRight"></g>
+            </g>
+        </g>
+    </g>
+    <g id="TopLeftCard">
+    </g>
+    <g id="TopRightCard">
+    </g>
+    <g id="TopCenter">
+    </g>
+    <g id="LeftColumn">
+    </g>
+    <g id="RightColumn">
+    </g>
+    <g id="Judgment">
+    </g>
+    <g id="BeatmapCard">
+    </g>
+    <g id="IndexBase">
+        <rect x="510" y="40" width="195" height="60" rx="15" ry="15" style="fill: #382e32;"/>
+    </g>
+    <g id="IndexPlus">
+    </g>
+    <g id="Index">
+    </g>
+    <g id="Info">
+    </g>
+</svg>

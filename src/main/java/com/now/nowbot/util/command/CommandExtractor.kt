@@ -4,6 +4,7 @@ import com.now.nowbot.model.enums.Operator
 import com.now.nowbot.model.filter.CommandClassifier
 import com.now.nowbot.model.filter.FilterValueType
 import com.now.nowbot.model.filter.ScoreClassifier
+import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException as QueryError
 
 enum class ExtractType {
     QQ,
@@ -14,7 +15,34 @@ enum class ExtractType {
     USER_ID,
     BEATMAP_ID,
     BEATMAPSET_ID,
-    STARRY
+    STARRY,
+
+    /** 旧版比赛编号，`m123` / `mid=123` / `match=123`。 */
+    MATCH_ID,
+
+    /** 新版房间编号，`r123` / `rid=123` / `room=123`。 */
+    ROOM_ID,
+
+    /** 比赛参数：丢弃开头的场次（热手）。 */
+    SKIP,
+
+    /** 比赛参数：丢弃结尾的场次（表演赛）。 */
+    IGNORE,
+
+    /** 比赛参数：剔除指定场次，值形如 `1,2,3`。 */
+    REMOVE,
+
+    /** 比赛参数：Easy 倍率。 */
+    EASY,
+
+    /** 比赛参数：剔除重赛（带冒号的 `:r`）。 */
+    REMATCH,
+
+    /** 比赛参数：不计失败成绩（带冒号的 `:f`）。 */
+    FAILED,
+
+    /** 系列赛名，`#我的系列#`。 */
+    SERIES_NAME,
 }
 
 /**
@@ -42,6 +70,9 @@ class StripContext(
     /** 剥离前的完整文本，[residual] 里的下标都以它为准。 */
     var rawText: String = rawText
         private set
+
+    var scoreQuery: ScoreQuery? = null
+        internal set
 
     /**
      * 还没被剥掉的字符，按原文本顺序保存。
@@ -137,7 +168,14 @@ class StripContext(
      * 注意，这个 set 实质上是 add
      */
     operator fun set(pair: Pair<String, Operator>, value: String) {
+        if (scoreQuery != null) checkScoreCondition(pair.first)
         syntaxes.getOrPut(pair) { mutableListOf() }.add(value)
+    }
+
+    internal fun checkScoreCondition(name: String) {
+        if (ScoreClassifier.entries.any { it.name == name }) {
+            throw QueryError("query 不能与其他成绩筛选条件同时使用")
+        }
     }
 
     fun clearFirst(text: String) {
@@ -419,8 +457,9 @@ fun StripContext.extractByHeads(heads: List<HeadSpec>) {
     val hits = ArrayList<TokenHit>()
     var i = 0
     while (i < text.length) {
-        // 参数头只能从词首开始，避免把单词内部的片段误认成参数名
-        if (i > 0 && text[i - 1].isLetterOrDigit()) {
+        // 名字类参数头只能从词首开始，避免把单词内部的片段误认成参数名；
+        // 符号头不受此限，`!s2274672+dt` 这种紧贴在谱面编号后面的模组也要能剥出来
+        if (i > 0 && text[i - 1].isLetterOrDigit() && text[i] !in RESERVED_SYMBOLS) {
             i++
             continue
         }
@@ -453,6 +492,40 @@ inline fun <reified E> StripContext.extractByClassifier()
 
 fun StripContext.extractByClassifiers(classifiers: Iterable<CommandClassifier>) {
     extractByHeads(classifiers.map { it.toHeadSpec() })
+    stripLooseConditions()
+}
+
+/**
+ * 未被任何 classifier 认领的 `x=y` / `x>=y` 这类结构。
+ *
+ * 只匹配包含运算符的整段 token（引号值可含空格）。玩家名合法字符里不含这些运算符，
+ * 所以可以安全地从残余里去掉，避免它们掉进用户名保底解析。
+ */
+private val LOOSE_CONDITION_REGEX: Regex by lazy {
+    val operators = Operator.allSymbols
+        .sortedByDescending { it.length }
+        .joinToString("|") { Regex.escape(it) }
+
+    Regex("""(?<![\w.])[^\s]+?\s*(?:$operators)\s*(?:"[^"]*"|'[^']*'|\S+)""")
+}
+
+/**
+ * 清掉残余文本里没被 classifier 认出来的条件结构。
+ *
+ * 例如 `x=y`、`foo>=600`、`title='My Song'` 在对应分类器不存在或值不合法时仍会留下；
+ * 它们是筛选条件而不是玩家名，应在进入 [com.now.nowbot.util.CommandUtil.getUserID] 的保底解析前移除。
+ */
+fun StripContext.stripLooseConditions() {
+    if (residual.isEmpty()) return
+
+    val ranges = LOOSE_CONDITION_REGEX.findAll(text).map { it.range }.toList()
+    if (ranges.isEmpty()) return
+
+    for (range in ranges.asReversed()) {
+        removeResidual(range.first, range.last + 1)
+    }
+
+    collapseWhitespace()
 }
 
 fun StripContext.extractBySymbols(heads: Iterable<SymbolHead>) {
@@ -662,16 +735,17 @@ val OsuModeExtractor = CommandExtractor { ctx ->
  *
  * [SymbolHead.MOD] 只把值写进 [StripContext.extracted]，而 [ScoreClassifier] 只看
  * [StripContext.syntaxes]；不桥接的话 `!bp +HR` 会把 `+HR` 从指令里剥掉却完全不筛成绩，
- * 等于这个参数被吞掉了。取 [ScoreClassifier.MOD] 的键、[Operator.EQ]，与手写 `mod=+HR` 等价。
+ * 等于这个参数被吞掉了。取 [ScoreClassifier.MOD] 的键、[Operator.XQ]：`+DT` 表示成绩的
+ * mod 在剔除 CL 这类不改变玩法的干扰型 mod 之后，与 `DT` 完全一致，而不是只要包含 DT。
  *
- * 多个 `+HR +DT` 合并成一条条件（`HRDT`），和 [com.now.nowbot.model.filter.fitMod] 一样
- * 要求列出的 mod 全部命中；同键已有 `mod=+HD` 时并列进去，语义不变。
+ * 多个 `+HR +DT` 合并成一条条件（`HRDT`），和 [com.now.nowbot.model.filter.fitMod] 的 XQ 分支一致，
+ * 要求列出的 mod 与成绩实际 mod 集合相等。
  */
 fun StripContext.addModsAsCondition() {
     val mods = this[ExtractType.MOD].filter(String::isNotBlank).distinct()
     if (mods.isEmpty()) return
 
-    val key = ScoreClassifier.MOD.name to Operator.EQ
+    val key = ScoreClassifier.MOD.name to Operator.XQ
     val merged = (syntaxes[key].orEmpty() + mods.joinToString("")).joinToString("")
 
     syntaxes[key] = mutableListOf(merged)
@@ -692,7 +766,126 @@ val StarExtractor = CommandExtractor { ctx ->
 }
 
 val ScoreClassifierExtractor = CommandExtractor { ctx ->
+    if (ctx.scoreQuery == null) ScoreQueryExtractor.process(ctx)
     ctx.extractByClassifier<ScoreClassifier>()
+    if (ctx.scoreQuery != null) ctx.syntaxes.keys.forEach { ctx.checkScoreCondition(it.first) }
+}
+
+/// === 比赛 / 房间 ===
+
+/**
+ * 前缀的左边不能紧贴字母、数字、下划线或小数点。
+ *
+ * 和 `\b` 的区别是它同时挡住 `e1.5` 里的小数点、`r123` 里的数字，
+ * 避免把别的参数尾巴当成新的参数头。
+ */
+private const val HEAD_START: String = "(?<![\\w.])"
+
+/** 旧版比赛编号的简写：`m123` / `m=123`。**单字母必须紧贴数字**，`m 123` 不算。 */
+private val matchIDShortRegex = Regex("(?i)$HEAD_START" + "m=?(\\d+)")
+
+/** 旧版比赛编号的完整写法：`mid=123` / `match=123` / `match 123`。 */
+private val matchIDNameRegex = Regex("(?i)$HEAD_START" + "(?:match|mid)=?\\s*(\\d+)")
+
+/**
+ * 新版房间编号的简写：`r123` / `r=123`。
+ *
+ * 同样必须紧贴数字：单独的 `r` 是「剔除重赛」开关，`r 123` 会被拆成开关 + 纯数字编号。
+ */
+private val roomIDShortRegex = Regex("(?i)$HEAD_START" + "r=?(\\d+)")
+
+/** 新版房间编号的完整写法：`rid=123` / `room=123` / `room 123`。 */
+private val roomIDNameRegex = Regex("(?i)$HEAD_START" + "(?:room|rid)=?\\s*(\\d+)")
+
+/** Easy 倍率：`e1.5`、`e 1.5`、`easy=1.5`、`ez1.5×`。 */
+private val matchEasyRegex = Regex("(?i)$HEAD_START" + "(?:easy|ez|e)=?\\s*(-?${PATTERN_NUMBER_DECIMAL})\\s*[×xX]?")
+
+/** 丢弃开头场次：`skip=1`、`warmup 1`、`热手1`。 */
+private val matchSkipRegex = Regex("(?i)$HEAD_START" + "(?:skip|warmup|热手)\\s*[=＝:：]?\\s*(-?\\d+)")
+
+/** 丢弃结尾场次：`ignore=1`、`表演 1`。 */
+private val matchIgnoreRegex = Regex("(?i)$HEAD_START" + "(?:ignore|ig|表演[赛]?)\\s*[=＝:：]?\\s*(-?\\d+)")
+
+/** 剔除指定场次（方括号里可以带空格）：`remove=[1, 2]`、`rm=【1，2】`。 */
+private val matchRemoveBracketRegex =
+    Regex("(?i)$HEAD_START" + "(?:remove|rm|移除|剔除)\\s*[=＝:：]?\\s*[\\[【［]([\\d\\s,，、]+)[]】］]")
+
+/** 剔除指定场次（逗号分隔，不带空格）：`remove=1,2`、`rm=1、2`。 */
+private val matchRemoveListRegex =
+    Regex("(?i)$HEAD_START" + "(?:remove|rm|移除|剔除)\\s*[=＝:：]?\\s*(\\d+(?:[,，、]\\d+)*)")
+
+/** 剔除指定场次（只写方括号）：`[1,2]`、`【1，2】`。 */
+private val matchRemoveOnlyRegex = Regex("[\\[【［]([\\d\\s,，、]+?)[]】］]")
+
+/**
+ * 剔除重赛：`:` 开头的 `:r` / `:rematch` / `:重赛`。
+ *
+ * 冒号是必须的：没有冒号的 `r` 不再当开关，`r123` 依然是房间编号。
+ * 冒号后面不能再跟字母或数字，避免把 `:rematch` 拆成 `:r` + `ematch`。
+ */
+private val matchRematchRegex = Regex("(?i)" + "[:：]\\s*(?:rematch|重赛|r)(?![\\w.])")
+
+/** 不计失败成绩：`:` 开头的 `:f` / `:failed` / `:delete`。冒号和 [matchRematchRegex] 一样是必须的。 */
+private val matchFailedRegex = Regex("(?i)" + "[:：]\\s*(?:failed|fail|delete|f)(?![\\w.])")
+
+/**
+ * 旧版比赛编号 `m123` / `mid=123` / `match=123`。
+ *
+ * 纯数字不在这里剥离：同一个数字既可能是比赛也可能是房间，要由服务两个接口都查一次再决定。
+ */
+val MatchIDExtractor = CommandExtractor { ctx ->
+    ctx.extractPattern(ExtractType.MATCH_ID, matchIDNameRegex)
+    ctx.extractPattern(ExtractType.MATCH_ID, matchIDShortRegex)
+}
+
+/**
+ * 新版房间编号 `r123` / `rid=123` / `room=123`。
+ *
+ * 写在 [MatchIDExtractor] 后面，`rid` 不会被 `r=?(\d+)` 的短写抢先吃掉。
+ */
+val RoomIDExtractor = CommandExtractor { ctx ->
+    ctx.extractPattern(ExtractType.ROOM_ID, roomIDNameRegex)
+    ctx.extractPattern(ExtractType.ROOM_ID, roomIDShortRegex)
+}
+
+/**
+ * 比赛指令的附加参数：`e1.5`、`skip=1`、`ignore=0`、`remove=1,2`、`:r`、`:f`。
+ *
+ * 开关类参数必须带冒号（`:r` / `:f`），这样不会和 `r123` 这种房间编号、以及剩下的纯数字混在一起。
+ * 参数之间没有先后要求，都可以写在编号前面或后面；剩下的纯数字交给服务按位置解释。
+ */
+val MatchParamExtractor = CommandExtractor { ctx ->
+    ctx.extractPattern(ExtractType.EASY, matchEasyRegex)
+    ctx.extractPattern(ExtractType.REMOVE, matchRemoveBracketRegex)
+    ctx.extractPattern(ExtractType.REMOVE, matchRemoveListRegex)
+    ctx.extractPattern(ExtractType.REMOVE, matchRemoveOnlyRegex)
+    ctx.extractPattern(ExtractType.SKIP, matchSkipRegex)
+    ctx.extractPattern(ExtractType.IGNORE, matchIgnoreRegex)
+    ctx.extractPattern(ExtractType.REMATCH, matchRematchRegex)
+    ctx.extractPattern(ExtractType.FAILED, matchFailedRegex)
+}
+
+/// === 系列赛 ===
+
+/**
+ * 系列赛名：`#我的系列#`。
+ *
+ * 贪婪匹配到最后一个 `#`，和旧版 `#(?<name>...)#` 的行为一致。
+ */
+private val seriesNameRegex = Regex("#([\\s\\S]+)#")
+
+/**
+ * 系列赛（`!sa`）的参数：`#系列名#`、`e1.5`、`:r`、`:f`。
+ *
+ * 和 [MatchParamExtractor] 的区别是**不剥数字和方括号**：`12345 1 0 [2,4]` 是
+ * 「比赛编号 + 热手 + 表演赛 + 剔除场次」，属于数据串，要原样留给
+ * `SeriesRatingService.parseDataString` 按位置解释。名字先剥，名字里的 `e1.5`、`:r` 不会被当成参数。
+ */
+val SeriesRatingExtractor = CommandExtractor { ctx ->
+    ctx.extractPattern(ExtractType.SERIES_NAME, seriesNameRegex)
+    ctx.extractPattern(ExtractType.EASY, matchEasyRegex)
+    ctx.extractPattern(ExtractType.REMATCH, matchRematchRegex)
+    ctx.extractPattern(ExtractType.FAILED, matchFailedRegex)
 }
 
 fun main() {

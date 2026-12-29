@@ -64,13 +64,15 @@ class ServiceCallStatistic(
             beatmapIDs: Collection<Long>? = null,
             beatmapsetIDs: Collection<Long>? = null,
             userIDs: Collection<Long>? = null,
-            modes: Collection<OsuMode>? = null
+            modes: Collection<OsuMode>? = null,
+            scoreIDs: Collection<Long>? = null,
         ): ServiceCallStatistic {
             val map = mapOf(
                 "bids" to beatmapIDs,
                 "sids" to beatmapsetIDs,
                 "uids" to userIDs,
-                "modes" to modes?.map { it.modeValue }
+                "modes" to modes?.map { it.modeValue },
+                "eids" to scoreIDs,
             ).filterNot { it.value.isNullOrEmpty() }
 
             return if (map.isEmpty()) {
@@ -126,4 +128,32 @@ class ServiceHeritage(
     val sids: List<Long>? = null,
     val uids: List<Long>? = null,
     val mids: List<Long>? = null,
+    val rids: List<Long>? = null,
+    val eids: List<Long>? = null,
+    val modes: List<Int>? = null,
 )
+
+/**
+ * 单张谱面查询记录的轻量投影，供 ScoreVS 读取上一次 view 使用。
+ */
+interface ScoreVSProjection {
+    val bid: Long
+    val uid: Long
+    val mode: Int
+}
+
+/**
+ * 服务调用统计的聚合投影。
+ *
+ * 统计在数据库里完成（count / avg / percentile），Java 侧每个服务只保留一行，
+ * 避免把整段时间的明细（尤其是 param JSONB）全部读进堆里。
+ */
+interface ServiceCallStatProjection {
+    val name: String
+    val total: Long
+    val average: Double
+    val p90: Long
+    val p50: Long
+    val p10: Long
+    val users: Long
+}

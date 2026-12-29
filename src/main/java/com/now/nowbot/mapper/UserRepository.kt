@@ -1,13 +1,6 @@
 package com.now.nowbot.mapper
 
-import com.now.nowbot.entity.UserGlobalRankKey
-import com.now.nowbot.entity.UserGlobalRankLite
-import com.now.nowbot.entity.UserInfoLite
-import com.now.nowbot.entity.UserPlayCountProjection
-import com.now.nowbot.entity.UserRankModeProjection
-import com.now.nowbot.entity.UserRankPercentKey
-import com.now.nowbot.entity.UserRankPercentLite
-import com.now.nowbot.entity.UserStatisticsLite
+import com.now.nowbot.entity.*
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -91,6 +84,16 @@ interface UserInfoRepository : JpaRepository<UserInfoLite, Long> {
         to: LocalDate
     ): List<UserInfoLite>
 
+    @Query(value = """
+        SELECT * FROM (
+            SELECT s.*,
+                   ROW_NUMBER() OVER(PARTITION BY s.user_id ORDER BY s.updated_at DESC, s.id DESC) as rn
+            FROM user_info s
+            WHERE s.user_id IN (:userIDs) AND s.mode = :mode
+        ) t WHERE t.rn = 1
+    """, nativeQuery = true)
+    fun getLatestBatch(userIDs: Collection<Long>, mode: Byte): List<UserInfoLite>
+
     @Modifying
     @Transactional
     @Query(
@@ -141,6 +144,37 @@ interface UserInfoRepository : JpaRepository<UserInfoLite, Long> {
 }
 
 interface UserStatisticsRepository: JpaRepository<UserStatisticsLite, Long> {
+    @Query(
+        """
+        SELECT endpoint.day AS "date", s.pp,
+               s.total_hits AS "totalHits", s.play_count AS "playCount",
+               s.play_time AS "playTime", s.accuracy,
+               s.ranked_score AS "rankedScore", s.total_score AS "totalScore",
+               s.max_combo AS "maxCombo",
+               s.grade_ss::bigint + s.grade_ssh::bigint AS "countSS",
+               s.grade_s::bigint + s.grade_sh::bigint AS "countS",
+               s.grade_a AS "countA"
+        FROM user_statistics s
+        CROSS JOIN LATERAL (
+            SELECT GREATEST(s.created_at, CAST(:from AS date)) AS day
+            UNION
+            SELECT LEAST(s.updated_at, CAST(:to AS date)) AS day
+        ) endpoint
+        WHERE s.user_id = :userID AND s.mode = :mode
+          AND s.created_at <= :to AND s.updated_at >= :from
+          AND s.created_at <= s.updated_at
+          AND s.pp > '-Infinity'::real AND s.pp < 'Infinity'::real
+          AND s.accuracy > '-Infinity'::real AND s.accuracy < 'Infinity'::real
+        ORDER BY endpoint.day, s.created_at, s.updated_at, s.id
+    """, nativeQuery = true
+    )
+    fun getHistory(
+        userID: Long,
+        mode: Byte,
+        from: LocalDate,
+        to: LocalDate
+    ): List<UserStatisticsHistoryProjection>
+
     @Query(
         value = """
         SELECT s.* FROM user_statistics s 

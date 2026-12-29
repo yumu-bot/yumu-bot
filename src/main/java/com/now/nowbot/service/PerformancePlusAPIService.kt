@@ -6,6 +6,7 @@ import tools.jackson.databind.PropertyNamingStrategies
 import tools.jackson.databind.annotation.JsonNaming
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.now.nowbot.config.PerformancePlusConfig
 import com.now.nowbot.model.osu.LazerMod
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.calculate.PPPlus
@@ -14,19 +15,44 @@ import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.util.DataUtil.findCauseOfType
 import com.now.nowbot.util.FastPower095
+import com.now.nowbot.util.JacksonUtil
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.stereotype.Component
+import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientResponseException
+import org.springframework.web.util.UriComponentsBuilder
 import java.net.SocketException
+import java.net.URI
 
 @Component
 class PerformancePlusAPIService(
     private val beatmapApiService: OsuBeatmapApiService,
-    @field:Qualifier("rlient") private val restClient: RestClient
+    private val config: PerformancePlusConfig,
+    @param:Qualifier("restClient") private val restClient: RestClient
 ) {
+
+    /**
+     * difficalcy-performanceplus 的两套路由。v1.0.0 起加上了 `/api/calculators/osu` 前缀。
+     */
+    private enum class Route(val batchPath: String, val singlePath: String) {
+        V1("/api/calculators/osu/batch/calculation", "/api/calculators/osu/calculation"),
+        V0("/api/batch/calculation", "/api/calculation"),
+    }
+
+    /**
+     * `yumu.pp-plus.version` 强制指定的路由；为 null 表示 auto，需要探测。
+     */
+    private val forcedRoute: Route? = parseRoute(config.version)
+
+    /**
+     * 探测出来的路由，只探测一次，之后一直复用。
+     */
+    @Volatile
+    private var route: Route? = forcedRoute
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -55,6 +81,12 @@ class PerformancePlusAPIService(
             get() = mods?.map { LazerModLite(it) }
     }
 
+    /**
+     * PP+ 请求体里的 mod。
+     *
+     * 只用于 PP+ 的请求，不动 [LazerMod] 本身的序列化：PP+ 契约要求 settings 的每个值都是字符串
+     * （服务端是 `Dictionary<string, string>`），而 [LazerMod] 里是 Float/Boolean，直接发数字会被 400。
+     */
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
     @JsonIgnoreProperties(ignoreUnknown = true)
     data class LazerModLite(
@@ -65,10 +97,18 @@ class PerformancePlusAPIService(
         val acronym: String = mod.acronym
 
         @get:JsonProperty("settings")
-        val settings: Any? = mod.settings
+        val settings: Map<String, String>? = mod.settings.toPPPlusSettings()
     }
 
     fun getMapPerformancePlus(beatmapID: Long, mods: List<LazerMod>?, retryCount: Int = 3): PPPlus? {
+        // 单图可以直接用 GET 单图接口：不需要本地谱面文件，也少一个来回。
+        // 但 GET 只支持用逗号分隔的 mod 简写，带 settings（DT 倍速、DA 等）的 mod 会丢信息，必须走批量接口。
+        if (canQueryMods(mods)) {
+            runCatching { return getMapPerformancePlusSingle(beatmapID, mods) }.onFailure { e ->
+                log.debug("表现分加：单图接口失败，回退批量接口：{}", e.message)
+            }
+        }
+
         val has = refreshFile(listOf(beatmapID)).toSet()
 
         if (has.isEmpty()) return null
@@ -93,6 +133,28 @@ class PerformancePlusAPIService(
         }
 
         throw NetworkException.ComponentException.RequestTimeout()
+    }
+
+    private fun canQueryMods(mods: List<LazerMod>?): Boolean =
+        mods.isNullOrEmpty() || mods.all { it.settings.toPPPlusSettings().isNullOrEmpty() }
+
+    /**
+     * `GET /api/calculators/osu/calculation?beatmapId=...&mods=HD,DT`
+     *
+     * 注意：查询参数里的 mods 只能是 acronym 列表，服务端会按无 settings 的 mod 计算，
+     * 返回的是满连击、满 acc 的 difficulty / performance。
+     */
+    private fun getMapPerformancePlusSingle(beatmapID: Long, mods: List<LazerMod>?): PPPlus {
+        val query = mutableMapOf("beatmapId" to beatmapID.toString())
+        val acronyms = mods.orEmpty().joinToString(",") { it.acronym }
+        if (acronyms.isNotBlank()) query["mods"] = acronyms
+
+        return callWithRoute { route ->
+            restClient.get()
+                .uri(uri(route.singlePath, query))
+                .retrieve()
+                .body(PPPlus::class.java)!!
+        }
     }
 
     fun getMapPerformancePlus(beatmapIDs: Collection<Long>, mods: List<List<LazerMod>>): List<PPPlus> {
@@ -281,25 +343,104 @@ class PerformancePlusAPIService(
 
 
     private fun post(body: List<PlusRetrieveData>): List<PPPlus> {
-        return restClient.post()
-            .uri { u -> u
-                .scheme(API_SCHEME)
-                .host(API_HOST)
-                .port(API_PORT)
-                .replacePath("/api/batch/calculation")
-                .build()
+        return callWithRoute { route ->
+            restClient.post()
+                .uri(uri(route.batchPath))
+                .body(body)
+                .retrieve()
+                .body(object : ParameterizedTypeReference<List<PPPlus>>() {})!!
+        }
+    }
+
+    /**
+     * 按路由发请求。路由只在第一次请求时探测一次（见 [resolveRoute]）。
+     *
+     * 万一探测结果和真实端点对不上（比如中途换了镜像），404 时再翻转一次并更新缓存；
+     * 其它错误（400 谱面算不出来、5xx、连接失败）原样抛出，不会被误判成版本问题。
+     */
+    private fun <T> callWithRoute(call: (Route) -> T): T {
+        val current = resolveRoute()
+
+        return try {
+            call(current)
+        } catch (e: Exception) {
+            if (!isNotFound(e) || forcedRoute != null) throw e
+
+            val other = if (current == Route.V1) Route.V0 else Route.V1
+
+            val result = try {
+                call(other)
+            } catch (_: Exception) {
+                throw e
             }
-            .body(body)
-            .retrieve()
-            .body(object : ParameterizedTypeReference<List<PPPlus>>() {})!!
+
+            route = other
+            log.info("表现分加：{} 路由返回 404，已切换到 {} 路由", current, other)
+            result
+        }
+    }
+
+    /**
+     * 拿到当前路由。auto 模式下用 `/api/calculators/osu/info` 探测：该端点只有 v1.0.0 及以后的版本才有，
+     * 比拿批量接口撞 404 更准，也不会被"某张谱面算不出来"影响。探测只做一次。
+     */
+    private fun resolveRoute(): Route {
+        route?.let { return it }
+
+        synchronized(this) {
+            route?.let { return it }
+
+            val probed = try {
+                restClient.get()
+                    .uri(uri(INFO_PATH))
+                    .retrieve()
+                    .toBodilessEntity()
+
+                Route.V1
+            } catch (e: Exception) {
+                if (!isNotFound(e)) throw e
+                Route.V0
+            }
+
+            log.info(
+                "表现分加：版本探测 {} -> 使用{}路由",
+                INFO_PATH,
+                if (probed == Route.V1) "新版（/api/calculators/osu）" else "旧版（/api）"
+            )
+
+            route = probed
+            return probed
+        }
+    }
+
+    private fun isNotFound(e: Throwable): Boolean =
+        e is HttpClientErrorException.NotFound ||
+                (e is RestClientResponseException && e.statusCode.value() == 404)
+
+    private fun uri(path: String, query: Map<String, String> = emptyMap()): URI {
+        val builder = UriComponentsBuilder.fromUri(config.baseUri).path(path)
+        query.forEach { (key, value) -> builder.queryParam(key, value) }
+        return builder.encode().build().toUri()
     }
 
     companion object {
-        private const val API_SCHEME = "http"
-        private const val API_HOST = "localhost"
-        private const val API_PORT = "5000"
+
+        private const val INFO_PATH = "/api/calculators/osu/info"
 
         private val log: Logger = LoggerFactory.getLogger(PerformancePlusAPIService::class.java)
+
+        /**
+         * 解析 `yumu.pp-plus.version`，可选 `auto` / `0` / `1` / `v0` / `v1`，返回 null 表示自动探测。
+         */
+        private fun parseRoute(version: String): Route? =
+            when (version.trim().lowercase()) {
+                "", "auto" -> null
+                "1", "v1" -> Route.V1
+                "0", "v0" -> Route.V0
+                else -> throw IllegalArgumentException(
+                    "无法识别的 yumu.pp-plus.version: '$version'，可选值: auto / 0 / 1 / v0 / v1"
+                )
+            }
 
         fun collect(stats: List<PPPlus.Stats?>): PPPlus.Stats {
             fun sortSum(selector: (PPPlus.Stats) -> Double): Double {
@@ -325,4 +466,22 @@ class PerformancePlusAPIService(
             )
         }
     }
+}
+
+/**
+ * 把 [LazerMod.settings] 转成 PP+ 契约要求的 `Map<String, String>`。
+ *
+ * 只服务于 PP+ 的请求体，不改变 [LazerMod] 自身的序列化：其它接口仍然发数字/布尔。
+ * settings 为 null 或"空对象"时返回 null——osu 对没有参数的 mod 也会给 `{}`，
+ * 这种 mod 在 PP+ 里等价于没带 settings。
+ */
+private fun Any?.toPPPlusSettings(): Map<String, String>? {
+    this ?: return null
+
+    val map = JacksonUtil.mapper.convertValue(this, Map::class.java) ?: return null
+
+    return map.entries
+        .mapNotNull { (key, value) -> value?.let { key.toString() to it.toString() } }
+        .toMap()
+        .ifEmpty { null }
 }

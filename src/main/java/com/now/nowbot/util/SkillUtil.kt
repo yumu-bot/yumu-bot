@@ -34,12 +34,18 @@ object SkillUtil {
     fun collectScoreSkills(scores: Collection<List<Double>>): List<Double> {
         if (scores.isEmpty()) return List(6) { 0.0 }
 
+        // 最多使用前 100 个成绩；除数按实际参与计算的成绩数求和，
+        // 这样只解析前 10 个 BP 时不会因为固定除以 18 而整体被压低。
+        val usedScores = scores.take(MAX_SCORES)
+        val skillCount = usedScores.first().size
+        if (skillCount == 0) return List(6) { 0.0 }
+
         // 1. 获取技能维度的数量（即每一行 List 的长度）
-        val skillCount = scores.first().size
+        val divisor = (1.0 - DECAY.pow(usedScores.size)) / (1.0 - DECAY)
 
         // 2. 将数据从“按谱面排列”转换为“按技能维度排列” (转置)
         val skillColumns = (0 until skillCount).map { colIndex ->
-            scores.map { row -> row[colIndex] }
+            usedScores.map { row -> row[colIndex] }
         }
 
         // 3. 对转置后的每一列（同一种技能的所有得分）进行加权计算
@@ -51,10 +57,10 @@ object SkillUtil {
                     0.95.pow(i)
                 }
                 acc + (v * percent)
-            } / DIVISOR
+            } / divisor
         }
     }
 
-    // 用于求和并归一化
-    private const val DIVISOR = 18.0 // (1 - (0.95).pow(100)) / 0.05 // 19.88158941559331949
+    private const val MAX_SCORES = 100
+    private const val DECAY = 0.95
 }

@@ -26,6 +26,7 @@ import com.now.nowbot.util.JacksonUtil
 import com.now.nowbot.util.exchangeToBody
 import com.now.nowbot.util.exchangeToBodies
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpStatusCodeException
@@ -40,7 +41,10 @@ import java.util.concurrent.Callable
 import java.util.concurrent.CancellationException
 
 @Service class UserApiImpl(
-    private val base: OsuApiBaseService, private val bindDao: BindDao, private val userInfoDao: OsuUserInfoDao
+    private val base: OsuApiBaseService,
+    private val bindDao: BindDao,
+    private val userInfoDao: OsuUserInfoDao,
+    @param:Qualifier("proxyRestClient") private val proxyClient: RestClient
 ) : OsuUserApiService {
     override fun getAvatarByte(user: OsuUser): ByteArray {
         return try {
@@ -128,6 +132,10 @@ import java.util.concurrent.CancellationException
         }
     }
 
+    override fun isBotTokenAvailable(): Boolean {
+        return base.isBotTokenAvailable()
+    }
+
     override fun syncUserToken(user: BindUser, isFirstTime: Boolean): String? {
         return base.syncUserToken(user, isFirstTime)
     }
@@ -183,6 +191,40 @@ import java.util.concurrent.CancellationException
                 it.path("users/{id}/{mode}").build(id, mode.shortName)
             }.headers(base::insertHeader)
                 .exchangeToBody<OsuUser>()
+        }
+
+        user.mode = mode.orElse(user.defaultMode)
+
+        userInfoDao.upsertUserTodayAsync(user)
+        bindDao.updateNameToIDAsync(user)
+
+        return user
+    }
+
+    override fun getOsuUserWithToken(tokenOwner: BindUser, id: Long, mode: OsuMode): OsuUser {
+        val user = request { client ->
+            client.get().uri {
+                it.path("users/{id}/{mode}").build(id, mode.shortName)
+            }.headers { headers ->
+                base.insertHeader(headers, tokenOwner)
+            }.exchangeToBody<OsuUser>()
+        }
+
+        user.mode = mode.orElse(user.defaultMode)
+
+        userInfoDao.upsertUserTodayAsync(user)
+        bindDao.updateNameToIDAsync(user)
+
+        return user
+    }
+
+    override fun getOsuUserWithToken(tokenOwner: BindUser, name: String, mode: OsuMode): OsuUser {
+        val user = request { client ->
+            client.get().uri {
+                it.path("users/{data}/{mode}").build("@$name", mode.shortName)
+            }.headers { headers ->
+                base.insertHeader(headers, tokenOwner)
+            }.exchangeToBody<OsuUser>()
         }
 
         user.mode = mode.orElse(user.defaultMode)
@@ -261,7 +303,7 @@ import java.util.concurrent.CancellationException
      * @param isVariant 是否获取玩家的多模式信息
      */
     private fun <T : Number> getMicroUsersPrivate(users: Iterable<T>, isVariant: Boolean, isBackground: Boolean, isAsyncSave: Boolean = true): List<MicroUser> {
-        val data = request(isBackground) { client ->
+        val data = request(isBackground = isBackground) { client ->
             client.get().uri {
                 val ids = users.map { u -> u.toLong() }.toList()
                     it.path("users")
@@ -391,12 +433,11 @@ import java.util.concurrent.CancellationException
     }
 
     override fun getEliteronixDuelRating(userID: Long): ETXDuelRating {
-        val response = request { client ->
+        // eliteronix 是第三方站点，不携带 osu 的 Authorization 头
+        val response = request(proxyClient) { client ->
             client.get()
-                .uri("https://www.eliteronix.de/elitebotix/api/player-duelrating?u=${userID}")
-                .headers { headers ->
-                base.insertHeader(headers)
-            }.exchangeToBody<String>()
+                .uri("https://www.eliteronix.de/elitebotix/api/player-duelrating?u={userID}", userID)
+                .exchangeToBody<String>()
         }
 
         if (response.isBlank() || !response.trimStart().startsWith("{")) {
@@ -419,12 +460,16 @@ import java.util.concurrent.CancellationException
     /**
      * 错误包装
      */
-    private fun <T: Any> request(isBackground: Boolean = false, request: (RestClient) -> T): T {
+    private fun <T: Any> request(
+        client: RestClient = base.osuApiRestClient,
+        isBackground: Boolean = false,
+        request: (RestClient) -> T
+    ): T {
         return try {
             if (isBackground) {
                 base.request(isBackground = true, request)
             } else {
-                request(base.osuApiRestClient)
+                request(client)
             }
         } catch (e: Throwable) {
             val ex = e.findCauseOfType<HttpStatusCodeException>()
@@ -435,6 +480,7 @@ import java.util.concurrent.CancellationException
                 403 -> throw NetworkException.UserException.Forbidden()
                 404 -> throw NetworkException.UserException.NotFound()
                 408 -> throw NetworkException.UserException.RequestTimeout()
+                422 -> throw NetworkException.UserException.UnprocessableEntity()
                 429 -> throw NetworkException.UserException.TooManyRequests()
                 500 -> throw NetworkException.UserException.InternalServerError()
                 502 -> throw NetworkException.UserException.BadGateWay()

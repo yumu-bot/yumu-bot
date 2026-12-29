@@ -8,8 +8,8 @@ import com.now.nowbot.model.enums.OsuMode.Companion.orElse
 import com.now.nowbot.model.osu.LazerMod.Companion.getFinalRate
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.OsuUser
-import com.now.nowbot.model.skill.Skill6
-import com.now.nowbot.model.skill.getDanFromBests
+import com.now.nowbot.model.skill.SkillMania7
+import com.now.nowbot.model.skill.SkillMania7Dan
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.tencent.TencentMessageService
@@ -184,8 +184,8 @@ import kotlin.math.sqrt
     private fun SkillParam.getImage(): ByteArray {
         val hasOthers = other != null
 
-        val my: Map<Long, Skill6?>
-        val others: Map<Long, Skill6?>?
+        val my: Map<Long, SkillMania7?>
+        val others: Map<Long, SkillMania7?>?
 
         if (hasOthers) {
             val async = AsyncMethodExecutor.awaitPair(
@@ -215,25 +215,34 @@ import kotlin.math.sqrt
         return image
     }
 
-    private fun getSkillMap(bests: List<LazerScore>?): Map<Long, Skill6?> {
+    private fun getSkillMap(bests: List<LazerScore>?): Map<Long, SkillMania7?> {
         if (bests.isNullOrEmpty()) return mapOf()
 
-        val scoreMap = bests.associateBy { it.beatmapID }
+        // 所有 BP 都先走本地、镜像站等非官网来源；只有前 10 个 BP 在这些来源都拿不到时，
+        // 才直接向 osu 官网请求，避免一次请求 200 个文件触发 429。
+        val topIds = bests.take(SKILL_BEST_LIMIT).map { it.beatmapID }.toSet()
+        val fileMap = bests.associate { score ->
+            val id = score.beatmapID
 
-        val ids = beatmapApiService.downloadBeatmapFile(scoreMap.keys)
+            var file = beatmapApiService.getBeatmapFileString(id, noSave = true, allowOfficial = false)
 
-        val fileMap = ids.associateWith { id -> beatmapApiService.getBeatmapFileString(id)}
+            if (file.isNullOrBlank() && id in topIds) {
+                file = beatmapApiService.getBeatmapFileString(id)
+            }
+
+            id to file
+        }
 
         // 4. 统一解析 Skill (CPU密集型操作)
         // 注意：这里不需要用 !!，没下载到的图直接标记为 null 即可
         return bests.associate { score ->
             val fileString = fileMap[score.beatmapID]
-            val skill = if (fileString != null) {
+            val skill = if (!fileString.isNullOrBlank()) {
                 try {
-                    Skill6(
-                        OsuFile(fileString),
-                        OsuMode.MANIA,
-                        score.mods.getFinalRate().toDouble()
+                    SkillMania7(
+                        OsuFile(fileString).getMania().apply {
+                            this.clockRate = score.mods.getFinalRate().toDouble()
+                        }
                     )
                 } catch (e: Exception) {
                     log.error("解析谱面 ${score.beatmapID} 异常", e)
@@ -250,7 +259,7 @@ import kotlin.math.sqrt
     private fun getBody(
         user: OsuUser,
         bests: List<LazerScore>,
-        skillMap: Map<Long, Skill6?>,
+        skillMap: Map<Long, SkillMania7?>,
         isMyself: Boolean = false,
         isShowScores: Boolean = true,
     ): Map<String, Any> {
@@ -266,7 +275,7 @@ import kotlin.math.sqrt
 
         val weightedSkills = weightedMap.values
 
-        val skills = SkillUtil.collectScoreSkills(weightedSkills.take(100))
+        val skills = SkillUtil.collectScoreSkills(weightedSkills)
 
         val scores: List<SkillScore> = if (isShowScores) {
             val s10 = bests.take(10)
@@ -288,19 +297,19 @@ import kotlin.math.sqrt
 
         val userRating = SkillUtil.getMapSkillRating(skills)
 
-        val dan = getDanFromBests(weightedMap, bests)
+        val dan = SkillMania7Dan.getDanFromBests(weightedMap, bests)
 
         return if (isMyself) mapOf(
             "user" to user,
             "skill" to skills,
-            "abbreviates" to Skill6.getAbbr(user.mode),
+            "abbreviates" to SkillMania7.abbr,
             "scores" to scores,
             "total" to userRating,
             "dan" to dan,
         ) else mapOf(
             "vs_user" to user,
             "vs_skill" to skills,
-            "vs_abbreviates" to Skill6.getAbbr(user.mode),
+            "vs_abbreviates" to SkillMania7.abbr,
             "vs_scores" to scores,
             "vs_total" to userRating,
             "vs_dan" to dan,
@@ -310,6 +319,9 @@ import kotlin.math.sqrt
     companion object {
 
         private val log: Logger = LoggerFactory.getLogger(SkillService::class.java)
+
+        /** 本地缺失时允许触发下载的 BP 数量上限（按 BP 顺序取前几个）。 */
+        private const val SKILL_BEST_LIMIT = 10
 
         private fun nerfByAccuracy(score: LazerScore): Double {
             return when (score.mode) {

@@ -23,6 +23,7 @@ internal object PanelBatchSupport {
     ): Double {
         if (cardPerRow == 0) return bannerHeight + spacing
         val row = ceil(cardCount.toDouble() / cardPerRow)
+        if (row < 0) return 1080.0
         return bannerHeight + 2 * spacing + (cardHeight + interval) * row - interval
     }
 

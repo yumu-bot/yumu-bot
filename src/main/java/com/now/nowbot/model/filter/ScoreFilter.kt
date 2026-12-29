@@ -41,7 +41,10 @@ enum class ScoreFilter(@param:Language("RegExp") val regex: Regex) {
 
     STAR("(stars?|rating|sr|r|星数?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_DECIMAL)$PATTERN_STAR$LEVEL_MAYBE".toRegex()),
 
-    SCORE("(scores?|sc|ss|e|分数?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_DECIMAL)".toRegex()),
+    // E
+    SCORE_ID("(score[\\s_]*id|eid|e|(成绩)(编号|号)?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_MORE)".toRegex()),
+
+    SCORE("(scores?|sc|ss|分数?)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NUMBER_DECIMAL)".toRegex()),
 
     REPLAY("(replay|re?p|journal|j|回放|录像|记录)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_ANYTHING_MORE)".toRegex()),
 
@@ -160,37 +163,39 @@ enum class ScoreFilter(@param:Language("RegExp") val regex: Regex) {
                 CREATOR -> fit(operator, it.beatmapset.creator, str)
 
                 GUEST -> if (! it.beatmap.owners.isNullOrEmpty()) {
-                    if (long > 0L) {
-                        val ids = it.beatmap.owners!!.map { fit(operator, it.userID, long) }.toSet()
-                        val names = it.beatmap.owners!!.map { fit(operator, it.username, str) }.toSet()
-
-                        ids.contains(element = true) || names.contains(element = true)
-                    } else {
-                        val names = it.beatmap.owners!!.map { fit(operator, it.username, str) }.toSet()
-
-                        names.contains(element = true)
+                    val guests = it.beatmap.owners!!.filter { owner ->
+                        owner.userID != it.beatmapset.creatorID
                     }
+
+                    fitAny(operator, guests) { owner, op -> fitMapper(op, owner, long, str) }
                 } else {
                     fit(operator, it.beatmapset.creator, str)
                 }
 
                 BID -> fit(operator, it.beatmapID, long)
                 SID -> fit(operator, it.beatmapset.beatmapsetID, long)
-                TITLE -> (fit(operator, it.beatmapset.title, str)
-                        || fit(operator, it.beatmapset.titleUnicode, str))
-                ARTIST -> (fit(operator, it.beatmapset.artist, str)
-                        || fit(operator, it.beatmapset.artistUnicode, str))
+                TITLE -> fitAnyMatch(
+                    operator,
+                    { op -> fit(op, it.beatmapset.title, str) },
+                    { op -> fit(op, it.beatmapset.titleUnicode, str) },
+                )
+                ARTIST -> fitAnyMatch(
+                    operator,
+                    { op -> fit(op, it.beatmapset.artist, str) },
+                    { op -> fit(op, it.beatmapset.artistUnicode, str) },
+                )
                 SOURCE -> fit(operator, it.beatmapset.source, str)
                 TAG -> fitTags(operator, it.beatmapset.tags, str)
 
-                ANY -> {
-                    fitTags(operator, it.beatmapset.tags, str)
-                            || fit(operator, it.beatmapset.title, str)
-                            || fit(operator, it.beatmapset.titleUnicode, str)
-                            || fit(operator, it.beatmapset.artist, str)
-                            || fit(operator, it.beatmapset.artistUnicode, str)
-                            || fit(operator, it.beatmapset.source, str)
-                }
+                ANY -> fitAnyMatch(
+                    operator,
+                    { op -> fitTags(op, it.beatmapset.tags, str) },
+                    { op -> fit(op, it.beatmapset.title, str) },
+                    { op -> fit(op, it.beatmapset.titleUnicode, str) },
+                    { op -> fit(op, it.beatmapset.artist, str) },
+                    { op -> fit(op, it.beatmapset.artistUnicode, str) },
+                    { op -> fit(op, it.beatmapset.source, str) },
+                )
 
                 GENRE -> fit(operator, it.beatmapset.genreID.toInt(), OsuGenre.getByte(str)?.toInt() ?: return false)
                 LANGUAGE -> fit(operator, it.beatmapset.languageID.toInt(), OsuLanguage.getByte(str)?.toInt() ?: return false)
@@ -198,6 +203,8 @@ enum class ScoreFilter(@param:Language("RegExp") val regex: Regex) {
                 DIFFICULTY -> fit(operator, it.beatmap.difficultyName, str)
 
                 STAR -> fit(operator, it.beatmap.starRating.toBigDecimal(), decimal)
+
+                SCORE_ID -> fit(operator, it.scoreID, long)
 
                 SCORE -> fit(operator, it.score, long)
 

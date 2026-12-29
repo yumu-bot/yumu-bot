@@ -25,6 +25,7 @@ import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.BindException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
 import com.now.nowbot.util.command.*
@@ -49,7 +50,8 @@ import java.util.regex.Matcher
         val historyUser: OsuUser? = null,
         val scores: Map<Int, LazerScore>,
         val isShow: Boolean,
-        val isCompact: Boolean = false
+        val isCompact: Boolean = false,
+        val newbieFilteredCount: Int = 0,
     )
 
     override fun isHandle(
@@ -135,9 +137,10 @@ import java.util.regex.Matcher
         val any: String = matcher.group(FLAG_ANY) ?: ""
 
         // 避免指令冲突
-        if (any.contains("&sb", ignoreCase = true)) return null
+        val pipeline = StripPipeline(any).apply(ScoreQueryExtractor)
+        if (pipeline.context.text.contains("&sb", ignoreCase = true)) return null
 
-        val pipeline = StripPipeline(any)
+        pipeline
             .apply(OsuModeExtractor)
             .apply(LazerModExtractor)
             .apply(UserIDExtractor)
@@ -167,8 +170,9 @@ import java.util.regex.Matcher
         // 只有 ScoreClassifier 真的会用来筛成绩的参数才算条件；模式、玩家名、范围不算；`+HR` 会被 LazerModExtractor 桥接成 mod 条件，算。
         val hasCondition = context.hasCondition(ScoreClassifier.entries)
 
-        val defaultLimit = when {
-            // BP 可以拿 200 的
+        // 这里只是「最终展示多少条」，不是「抓多少条」：带条件时抓满 200 条候选再筛，展示上仍是多条。
+        // BP 最多能取 200 条，所以条件查询的上限也是 200。
+        val resultLimit = when {
             hasCondition -> 200
             isMultiple -> 20
             else -> 1
@@ -177,25 +181,33 @@ import java.util.regex.Matcher
         val (offset, limit) = commandUtil.getRange(
             context,
             defaultOffset = 0,
-            defaultLimit = defaultLimit,
+            defaultLimit = resultLimit,
             multiple = isMultiple,
             max = 200,
         )
 
+        // 新人群里所有会展示多条成绩的查询都隐式附加 sr<6 过滤（含 isMultiple、条件查询和 0 范围）。
+        val newbieStarFilter = (isMultiple || hasCondition || limit > 1) && restrict.isNewbieGroup(event)
+
+        // 有条件时 offset/limit 指的是「符合条件的第几个 / 前几个」，不能直接交给接口切片：
+        // 先抓满 200 条候选，筛完再按 offset/limit 取，否则条件筛不到几条第 N 个也对不上。
+        val fetchOffset = if (hasCondition) 0 else offset
+        val fetchLimit = if (hasCondition) 200 else limit
+
         val async = AsyncMethodExecutor.awaitPair(
             { userApiService.getMicroOsuUser(userID, mode) },
-            { scoreApiService.getBestScores(userID, mode, offset, limit) },
+            { scoreApiService.getBestScores(userID, mode, fetchOffset, fetchLimit) },
         )
 
         val user: OsuUser = async.first
         val scores: List<LazerScore> = async.second
 
         if (scores.isEmpty()) {
-            if (offset > 0) {
+            if (fetchOffset > 0) {
                 if (mode.isNotDefault) {
-                    throw NoSuchElementException.BestScoreWithModeAndOffset(user.username, mode, offset)
+                    throw NoSuchElementException.BestScoreWithModeAndOffset(user.username, mode, fetchOffset)
                 } else {
-                    throw NoSuchElementException.BestScoreWithOffset(user.username, offset)
+                    throw NoSuchElementException.BestScoreWithOffset(user.username, fetchOffset)
                 }
             } else {
                 throw NoSuchElementException.BestScoreWithMode(user.username, mode)
@@ -207,7 +219,7 @@ import java.util.regex.Matcher
         beatmapApiService.applyAlias(scores)
         BeatmapUtil.applyBeatmapChanges(scores)
 
-        val scoresByRank = scores.associateByOffset(offset)
+        val scoresByRank = scores.associateByOffset(fetchOffset)
 
         val classified = scoresByRank.classify(context)
 
@@ -219,13 +231,37 @@ import java.util.regex.Matcher
             }
         }
 
+        // 带条件时 offset/limit 指的是「符合条件的第几个 / 前几个」，筛完再切；
+        // 默认 limit 是 200，所以 `!bp +DT` 依旧展示全部符合条件的成绩。
+        val selected: Map<Int, LazerScore> = if (hasCondition) {
+            classified.entries.drop(offset).take(limit).associate { it.key to it.value }
+        } else {
+            classified
+        }
+
+        if (selected.isEmpty()) throw NoSuchElementException.BestScoreFiltered(user.username)
+
+        val newbieFiltered = if (newbieStarFilter) {
+            restrict.filterForNewbieGroup(event, selected)
+        } else {
+            NewbieRestrictService.NewbieFilterResult(selected, 0)
+        }
+
+        if (newbieFiltered.scores.isEmpty()) {
+            if (hasCondition) {
+                throw NoSuchElementException.BestScoreFilteredNewbie(user.username, newbieFiltered.filteredCount)
+            } else {
+                throw NoSuchElementException.BestScoreNewbie(user.username, newbieFiltered.filteredCount)
+            }
+        }
+
         val historyUser = infoDao.getHistoryUser(user)
 
-        return BPParam(user, historyUser, classified, isShow, isCompact)
+        return BPParam(user, historyUser, newbieFiltered.scores, isShow, isCompact, newbieFiltered.filteredCount)
     }
 
     private fun BPParam.getMessageChain(): MessageChain {
-        return try {
+        val message = try {
             if (scores.size > 1) {
                 val ranks = scores.keys
                 val scores = scores.values
@@ -247,10 +283,14 @@ import java.util.regex.Matcher
 
                 MessageChain(imageService.getPanel(e5Param.toMap(), if (isShow) "E10" else "E5"))
             }
+        } catch (e: NetworkException) {
+            log.info("最好成绩：渲染失败，回退到文字成绩（{}）", e.code)
+            getUUMessageChain()
         } catch (e: Exception) {
             log.error(e.message)
-            return getUUMessageChain()
+            getUUMessageChain()
         }
+        return restrict.appendNewbieFilteredTip(message, newbieFilteredCount)
     }
 
 

@@ -2,6 +2,7 @@ package com.now.nowbot.model.filter
 
 import com.now.nowbot.model.enums.Operator
 import com.now.nowbot.model.osu.MicroUser
+import com.now.nowbot.model.osu.UserProfile
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.util.command.*
 import org.intellij.lang.annotations.Language
@@ -10,6 +11,7 @@ import kotlin.math.roundToLong
 
 /**
  * [MicroUserFilter] 的名字形式分类器。
+ * 适用于所有实现 [UserProfile] 的玩家类型（如 MicroUser、RecordUser）。
  *
  * 条目顺序与 [MicroUserFilter] 保持一致（末尾的 RANGE 由
  * [com.now.nowbot.util.command.SymbolHead.RANGE] 处理），因此可以按 ordinal / name 与过滤器条目一一对应。
@@ -106,32 +108,32 @@ enum class MicroUserClassifier(
     ;
 
     companion object {
-        fun Collection<MicroUser>.classify(ctx: StripContext): List<MicroUser> {
+        fun <T : UserProfile> Collection<T>.classify(ctx: StripContext): List<T> {
             return classify(ctx.syntaxes)
         }
 
-        fun Collection<MicroUser>.classify(
+        fun <T : UserProfile> Collection<T>.classify(
             syntaxes: Map<Pair<String, Operator>, List<String>>
-        ): List<MicroUser> {
+        ): List<T> {
             return classifyBy(syntaxes, entries) { user, operator, filter, condition ->
                 fitUser(user, operator, filter, condition)
             }
         }
 
-        fun <K> Map<K, MicroUser>.classify(ctx: StripContext): Map<K, MicroUser> {
+        fun <K, T : UserProfile> Map<K, T>.classify(ctx: StripContext): Map<K, T> {
             return classify(ctx.syntaxes)
         }
 
-        fun <K> Map<K, MicroUser>.classify(
+        fun <K, T : UserProfile> Map<K, T>.classify(
             syntaxes: Map<Pair<String, Operator>, List<String>>
-        ): Map<K, MicroUser> {
+        ): Map<K, T> {
             return classifyValuesBy(syntaxes, MicroUserClassifier.entries) { user, operator, filter, condition ->
                 fitUser(user, operator, filter, condition)
             }
         }
 
         private fun fitUser(
-            it: MicroUser,
+            it: UserProfile,
             operator: Operator,
             filter: MicroUserClassifier,
             condition: Condition,
@@ -140,33 +142,41 @@ enum class MicroUserClassifier(
             val double = condition.double
             val boolean = condition.boolean
             val str = condition.condition
+            // 以下资料只存在于 osu! 实时接口返回的 MicroUser 中，RecordUser 没有这些字段。
+            val micro = it as? MicroUser
 
             return when (filter) {
                 USERNAME -> fit(operator, it.username, str)
                 ID -> fit(operator, it.userID, long)
-                ACTIVE -> fit(operator, it.isActive, boolean)
-                BOT -> fit(operator, it.isBot, boolean)
-                ONLINE -> fit(operator, it.isOnline, boolean)
-                DELETE -> fit(operator, it.isDeleted, boolean)
-                SUPPORTER -> fit(operator, it.isSupporter, boolean)
-                LAST_VISIT -> fitTime(operator, it.lastVisitTime?.toEpochSecond(ZoneOffset.UTC), str)
-                PM_ONLY -> fit(operator, it.pmFriendsOnly, boolean)
-                COUNTRY -> if (str.length <= 2) {
-                    fit(operator, it.country?.code, str)
+                ACTIVE -> micro != null && fit(operator, micro.isActive, boolean)
+                BOT -> micro != null && fit(operator, micro.isBot, boolean)
+                ONLINE -> micro != null && fit(operator, micro.isOnline, boolean)
+                DELETE -> micro != null && fit(operator, micro.isDeleted, boolean)
+                SUPPORTER -> micro != null && fit(operator, micro.isSupporter, boolean)
+                LAST_VISIT -> micro != null && fitTime(operator, micro.lastVisitTime?.toEpochSecond(ZoneOffset.UTC), str)
+                PM_ONLY -> micro != null && fit(operator, micro.pmFriendsOnly, boolean)
+                COUNTRY -> micro != null && if (str.length <= 2) {
+                    fit(operator, micro.country?.code, str)
                 } else {
-                    fit(operator, it.country?.name, str)
+                    fit(operator, micro.country?.name, str)
                 }
-                MUTUAL -> fit(operator, it.isMutual, boolean)
-                TEAM -> if (long >= 0L) {
-                    fit(operator, it.team?.id?.toLong(), long)
-                            || fit(operator, it.team?.name, str)
-                            || fit(operator, it.team?.shortName, str)
+                MUTUAL -> micro != null && fit(operator, micro.isMutual, boolean)
+                TEAM -> micro != null && if (long >= 0L) {
+                    fitAnyMatch(
+                        operator,
+                        { op -> fit(op, micro.team?.id?.toLong(), long) },
+                        { op -> fit(op, micro.team?.name, str) },
+                        { op -> fit(op, micro.team?.shortName, str) },
+                    )
                 } else {
-                    fit(operator, it.team?.name, str)
-                            || fit(operator, it.team?.shortName, str)
+                    fitAnyMatch(
+                        operator,
+                        { op -> fit(op, micro.team?.name, str) },
+                        { op -> fit(op, micro.team?.shortName, str) },
+                    )
                 }
 
-                SUPPORT_LEVEL -> fit(operator, (it.supportLevel ?: (-1).toByte()).toLong(), long)
+                SUPPORT_LEVEL -> micro != null && fit(operator, (micro.supportLevel ?: (-1).toByte()).toLong(), long)
                 PP -> fit(operator, it.statistics?.pp?.roundToLong(), long)
                 ACCURACY -> {
                     val acc = when {

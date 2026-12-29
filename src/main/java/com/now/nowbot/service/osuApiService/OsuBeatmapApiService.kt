@@ -22,8 +22,9 @@ interface OsuBeatmapApiService {
 
     /**
      * @param noSave 如果为真，则不会尝试保留这个缓存，避免 js 删掉了
+     * @param allowOfficial 如果为假，则不会直接向 osu 官网请求，只尝试本地、镜像站等其它来源
      */
-    fun getBeatmapFileString(beatmapID: Long, noSave: Boolean = false): String?
+    fun getBeatmapFileString(beatmapID: Long, noSave: Boolean = false, allowOfficial: Boolean = true): String?
 
     fun getBeatmapFileFromDirectory(beatmapID: Long): String?
 
@@ -70,6 +71,13 @@ interface OsuBeatmapApiService {
     fun extendBeatmapInScoreFromAPI(scores: Iterable<LazerScore>): List<LazerScore>
 
     fun getBeatmapFromDatabase(beatmapID: Long): Beatmap
+
+    /**
+     * 批量从数据库读取谱面。数据库里没有的谱面会退回 [getBeatmap] 走网络获取。
+     *
+     * 返回顺序和 [beatmapIDs] 的首次出现顺序一致，缺失的谱面会被跳过。
+     */
+    fun getBeatmapsFromDatabase(beatmapIDs: Collection<Long>): List<Beatmap>
 
     fun getBeatmapsetFromDatabase(beatmapsetID: Long): Beatmapset
 

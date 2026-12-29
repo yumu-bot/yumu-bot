@@ -21,7 +21,6 @@ import com.now.nowbot.util.Instruction
 import com.now.nowbot.util.command.REGEX_SEPARATOR
 import org.springframework.stereotype.Service
 import java.net.URI
-import java.nio.file.Files
 
 // GET_BG
 @Service("GET_COVER") class GetCoverService(
@@ -69,15 +68,7 @@ import java.nio.file.Files
     @Throws(Throwable::class) override fun handleMessage(event: MessageEvent, param: CoverParam): ServiceCallStatistic? {
         val beatmaps: List<Beatmap> = beatmapApiService.getBeatmaps(param.bids)
 
-        val chain: MessageChain = if (param.type == FULL_SIZE) {
-            try {
-                getRawBackground(param.bids)
-            } catch (_: Exception) {
-                getBackground(FULL_SIZE, beatmaps)
-            }
-        } else {
-            getBackground(param.type, beatmaps)
-        }
+        val chain = resolveChain(param, beatmaps)
 
         event.replyMessageChain(chain)
 
@@ -89,42 +80,37 @@ import java.nio.file.Files
     }
 
     override fun reply(event: MessageEvent, param: CoverParam): MessageChain {
-        var chain: MessageChain
+        val beatmaps = beatmapApiService.getBeatmaps(param.bids)
+        return resolveChain(param, beatmaps)
+    }
 
-        if (param.type == FULL_SIZE) try {
-            chain = getRawBackground(param.bids)
-        } catch (_: Exception) {
-            val beatmaps = beatmapApiService.getBeatmaps(param.bids)
-            chain = getBackground(FULL_SIZE, beatmaps)
+    private fun resolveChain(param: CoverParam, beatmaps: List<Beatmap>): MessageChain {
+        return if (param.type == FULL_SIZE) {
+            try {
+                getRawBackground(param.bids)
+            } catch (_: Exception) {
+                getBackground(FULL_SIZE, beatmaps, MIRROR_FALLBACK_HINT)
+            }
         } else {
-            val beatmaps = beatmapApiService.getBeatmaps(param.bids)
-            chain = getBackground(param.type, beatmaps)
+            getBackground(param.type, beatmaps)
         }
-
-        return chain
     }
     private fun getRawBackground(bids: List<Long>): MessageChain {
         val builder = MessageChainBuilder()
 
         bids.forEach {
-            val path = try {
-                beatmapMirrorApiService.getFullBackgroundPath(it)
+            val image = try {
+                beatmapMirrorApiService.getFullBackground(it)
             } catch (_: Exception) {
                 throw IllegalStateException.Fetch("完整背景")
             }
 
-            if (path == null) {
+            if (image == null) {
                 throw IllegalStateException("抱歉，服务器暂时没有找到完整背景服务...")
             }
 
             // TODO 超过 10M 的文件可能发不出
-            val file = try {
-                Files.readAllBytes(path)
-            } catch (_: Exception) {
-                throw IllegalStateException.ReadFile("完整背景")
-            }
-
-            builder.addImage(file)
+            builder.addImage(image)
         }
 
         return builder.build()
@@ -159,7 +145,7 @@ import java.nio.file.Files
             return dataStrArray.filter { it.isNotBlank() }.map { it.toLongOrNull() ?: 0L }
         }
 
-        private fun getBackground(type: CoverType, beatmaps: List<Beatmap>): MessageChain {
+        private fun getBackground(type: CoverType, beatmaps: List<Beatmap>, hint: String? = null): MessageChain {
             val builder = MessageChainBuilder()
 
             beatmaps.forEach {
@@ -169,8 +155,15 @@ import java.nio.file.Files
                 builder.addImage(URI.create(url).toURL())
             }
 
+            if (hint != null) {
+                builder.addText(hint)
+            }
+
             return builder.build()
         }
+
+        private const val MIRROR_FALLBACK_HINT =
+            "未能从镜像站获取谱面的原始背景，已改用官网 fullsize 封面（实际背景可能有所不同）。"
 
         // private val log: Logger = LoggerFactory.getLogger(GetCoverService::class.java)
     }

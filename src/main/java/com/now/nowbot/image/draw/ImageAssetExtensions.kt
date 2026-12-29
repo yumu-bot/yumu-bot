@@ -29,6 +29,22 @@ fun ImageAssets.randomBanner(
     return local("Banner/$prefix$resolved.webp") ?: local("card-default.webp")
 }
 
+internal fun avatarRef(avatarUrl: String?, userId: Long?): String? {
+    val ref = avatarUrl?.trim()?.takeIf { it.isNotEmpty() }
+        ?: userId?.takeIf { it > 0 }?.let { "https://a.ppy.sh/$it" }
+    return ref?.takeUnless { it == "https://a.ppy.sh/" || it.endsWith("/avatar-guest.png") }
+}
+
+fun ImageAssets.avatar(avatarUrl: String?, userId: Long? = null): String? {
+    val ref = avatarRef(avatarUrl, userId) ?: return local("avatar-guest.png")
+    return resolveRef(ref, useCache = VERSION_QUERY.containsMatchIn(ref)) ?: local("avatar-guest.png")
+}
+
+fun ImageAssets.diffBackground(score: LazerScore, mustFull: Boolean = false): String? {
+    val bid = score.beatmap.beatmapID.takeIf { it > 0 } ?: score.beatmapID
+    return diffBackground(bid) ?: mapBackground(score, if (mustFull) "fullsize" else "cover")
+}
+
 fun ImageAssets.mapBackground(beatmap: Beatmap?, coverType: String = "cover"): String? {
     val set = beatmap?.beatmapset
     return resolveMapBackground(set, beatmap?.beatmapsetID ?: 0L, coverType)
@@ -69,7 +85,8 @@ private fun ImageAssets.resolveMapBackground(
         val id = set?.beatmapsetID?.takeIf { it > 0 } ?: fallbackId
         if (id > 0) url = "https://assets.ppy.sh/beatmaps/$id/covers/$type.jpg"
     }
-    return remote(url) ?: local("card-default.webp")
+    val useCache = set == null || set.ranked > 0 || VERSION_QUERY.containsMatchIn(url)
+    return remote(url, useCache) ?: local("card-default.webp")
 }
 
 private fun fullsize(covers: Covers): String {
@@ -96,6 +113,7 @@ private fun weightedRandom(max: Int, random: () -> Double): Int {
 
 private const val DEFAULT_BANNER_TOTAL = 200
 private const val MAIMAI_BANNER_TOTAL = 84
+internal val VERSION_QUERY = Regex("""\?\d+""")
 private val BANNER_SPECIAL_DATE: LocalDate = LocalDate.of(2026, 4, 26)
 private val VALID_COVER_TYPES = setOf(
     "cover", "cover@2x", "silmcover", "silmcover@2x",

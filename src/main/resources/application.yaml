@@ -6,6 +6,12 @@ yumu:
   #如果无法通过公网访问则保持与私网一致
   public-domain: ${yumu.private-domain}
   private-device: [ ]
+  http: # REST 客户端的 HTTP 版本
+    # auto: 由客户端协商（Apache HttpClient5 同步传输实际只会处理 HTTP/1.1，但 ALPN 可能向服务端提议 h2）
+    # http1.1: 强制 HTTP/1.1（关闭 h2c 升级，并把 TLS ALPN 限制为 http/1.1）
+    # http2: 暂不支持，当前同步传输只能使用 HTTP/1.1
+    # 注意: ppy.sb 的 RestClient 固定使用 HTTP/1.1，不受这里影响
+    version: auto
   diving-fish:
     url: ~
     token: ~
@@ -13,8 +19,14 @@ yumu:
     url: ~
     token: ~
   mirror: # 谱面镜像站的设定
+    # 请求 GET {url}{endpoint.xxx}，端点中的 {bid} 会替换为谱面 ID
     url: ~
-    api: ~
+    # 请求头 Authentication: Bearer {token}
+    token: ~
+    endpoint:
+      background: "/api/beatmaps/{bid}/background"
+      file: "/api/beatmaps/{bid}/osu"
+      audio: "/api/beatmaps/{bid}/audio"
   group:
     # osu! 新人杀手群
     killerGroup: -1
@@ -61,6 +73,25 @@ yumu:
     # rosu（详见 https://github.com/MaxOhn/rosu-pp/ 项目，但是这个是我们本地编译的，您可以删去，并 rosu: false，避免出问题）
     # cosu（详见 yumubot/osuApiWrap 项目）
     priority: [LOCAL_DATABASE, OFFICIAL_API, R_OSU, C_OSU]
+  pp-plus: # 表现分加（PP+）计算服务，详见 README
+    # 服务地址, 带协议, 需要端口就写端口, 也可以带路径前缀
+    # 用 docker 起 ghcr.io/syriiin/difficalcy-performanceplus:latest 默认是 http://localhost:5000
+    url: "http://localhost:5000"
+    # 路由版本, 可选 auto / 0 / 1 / v0 / v1
+    # 该服务在 v1.0.0 把路由从 /api/* 挪到了 /api/calculators/osu/*
+    # auto: 用 /api/calculators/osu/info 探测一次（只有 v1 有该端点），404 则回退旧路由
+    #       探测结果会缓存, 不会每个请求都探测
+    # 1 / v1: 只使用 /api/calculators/osu/*（difficalcy-performanceplus >= 1.0.0）
+    # 0 / v0: 只使用 /api/*（difficalcy-performanceplus <= 0.13.0）
+    version: auto
+  qq-image: # 官方 Bot 素材上传, 用于把「文字 + 图片」的普通消息转成带图 Markdown 消息
+
+    # token 有效期一般 2 小时, 填了它就不会再去换 token, 过期后素材接口会被拒绝
+    access-token: ""
+    # 接口地址, 一般不用改
+    api-url: "https://api.bot.qq.com"
+    # 是否自动把图文消息转成 Markdown 消息
+    auto-markdown: true
 
 # dc 机器人的配置, 如果没有可以不用填, 注意访问情况, 可能需要代理
 discord:

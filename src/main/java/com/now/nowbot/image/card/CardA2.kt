@@ -264,29 +264,36 @@ object CardA2 {
 
     fun fromMatchBeatmap(beatmap: Beatmap, assets: ImageAssets): CardA2Data {
         val set = beatmap.beatmapset
+        val cs = matchStat(beatmap.cs)
+        val ar = matchStat(beatmap.ar)
+        val od = matchStat(beatmap.od)
         val mode = GameModes.getGameMode(beatmap.modeInt ?: beatmap.mode.safeModeValue.toInt(), 1)
         val right2 = when (mode) {
-            "o" -> "CS${beatmap.cs ?: 0} AR${beatmap.ar ?: 0} OD${beatmap.od ?: 0}"
-            "t" -> "OD${beatmap.od ?: 0}"
-            "c" -> "CS${beatmap.cs ?: 0} AR${beatmap.ar ?: 0}"
-            "m" -> "${beatmap.cs ?: 0}Key OD${beatmap.od ?: 0}"
+            "o" -> "CS$cs AR$ar OD$od"
+            "t" -> "OD$od"
+            "c" -> "CS$cs AR$ar"
+            "m" -> "${cs}Key OD$od"
             else -> "-"
         }
         val star = Numbers.floorParts(beatmap.starRating, 2)
         return CardA2Data(
             background = assets.mapBackground(beatmap, "list@2x"),
             mapStatus = beatmap.status,
-            title1 = set?.title?.ifBlank { "Deleted Beatmap" } ?: "Deleted Beatmap",
-            title2 = set?.artist?.ifBlank { "-" } ?: "-",
-            title3 = set?.creator?.ifBlank { "-" } ?: "-",
+            title1 = set?.title.orEmpty().ifEmpty { "Deleted Beatmap" },
+            title2 = set?.artist.orEmpty().ifEmpty { "-" },
+            title3 = set?.creator.orEmpty().ifEmpty { "-" },
             left1 = "",
-            left2 = beatmap.difficultyName.ifBlank { "-" },
+            left2 = beatmap.difficultyName.ifEmpty { "-" },
             left3 = "b${beatmap.beatmapID}",
             right1 = "",
             right2 = right2,
             right3b = star.integer,
             right3m = star.decimal + "*",
         )
+    }
+
+    private fun matchStat(value: Float?): String {
+        return value?.takeIf { it.isFinite() && it != 0f }?.toString()?.removeSuffix(".0") ?: "0"
     }
 
     private fun beatmapStats(beatmap: Beatmap): String {

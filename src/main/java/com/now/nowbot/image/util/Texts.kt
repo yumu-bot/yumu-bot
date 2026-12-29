@@ -14,14 +14,14 @@ object Texts {
 
     fun isEmpty(value: Any?): Boolean {
         if (value == null) return true
-        return value.toString().isEmpty()
+        return value.toString().isBlank()
     }
 
     fun isNotEmpty(value: Any?): Boolean = !isEmpty(value)
 
     fun isAscii(value: Any?): Boolean {
         if (value is Number) return true
-        val text = value?.toString() ?: return false
+        val text = value as? String ?: return false
         if (text.isEmpty()) return false
         for (c in text) {
             if (c.code > 382) return false

@@ -6,9 +6,13 @@ import com.now.nowbot.model.filter.ScoreClassifier
 import com.now.nowbot.model.filter.ScoreClassifier.Companion.classify
 import com.now.nowbot.model.filter.hasCondition
 import com.now.nowbot.model.osu.Covers.Companion.CoverType
+import com.now.nowbot.model.osu.LazerMod.Companion.toAcronyms
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.qq.event.MessageEvent
+import com.now.nowbot.qq.interactions.ButtonActionType
+import com.now.nowbot.qq.interactions.ButtonStyle
+import com.now.nowbot.qq.interactions.keyboardMessage
 import com.now.nowbot.qq.message.MessageChain
 import com.now.nowbot.qq.tencent.TencentMessageService
 import com.now.nowbot.service.ImageService
@@ -24,16 +28,10 @@ import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.BindException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
-import com.now.nowbot.util.command.FLAG_ANY
-import com.now.nowbot.util.command.LazerModExtractor
-import com.now.nowbot.util.command.OsuModeExtractor
-import com.now.nowbot.util.command.QQExtractor
-import com.now.nowbot.util.command.RangeExtractor
-import com.now.nowbot.util.command.ScoreClassifierExtractor
-import com.now.nowbot.util.command.StripPipeline
-import com.now.nowbot.util.command.UserIDExtractor
+import com.now.nowbot.util.command.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -57,7 +55,8 @@ class ScorePRService(
         val scores: Map<Int, LazerScore>,
         val isPass: Boolean = false,
         val isShow: Boolean = false,
-        val isCompact: Boolean = false
+        val isCompact: Boolean = false,
+        val newbieFilteredCount: Int = 0,
     )
 
     data class PanelE5Param(
@@ -147,12 +146,15 @@ class ScorePRService(
         }
 
         val scores = param.scores.toList()
+        // 只有单成绩才记录成绩 id；多成绩不记录
+        val scoreIDs = scores.singleOrNull()?.second?.scoreID?.takeIf { it > 0 }?.let { listOf(it) }
 
         return ServiceCallStatistic.builds(
             event,
             beatmapIDs = scores.map { it.second.beatmapID }.distinct(),
             userIDs = listOf(param.user.userID),
             modes = listOf(param.user.mode),
+            scoreIDs = scoreIDs,
         )
     }
 
@@ -209,9 +211,59 @@ class ScorePRService(
         return param
     }
 
+    private fun LazerScore.rebuildQuery(): String {
+        val sb = StringBuilder()
+
+        sb.append(":${this.mode.safeModeValue}")
+        sb.append(' ').append(this.beatmapID)
+
+        if (this.mods.isNotEmpty()) {
+            sb.append(' ').append("+${this.mods.toAcronyms()}")
+        }
+
+        return sb.toString()
+    }
+
     override fun reply(event: MessageEvent, param: ScorePRParam): MessageChain? {
-        // param.asyncImage()
-        return param.getMessageChain()
+        val result = param.getMessageChain()
+
+        // 多成绩面板 A5 往往很高，挂按钮会强制走 Markdown 图片链路，腾讯侧容易加载失败。
+        // 这里不挂按钮，让单图消息走普通富媒体发送。
+        if (param.scores.size > 1) {
+            return result
+        }
+
+        val score = param.scores.entries.single().value
+
+        val query = score.rebuildQuery()
+
+        result.addMessage(keyboardMessage {
+            row {
+                button("\u2139\uFE0F谱面信息", "/m $query", style = ButtonStyle.GREY, enter = true)
+                button("\uD83C\uDFE0谱面主页",
+                    data = "https://osu.ppy.sh/b/${score.beatmapID}",
+                    actionType = ButtonActionType.LINK,
+                    tips = "当前客户端不支持打开链接"
+                )
+            }
+
+            row {
+                if (param.isPass) {
+                    button("\u2705我的通过成绩", "/p", enter = true)
+                } else {
+                    button("\u274C我的最近成绩", "/r", enter = true)
+                }
+
+                button("\uD83C\uDFC6谱面排行榜", "/l $query", style = ButtonStyle.GREY, enter = true)
+            }
+
+            row {
+                button("\uD83D\uDD16我的谱面成绩", "/s $query", enter = true)
+                button("\uD83C\uDD9A对比成绩", "/vs e=${score.scoreID}", enter = true)
+            }
+        })
+
+        return result
     }
 
 
@@ -230,10 +282,11 @@ class ScorePRService(
         val any: String = matcher.group(FLAG_ANY) ?: ""
 
         // 避免指令冲突
-        if (any.contains("&sb", ignoreCase = true)) return null
+        val pipeline = StripPipeline(any).apply(ScoreQueryExtractor)
+        if (pipeline.context.text.contains("&sb", ignoreCase = true)) return null
 
         // 指令已经把玩家名、模式、范围、条件全部收进 any 里，这里统一剥离。
-        val pipeline = StripPipeline(any)
+        pipeline
             .apply(OsuModeExtractor)
             .apply(LazerModExtractor)
             .apply(UserIDExtractor)
@@ -263,7 +316,8 @@ class ScorePRService(
         // 只有 ScoreClassifier 真的会用来筛成绩的参数才算条件；模式、玩家名、范围不算；`+HR` 会被 LazerModExtractor 桥接成 mod 条件，算。
         val hasCondition = context.hasCondition(ScoreClassifier.entries)
 
-        val defaultLimit = when {
+        // 这里只是「最终展示多少条」，不是「抓多少条」：带条件时抓满 100 条候选再筛，展示上仍是多条。
+        val resultLimit = when {
             hasCondition -> 100
             isMultiple -> 20
             else -> 1
@@ -272,14 +326,22 @@ class ScorePRService(
         val (offset, limit) = commandUtil.getRange(
             context,
             defaultOffset = 0,
-            defaultLimit = defaultLimit,
+            defaultLimit = resultLimit,
             multiple = isMultiple,
             max = 100,
         )
 
+        // 新人群里所有会展示多条成绩的查询都隐式附加 sr<6 过滤（含 isMultiple、条件查询和 0 范围）。
+        val newbieStarFilter = (isMultiple || hasCondition || limit > 1) && restrict.isNewbieGroup(event)
+
+        // 有条件时 offset/limit 指的是「符合条件的第几个 / 前几个」，不能直接交给接口切片：
+        // 先多取一批候选，筛完再按 offset/limit 取，否则条件筛不到几条第 N 个也对不上。
+        val fetchOffset = if (hasCondition) 0 else offset
+        val fetchLimit = if (hasCondition) 100 else limit
+
         val async = AsyncMethodExecutor.awaitPair(
             { userApiService.getOsuUser(userID, mode) },
-            { scoreApiService.getScore(userID, mode, offset, limit, isPass) },
+            { scoreApiService.getScore(userID, mode, fetchOffset, fetchLimit, isPass) },
         )
 
         val user: OsuUser = async.first
@@ -307,7 +369,7 @@ class ScorePRService(
         BeatmapUtil.applyBeatmapChanges(scores)
 
         val scoresByRank: Map<Int, LazerScore> = buildMap(scores.size) {
-            scores.forEachIndexed { index, score -> put(index + offset + 1, score) }
+            scores.forEachIndexed { index, score -> put(index + fetchOffset + 1, score) }
         }
 
         val classified = scoresByRank.classify(context)
@@ -328,13 +390,52 @@ class ScorePRService(
             }
         }
 
+        // 带条件时 offset/limit 指的是「符合条件的第几个 / 前几个」，筛完再切；
+        // 默认 limit 是 100，所以 `!p +DT` / `!r +DT` 依旧展示全部符合条件的成绩。
+        val selected: List<Map.Entry<Int, LazerScore>> = if (hasCondition) {
+            classified.entries.drop(offset).take(limit)
+        } else {
+            classified.entries.toList()
+        }
+
+        if (selected.isEmpty()) {
+            if (isPass) {
+                throw NoSuchElementException.PassedScoreWithOffset(user.username, mode, offset)
+            } else {
+                throw NoSuchElementException.RecentScoreWithOffset(user.username, mode, offset)
+            }
+        }
+
+        val selectedScores = selected.associate { it.key to it.value }
+        val newbieFiltered = if (newbieStarFilter) {
+            restrict.filterForNewbieGroup(event, selectedScores)
+        } else {
+            NewbieRestrictService.NewbieFilterResult(selectedScores, 0)
+        }
+
+        if (newbieFiltered.scores.isEmpty()) {
+            if (hasCondition) {
+                if (isPass) {
+                    throw NoSuchElementException.PassedScoreFilteredNewbie(user.username, user.mode, newbieFiltered.filteredCount)
+                } else {
+                    throw NoSuchElementException.RecentScoreFilteredNewbie(user.username, user.mode, newbieFiltered.filteredCount)
+                }
+            } else {
+                if (isPass) {
+                    throw NoSuchElementException.PassedScoreNewbie(user.username, user.mode, newbieFiltered.filteredCount)
+                } else {
+                    throw NoSuchElementException.RecentScoreNewbie(user.username, user.mode, newbieFiltered.filteredCount)
+                }
+            }
+        }
+
         val historyUser = infoDao.getHistoryUser(user)
 
-        return ScorePRParam(user, historyUser, classified, isPass, isShow, isCompact)
+        return ScorePRParam(user, historyUser, newbieFiltered.scores, isPass, isShow, isCompact, newbieFiltered.filteredCount)
     }
 
     private fun ScorePRParam.getMessageChain(): MessageChain {
-        try {
+        val message = try {
             if (scores.size > 1) {
                 val ranks = scores.keys
                 val scores = scores.values
@@ -351,7 +452,7 @@ class ScorePRService(
                 calculateApiService.applyPPToScores(scores)
 
                 val image = imageService.getPanel(body, "A5")
-                return MessageChain(image)
+                MessageChain(image)
             } else {
                 // 单成绩发送
                 val (ranking, score) = scores.entries.single()
@@ -360,12 +461,17 @@ class ScorePRService(
 
                 val e5 = getE5ParamForFilteredScore(user, history, score, (if (isPass) "P" else "R"), beatmapApiService, calculateApiService)
 
-                return MessageChain(imageService.getPanel(e5.toMap(), if (isShow) "E10" else "E5"))
+                MessageChain(imageService.getPanel(e5.toMap(), if (isShow) "E10" else "E5"))
             }
+        } catch (e: NetworkException) {
+            // 渲染模块网络波动（如 504）属于已知可恢复情况，回退文字成绩，不按错误记录。
+            log.info("最近成绩：渲染失败，回退到文字成绩（{}）", e.code)
+            getUUMessageChain()
         } catch (e: Exception) {
             log.error("最近成绩：渲染失败", e)
-            return getUUMessageChain()
+            getUUMessageChain()
         }
+        return restrict.appendNewbieFilteredTip(message, newbieFilteredCount)
     }
 
     private fun ScorePRParam.getUUMessageChain(): MessageChain {

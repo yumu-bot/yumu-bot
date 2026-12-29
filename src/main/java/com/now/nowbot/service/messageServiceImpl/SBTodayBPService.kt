@@ -21,6 +21,7 @@ import com.now.nowbot.service.sbApiService.SBScoreApiService
 import com.now.nowbot.service.sbApiService.SBUserApiService
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.AsyncMethodExecutor
 import com.now.nowbot.util.BeatmapUtil
@@ -226,6 +227,9 @@ class SBTodayBPService(
 
                 MessageChain(imageService.getPanel(body, "E5"))
             }
+        } catch (e: NetworkException) {
+            log.info("偏偏要上班今日最好成绩：渲染失败，回退到文字成绩（{}）", e.code)
+            return getUUMessageChain()
         } catch (e: Exception) {
             log.error(e.message)
             return getUUMessageChain()

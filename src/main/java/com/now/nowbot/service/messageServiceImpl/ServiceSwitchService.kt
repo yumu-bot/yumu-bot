@@ -54,11 +54,28 @@ class ServiceSwitchService(
         ),
 
         PLAYER(listOf("p", "player", "players", "user", "users", "玩家", "用户"),
-            listOf("info", "info_card", "uu_info", "i_mapper", "friend", "mutual", "skill", "pp_minus", "team", "badge", "guest_difficulty", "get_id", "get_name", "pp_plus")
+            listOf(
+                "info",
+                "info_card",
+                "uu_info",
+                "i_mapper",
+                "friend",
+                "mutual",
+                "skill",
+                "pp_minus",
+                "team",
+                "badge",
+                "guest_difficulty",
+                "get_id",
+                "get_name",
+                "pp_plus",
+                "elite_duel_rating",
+                "group_filter"
+            )
         ),
 
         BEATMAP(listOf("b", "beatmap", "maps", "beatmaps", "谱面", "图"),
-            listOf("map", "audio", "explore", "qualified_map", "nomination", "map_minus", "leader_board", "group_leader_board", "get_cover", "view", "refresh_file")
+            listOf("map", "audio", "explore", "qualified_map", "nomination", "map_minus", "map_minus_legacy", "leader_board", "group_leader_board", "get_cover", "view", "refresh_file")
         ),
 
         MATCH(listOf("m", "match", "tour", "tournament", "matches", "multiplayer", "mp", "比赛", "房间"),

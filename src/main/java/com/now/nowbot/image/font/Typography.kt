@@ -2,7 +2,7 @@ package com.now.nowbot.image.font
 
 import com.now.nowbot.image.svg.Svg
 import java.awt.geom.PathIterator
-import java.util.Locale
+import kotlin.math.abs
 
 data class TextPart(
     val text: String = "",
@@ -26,11 +26,28 @@ data class BeatmapTitlePaths(
 )
 
 object Typography {
+    internal fun preprocess(text: Any?): String {
+        val value = when (text) {
+            is Double -> text
+            is Float -> text.toString().toDouble()
+            else -> return text?.toString().orEmpty()
+        }
+        if (!value.isFinite()) return value.toString()
+        if (value == 0.0 || abs(value) >= 1e-6 && abs(value) < 1e21) return Svg.number(value)
+        val (mantissa, exponent) = value.toString().split('E')
+        return mantissa.removeSuffix(".0") + "e" + (if (exponent.startsWith('-')) "" else "+") + exponent
+    }
+
+    private fun scale(source: OpenTypeFace, size: Double): Double {
+        val fontSize = if (size == 0.0 || size.isNaN()) 72.0 else size
+        return 1.0 / source.unitsPerEm * fontSize
+    }
+
     fun width(face: FontFace, text: String, size: Double): Double {
-        if (text.isEmpty() || size <= 0) return 0.0
+        if (text.isEmpty()) return 0.0
         val source = face.source
-        val scale = size / source.unitsPerEm
-        val glyphs = glyphs(source, text)
+        val scale = scale(source, size)
+        val glyphs = source.measuredGlyphs(glyphs(source, text))
         var width = 0.0
         for (index in glyphs.indices) {
             val advance = source.advanceWidth(glyphs[index])
@@ -40,19 +57,32 @@ object Typography {
         return width
     }
 
-    fun metrics(face: FontFace, text: String, size: Double): TextMetrics {
+    fun metrics(
+        face: FontFace,
+        text: String,
+        size: Double,
+        x: Double = 0.0,
+        y: Double = 0.0,
+        anchor: String = "left baseline",
+    ): TextMetrics {
         val source = face.source
-        val scale = size / source.unitsPerEm
+        val scale = scale(source, size)
+        val width = width(face, text, size)
+        val height = (source.ascender - source.descender) * scale
         val ascender = source.ascender * scale
         val descender = source.descender * scale
-        return TextMetrics(
-            width = width(face, text, size),
-            height = (source.ascender - source.descender) * scale,
-            ascender = ascender,
-            descender = descender,
-            x = 0.0,
-            baseline = ascender,
-        )
+        val left = when (HORIZONTAL_ANCHOR.find(anchor)?.value) {
+            "center" -> x - width / 2
+            "right" -> x - width
+            else -> x
+        }
+        val top = when (VERTICAL_ANCHOR.find(anchor)?.value) {
+            "top" -> y
+            "middle" -> y - height / 2
+            "bottom" -> y - height
+            else -> y - ascender
+        }
+        return TextMetrics(width, height, ascender, descender, left, top + ascender)
     }
 
     fun textPath(
@@ -69,32 +99,15 @@ object Typography {
         strokeWidth: Double = 0.0,
         strokeOpacity: Double = 1.0,
     ): String {
-        if (text.isEmpty() || size <= 0) return ""
         val source = face.source
-        val scale = size / source.unitsPerEm
-        val width = width(face, text, size)
-        val height = (source.ascender - source.descender) * scale
-        val ascender = source.ascender * scale
-
-        val horizontal = anchorValue(anchor, HORIZONTAL_ANCHOR, "left")
-        val vertical = anchorValue(anchor, VERTICAL_ANCHOR, "baseline")
-
-        val startX = when (horizontal) {
-            "center" -> x - width / 2
-            "right" -> x - width
-            else -> x
-        }
-        val baseline = when (vertical) {
-            "top" -> y + ascender
-            "middle" -> y - height / 2 + ascender
-            "bottom" -> y - height + ascender
-            else -> y
-        }
+        val scale = scale(source, size)
+        val layout = metrics(face, text, size, x, y, anchor)
 
         val builder = StringBuilder()
         if (shadow) {
+            val shadowMetrics = metrics(face, text, size, x + 2, y + 2, anchor)
             builder.append("<path fill=\"#1c1719\" d=\"")
-            builder.append(pathData(source, text, startX + 2, baseline + 2, scale))
+            builder.append(pathData(source, text, shadowMetrics.x, shadowMetrics.baseline, scale))
             builder.append("\"/>")
         }
         builder.append("<path fill=\"").append(Svg.escape(fill))
@@ -103,7 +116,7 @@ object Typography {
             .append("\" stroke-width=\"").append(Svg.number(strokeWidth))
             .append("\" stroke-opacity=\"").append(Svg.number(strokeOpacity))
             .append("\" stroke-linejoin=\"round\" d=\"")
-            .append(pathData(source, text, startX, baseline, scale))
+            .append(pathData(source, text, layout.x, layout.baseline, scale))
             .append("\"/>")
         return builder.toString()
     }
@@ -143,10 +156,9 @@ object Typography {
         anchor: String = "center baseline",
         color: String = "#fff",
     ): String {
-        val larger = largerText?.toString().orEmpty()
-        val smaller = smallerText?.toString().orEmpty()
-        val horizontal = anchorValue(anchor, HORIZONTAL_ANCHOR, "center")
-        val vertical = anchorValue(anchor, VERTICAL_ANCHOR, "baseline")
+        val larger = preprocess(largerText)
+        val smaller = preprocess(smallerText)
+        val (horizontal, vertical) = splitAnchor(anchor)
 
         return when (horizontal.firstOrNull()) {
             'l' -> {
@@ -179,10 +191,12 @@ object Typography {
     ): String {
         if (parts.isEmpty()) return ""
         var totalWidth = 0.0
-        for (part in parts) totalWidth += width(part.font, part.text, part.size)
+        for (part in parts) {
+            val size = if (part.size == 0.0 || part.size.isNaN()) 24.0 else part.size
+            totalWidth += width(part.font, part.text, size)
+        }
 
-        val horizontal = anchorValue(anchor, HORIZONTAL_ANCHOR, "center")
-        val vertical = anchorValue(anchor, VERTICAL_ANCHOR, "baseline")
+        val (horizontal, vertical) = splitAnchor(anchor)
         var currentX = when (horizontal) {
             "center" -> x - totalWidth / 2
             "right" -> x - totalWidth
@@ -191,7 +205,9 @@ object Typography {
 
         val builder = StringBuilder()
         for (part in parts) {
-            builder.append(part.font.textPath(part.text, currentX, y, part.size, "left $vertical", part.color, opacity, shadow))
+            if (builder.isNotEmpty()) builder.append('\n')
+            val color = part.color.ifEmpty { "#fff" }
+            builder.append(part.font.textPath(part.text, currentX, y, part.size, "left $vertical", color, opacity, shadow))
             currentX += width(part.font, part.text, part.size)
         }
         return builder.toString()
@@ -236,8 +252,11 @@ object Typography {
     private val HORIZONTAL_ANCHOR = Regex("left|center|right", RegexOption.IGNORE_CASE)
     private val VERTICAL_ANCHOR = Regex("baseline|top|bottom|middle", RegexOption.IGNORE_CASE)
 
-    private fun anchorValue(anchor: String, regex: Regex, default: String): String {
-        return regex.find(anchor)?.value?.lowercase(Locale.ROOT) ?: default
+    private val WHITESPACE = Regex("""\s+""")
+
+    private fun splitAnchor(anchor: String): Pair<String, String> {
+        val parts = anchor.trim().split(WHITESPACE, limit = 3)
+        return parts.first().ifEmpty { "center" } to (parts.getOrNull(1) ?: "baseline")
     }
 
     private fun glyphs(source: OpenTypeFace, text: String): IntArray {
@@ -258,15 +277,14 @@ object Typography {
         var pen = x
         for (index in glyphs.indices) {
             val glyph = glyphs[index]
-            appendGlyph(builder, runCatching { source.glyphPath(glyph) }.getOrNull(), pen, baseline, scale)
+            appendGlyph(builder, source.glyphPath(glyph), pen, baseline, scale)
             pen += source.advanceWidth(glyph) * scale
             if (index < glyphs.lastIndex) pen += source.kerning(glyph, glyphs[index + 1]) * scale
         }
         return builder.toString()
     }
 
-    private fun appendGlyph(builder: StringBuilder, path: java.awt.Shape?, x: Double, baseline: Double, scale: Double) {
-        if (path == null) return
+    private fun appendGlyph(builder: StringBuilder, path: java.awt.Shape, x: Double, baseline: Double, scale: Double) {
         val iterator = path.getPathIterator(null)
         val coordinates = DoubleArray(6)
         while (!iterator.isDone) {

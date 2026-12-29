@@ -18,12 +18,12 @@ import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
 import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.draw.Templates
+import com.now.nowbot.image.draw.diffBackground
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.resource.RenderResourceLease
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.GameModes
 import com.now.nowbot.image.util.TimeFormat
-import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.service.messageServiceImpl.ScorePRService.PanelE5Param
 
 data class E5RenderResult(val svg: String, val report: RenderReport)
@@ -80,7 +80,7 @@ object PanelE5 {
         val history = param.history
         val ruleset = score.ruleset.toInt()
         val performance = PerformanceValues.from(param.attributes, ruleset)
-        val bannerImage = banner(score, assets)
+        val bannerImage = assets.diffBackground(score)
         val rank = score.rank
         val rankBackground = assets.local(GameModes.rankBackgroundFile(rank, score.passed))
         val rankImage = assets.local(GameModes.rankImageFile(rank))
@@ -136,18 +136,6 @@ object PanelE5 {
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, card), MARK_CARD_A1)
         svg = Svg.setTexts(svg, bodies, MARK_CARD_E1)
         return svg
-    }
-
-    private fun banner(score: LazerScore, assets: ImageAssets): String? {
-        val covers = score.beatmapset.covers
-        val cover = covers.cover.ifBlank {
-            if (score.beatmapset.beatmapsetID > 0) {
-                "https://assets.ppy.sh/beatmaps/${score.beatmapset.beatmapsetID}/covers/cover.jpg"
-            } else {
-                ""
-            }
-        }
-        return assets.remote(cover) ?: assets.local("card-default.webp")
     }
 
     private fun panelName(param: PanelE5Param, matchId: Long?): String {

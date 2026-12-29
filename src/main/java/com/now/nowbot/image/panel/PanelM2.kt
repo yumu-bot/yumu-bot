@@ -192,7 +192,7 @@ object PanelM2 {
                 Svg.group(1390.0, 330.0, m7) + Svg.group(1390.0, 535.0, m8) + Svg.group(1390.0, 740.0, m9),
             MARK_COMPONENT,
         )
-        val banner = assets.resolveRef(user.profileBanners.firstOrNull()?.image) ?: assets.randomBanner()
+        val banner = assets.resolveRef(assets.profile(user)?.banner) ?: assets.randomBanner()
         svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
         val background = assets.resolveRef(user.coverUrl) ?: assets.localBanner()
         svg = Svg.setText(svg, background?.let { Svg.image(0.0, 280.0, 1920.0, 1080.0, it, 0.6) }, MARK_BACKGROUND)

@@ -39,7 +39,7 @@ object PanelAlpha {
             append(Svg.number(height))
             append("\">\n")
             append("    <rect width=\"100%\" height=\"100%\" fill=\"#2A2226\" />\n")
-            append(textLines.joinToString("\n"))
+            append("    ").append(textLines.joinToString("\n"))
             append("\n</svg>")
         }
     }
