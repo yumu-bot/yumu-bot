@@ -1,5 +1,6 @@
 package com.now.nowbot.image.maimai
 
+import com.now.nowbot.image.draw.GradientColor
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.PanelDraw
 import com.now.nowbot.image.font.Fonts
@@ -24,10 +25,10 @@ object MaiMV {
         val left1Colors = if (progress.songID >= 10000) ColorArray.amber else ColorArray.deepBlue
         val left2Colors = MaiAssets.difficultyColors(progress.index.toInt(), false)
         val left2TextColor = if (progress.index >= 4) "#1C1719" else "#fff"
-        val titleText = progress.title
+        val titleText = Fonts.puHuiTi.cutStringTail(progress.title, 15.0, 130.0)
         val titleFont = if (Texts.isAscii(titleText)) Fonts.torusBold else Fonts.puHuiTi
         val title = titleFont.textPath(
-            titleFont.cutStringTail(titleText, 15.0, 130.0),
+            titleText,
             67.5, 126.0, if (Texts.isAscii(titleText)) 16.0 else 15.0,
             "center baseline",
         )
@@ -54,7 +55,7 @@ object MaiMV {
         val rank = score?.rank.orEmpty()
         val rankBackground = mai.rankBackground(rank)
         val cover = mai.cover(progress.songID.toLong())
-        val overlay = requiredOverlay(progress.required, rank, score?.combo.orEmpty(), score?.sync.orEmpty(), assets)
+        val overlay = requiredOverlay(progress.required, rank, score?.combo.orEmpty(), mai)
         val completedOpacity = if (progress.completed) 0.2 else 1.0
 
         return buildString {
@@ -74,11 +75,11 @@ object MaiMV {
             append(overlay)
             append("</g>")
             append("<g id=\"Text-CV\">")
-            append(title)
-            append(left1)
-            append(left1Rrect)
-            append(left2)
             append(left2Rrect)
+            append(left2)
+            append(left1Rrect)
+            append(left1)
+            append(title)
             append("</g>")
         }
     }
@@ -105,23 +106,24 @@ object MaiMV {
         )
         return buildString {
             append("<g id=\"Base-LV\"><rect x=\"10\" y=\"10\" width=\"115\" height=\"106\" rx=\"10\" ry=\"10\" style=\"fill: #46393F;\"/></g>")
-            append("<g id=\"Background-LV\"><rect x=\"108\" y=\"20\" width=\"10\" height=\"85\" rx=\"5\" ry=\"5\" style=\"fill: #54454C;\"/></g>")
-            append("<g id=\"Text-LV\">")
+            append("<g id=\"Background-LV\">")
             append(background)
-            append(level)
-            append(ratio)
-            append(percent)
+            append("<rect x=\"108\" y=\"20\" width=\"10\" height=\"85\" rx=\"5\" ry=\"5\" style=\"fill: #54454C;\"/></g>")
+            append("<g id=\"Text-LV\">")
             append(percentRrect)
+            append(percent)
+            append(ratio)
+            append(level)
             append("</g>")
         }
     }
 
     fun component(data: MaiVersionScoreService.MaiVersionResponse, assets: ImageAssets): String {
         val plate = MaiAssets(assets).plate(data.plateID)
-        val progress12 = if (data.count12 > 0) data.finished12.toDouble() / data.count12 else 0.0
-        val progress15 = if (data.count15 > 0) data.finished15.toDouble() / data.count15 else 0.0
-        val width12 = if (progress12 <= 0) 0.0 else max(Math.round(progress12 * 540).toDouble(), 30.0)
-        val width15 = if (progress15 <= 0) 0.0 else max(Math.round(progress15 * 540).toDouble(), 30.0)
+        val progress12 = data.finished12.toDouble() / data.count12
+        val progress15 = data.finished15.toDouble() / data.count15
+        val width12 = if (progress12 <= 0) 0.0 else max(Numbers.jsRound(progress12 * 540), 30.0)
+        val width15 = if (progress15 <= 0) 0.0 else max(Numbers.jsRound(progress15 * 540), 30.0)
         val color12 = progressColor(progress12, ColorArray.blue)
         val color15 = progressColor(progress15)
 
@@ -170,46 +172,56 @@ object MaiMV {
             append("<clipPath id=\"clippath-OV-2\"><rect x=\"20\" y=\"20\" width=\"540\" height=\"87\" rx=\"5\" ry=\"5\" style=\"fill: none;\"/></clipPath>")
             append("</defs>")
             append("<g id=\"Base_OV\"><rect x=\"0\" y=\"0\" width=\"580\" height=\"210\" rx=\"20\" ry=\"20\" style=\"fill: #382e32;\"/>")
-            append("<rect x=\"20\" y=\"118\" width=\"540\" height=\"30\" rx=\"15\" ry=\"15\" style=\"fill: #4facfe; fill-opacity: 0.2\"/></g>")
+            append(PanelDraw.gradientRect(
+                20.0, 118.0, 540.0, 30.0, 15.0,
+                listOf(GradientColor("0%", "#4facfe"), GradientColor("100%", "#00f2fe")), opacity = 0.2,
+            ))
+            append("</g>")
             append("<g id=\"Rect_OV\">")
-            append("<g style=\"clip-path: url(#clippath-OV-1);\">$progress12Rect</g>")
             append("<g style=\"clip-path: url(#clippath-OV-1);\">$progress15Rect</g>")
+            append("<g style=\"clip-path: url(#clippath-OV-1);\">$progress12Rect</g>")
             append("</g>")
             append("<g id=\"Plate_OV\" style=\"clip-path: url(#clippath-OV-2);\">")
             append(Svg.image(20.0, 20.0, 540.0, 87.0, plate.orEmpty()))
             append("</g>")
             append("<g id=\"Text_OV\">")
-            append(title12)
-            append(percent12)
-            append(finished12)
-            append(title15)
-            append(main15)
             append(finished15)
+            append(main15)
+            append(title15)
+            append(finished12)
+            append(percent12)
+            append(title12)
             append("</g>")
         }
     }
 
-    fun area(startIndex: Int, endIndex: Int, colors: List<String>, opacity: Double = 0.4): String {
-        if (startIndex > endIndex) return ""
-        val startX = startIndex % 12
-        val startY = startIndex / 12
-        val endX = endIndex % 12
-        val endY = endIndex / 12
-        val builder = StringBuilder()
-        for (row in startY..endY) {
-            val first = if (row == startY) startX else 0
-            val last = if (row == endY) endX else 11
-            val x = 40.0 + first * STEP_X - 10.0
-            val y = 330.0 + row * STEP_Y - 10.0
-            val width = (last - first + 1) * STEP_X
-            builder.append(
-                PanelDraw.linearGradientRect(
-                    x, y, width, STEP_Y, 15.0, colors,
-                    listOf(100, 0), listOf(80, 20), opacity,
-                ),
+    fun area(row: Int, group: MaiVersionScoreService.MaiPlateList): String {
+        val end = if (group.star == "12-") 0 else group.progress.size
+        val colors = levelColor(group.star)
+        val opacity = 0.4
+        val top = 320.0 + row * STEP_Y
+        val height = (end / 12 + 1) * STEP_Y
+        val lastWidth = (end % 12 + 1) * STEP_X
+        if (end < 12 || end % 12 == 11) {
+            return PanelDraw.linearGradientRect(
+                30.0, top, lastWidth, height, 15.0,
+                colors, listOf(100, 0), listOf(80, 20), opacity,
             )
         }
-        return builder.toString()
+        val right = 30.0 + 12 * STEP_X
+        val bottom = top + height
+        val last = 30.0 + lastWidth
+        val seam = bottom - STEP_Y
+        val gradient = "grad-mv-$row"
+        val path = "M45 $top H${right - 15} A15 15 0 0 1 $right ${top + 15} " +
+            "V${seam - 15} A15 15 0 0 1 ${right - 15} $seam " +
+            "H${last + 15} A15 15 0 0 0 $last ${seam + 15} " +
+            "V${bottom - 15} A15 15 0 0 1 ${last - 15} $bottom " +
+            "H45 A15 15 0 0 1 30 ${bottom - 15} V${top + 15} A15 15 0 0 1 45 $top Z"
+        return """<defs><linearGradient id="$gradient" x1="100%" y1="80%" x2="0%" y2="20%">
+            <stop offset="0%" stop-color="${colors[0]}" stop-opacity="$opacity"/>
+            <stop offset="100%" stop-color="${colors[1]}" stop-opacity="$opacity"/>
+            </linearGradient></defs><path d="$path" fill="url(#$gradient)"/>"""
     }
 
     fun levelColor(level: String): List<String> = when (level) {
@@ -239,32 +251,12 @@ object MaiMV {
         required: String,
         rank: String,
         combo: String,
-        sync: String,
-        assets: ImageAssets,
+        mai: MaiAssets,
     ): String {
-        val mai = MaiAssets(assets)
         return when (required) {
-            "ap", "fc" -> {
-                val name = when (combo) {
-                    "fc" -> "fullcombo"
-                    "fcp" -> "fullcomboplus"
-                    "ap" -> "allperfect"
-                    "app" -> "allperfectplus"
-                    else -> "clear"
-                }
-                Svg.image(109.0, -8.0, 36.0, 40.0, mai.local("Maimai/object-icon-combo-$name.png").orEmpty())
-            }
-            "fsd" -> {
-                val name = when (sync) {
-                    "sync" -> "sync"
-                    "fs" -> "fullsync"
-                    "fsp" -> "fullsyncplus"
-                    "fsd" -> "fullsyncdx"
-                    "fsdp" -> "fullsyncdxplus"
-                    else -> "solo"
-                }
-                Svg.image(109.0, -8.0, 36.0, 40.0, mai.local("Maimai/object-icon-sync-$name.png").orEmpty())
-            }
+            "ap", "fc" -> Svg.image(109.0, -8.0, 36.0, 40.0, mai.comboIcon(combo).orEmpty())
+            // panel_MV.js reads sync.fs on the string already extracted from score.fs.
+            "fsd" -> Svg.image(109.0, -8.0, 36.0, 40.0, mai.syncIcon(null).orEmpty())
             else -> {
                 if (rank.isBlank()) "" else Svg.image(84.0, -10.0, 56.0, 30.0, mai.rankImage(rank).orEmpty())
             }

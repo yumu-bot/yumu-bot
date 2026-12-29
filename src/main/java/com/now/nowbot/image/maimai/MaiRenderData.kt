@@ -37,10 +37,6 @@ internal fun maiImageAssets(
     report = report,
 )
 
-/**
- * MI 的绘图输入。map 入口的 scores 已按原 toMap 截取为当前页，
- * typed 入口则由 MaiFilterParam 转换时截取。
- */
 data class MaiFilterRenderParam(
     val user: MaiBestScore.User = MaiBestScore.User(),
     val scores: List<MaiScore> = emptyList(),

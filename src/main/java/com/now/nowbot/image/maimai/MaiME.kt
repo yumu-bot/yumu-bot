@@ -1,5 +1,6 @@
 package com.now.nowbot.image.maimai
 
+import com.now.nowbot.image.draw.GradientColor
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.PanelDraw
 import com.now.nowbot.image.font.Fonts
@@ -32,7 +33,11 @@ object MaiME {
         assets: ImageAssets,
     ): String {
         val mai = MaiAssets(assets)
-        val colors = listOf("#63ae71", "#88bd6f", "#fff767", "#d56e4b", "#925c9f", "#f7d8fe")
+        val colors = listOf(
+            GradientColor("0%", "#63ae71"), GradientColor("40%", "#88bd6f"),
+            GradientColor("60%", "#fff767"), GradientColor("75%", "#d56e4b"),
+            GradientColor("87%", "#925c9f"), GradientColor("100%", "#f7d8fe"),
+        )
         val width = Numbers.clampToInteger(star / 15 * 460, 460.0, 20.0)
         val parts = Numbers.roundParts(star, 0)
         val texts = Typography.multipleTextPath(
@@ -46,17 +51,10 @@ object MaiME {
         val icon = iconName?.let { mai.local(it) }
         val title = Fonts.poppinsBold.textPath("Difficulty", 475.0, 28.0, 18.0, "right baseline", "#fff")
         return buildString {
-            append("<g id=\"Base_OE1\">")
-            append(Svg.rect(0.0, 0.0, 490.0, 150.0, 20.0, "#382e32"))
-            append(PanelDraw.linearGradientRect(15.0, 105.0, 460.0, 30.0, 15.0, colors, opacity = 0.2))
-            append("</g>")
-            append("<g id=\"Star_OE1\">")
-            append(PanelDraw.linearGradientRect(15.0, 105.0, width, 30.0, 15.0, colors, opacity = 1.0))
-            append("</g>")
+            append(progressBar(width, colors, maimai = iconName != null, difficulty = true))
             append("<g id=\"Text_OE1\">")
+            append(if (iconName != null) title + texts else texts + title)
             append(Svg.image(20.0, 20.0, 66.0, 67.0, icon.orEmpty()))
-            append(texts)
-            append(title)
             append("</g>")
         }
     }
@@ -82,7 +80,8 @@ object MaiME {
     fun distributionCard(score: MaiScore, diff: MaiFit.DiffData, fit: Double): String {
         val level = Numbers.roundParts(fit, 2)
         val delta = fit - score.star
-        val deltaText = if (fit > 0) " (${signNumber(delta)})" else ""
+        // panel_ME.js uses unary + on ')' and appends the resulting NaN.
+        val deltaText = if (fit > 0) " (${signNumber(delta)}NaN" else ""
         val avg = Numbers.floorParts(diff.achievements, 4)
         val avgPath = Fonts.poppinsBold.get2SizeTextPath(avg.integer, avg.decimal + " %", 48.0, 30.0, 300.0, 190.0, "right baseline", "#fff")
         val distLevel = Typography.multipleTextPath(
@@ -178,6 +177,7 @@ object MaiME {
             MaiAssets.category(song.info.genre),
             song.songID,
             MaiAssets(assets).cover(song.songID.toLong()),
+            maimai = true,
         )
     }
 
@@ -188,20 +188,23 @@ object MaiME {
         categoryText: String,
         songID: Int,
         cover: String?,
+        maimai: Boolean = false,
     ): String {
         val titleFont = if (Texts.isAscii(titleText)) Fonts.poppinsBold else Fonts.puHuiTi
         val artistFont = if (Texts.isAscii(artistText)) Fonts.poppinsBold else Fonts.puHuiTi
         val charterFont = if (Texts.isAscii(charter)) Fonts.poppinsBold else Fonts.puHuiTi
-        val title = titleFont.textPath(
-            titleFont.cutStringTail(titleText, 48.0, 800.0),
-            410.0, 55.0, 48.0, "center baseline", "#fff",
-        )
-        val artist = artistFont.textPath(
-            artistFont.cutStringTail(artistText, 24.0, 800.0),
-            410.0, 98.0, 24.0, "center baseline", "#fff",
-        )
+        val title = if (maimai) {
+            val paths = Typography.beatMapTitlePath(
+                titleFont, artistFont, titleText, artistText, "", 410.0, 55.0, 98.0, 48.0, 24.0, 800.0,
+            )
+            paths.titleUnicode + paths.title
+        } else {
+            titleFont.textPath(titleFont.cutStringTail(titleText, 48.0, 800.0), 410.0, 55.0, 48.0, "center baseline", "#fff") +
+                artistFont.textPath(artistFont.cutStringTail(artistText, 24.0, 800.0), 410.0, 98.0, 24.0, "center baseline", "#fff")
+        }
+        val categoryWidth = if (maimai) 770.0 - 2 * Fonts.poppinsBold.width("b0", 24.0) else 760.0
         val category = Fonts.poppinsBold.textPath(
-            Fonts.poppinsBold.cutStringTail(categoryText, 30.0, 760.0, true),
+            Fonts.poppinsBold.cutStringTail(categoryText, 30.0, categoryWidth, true),
             410.0, 142.0, 30.0, "center baseline", "#fff",
         )
         val charterPath = charterFont.textPath(
@@ -210,6 +213,11 @@ object MaiME {
         )
         val id = Fonts.poppinsBold.textPath(songID.toString(), 800.0, 142.0, 24.0, "right baseline", "#fff")
         return buildString {
+            if (maimai) {
+                append("<defs><clipPath id=\"clippath-OE6-1\">")
+                append(Svg.rect(0.0, 0.0, 820.0, 160.0, 20.0, "none"))
+                append("</clipPath></defs>")
+            }
             append("<g id=\"Base_OE6\">")
             append(Svg.rect(0.0, 0.0, 820.0, 160.0, 20.0, "#382e32"))
             append("</g>")
@@ -217,52 +225,55 @@ object MaiME {
             append(Svg.image(0.0, 0.0, 820.0, 160.0, cover.orEmpty(), 0.4))
             append("</g>")
             append("<g id=\"Labels_OE6\">")
-            append(title)
-            append(artist)
-            append(id)
-            append(charterPath)
-            append(category)
+            append(if (maimai) category + charterPath + id + title else title + id + charterPath + category)
             append("</g>")
         }
     }
 
     fun ratingCard(score: MaiScore): String =
-        ratingCard(score.rating.toDouble(), MaiAssets.maximumRating(score.star).toDouble())
+        ratingCard(score.rating.toDouble(), MaiAssets.maximumRating(score.star).toDouble(), maimai = true)
 
-    fun ratingCard(rating: Double, maxRating: Double): String {
+    fun ratingCard(rating: Double, maxRating: Double, maimai: Boolean = false): String {
         val isPerfect = rating > maxRating - 1e-4
-        val percent = if (maxRating > 0) rating / maxRating else 1.0
+        val maximum = if (maimai) maxOf(rating, maxRating) else maxRating
+        val percent = if (maximum > 0) rating / maximum else if (maimai) 100.0 else 1.0
+        val ratingText = if (maimai) Svg.number(rating) else Numbers.round(rating, 2)
         val reference = if (isPerfect) {
             " / MAX RATING"
         } else {
-            " / ${Numbers.round(maxRating, 0)} RATING [${Math.round(percent * 100)}%]"
+            val maxText = if (maimai) Svg.number(maximum) else Numbers.round(maxRating, 0)
+            " / $maxText RATING [${Math.round(percent * 100)}%]"
         }
         val texts = Typography.multipleTextPath(
             listOf(
-                TextPart(Numbers.round(rating, 2), Fonts.poppinsBold, 84.0, "#fff"),
+                TextPart(ratingText, Fonts.poppinsBold, 84.0, "#fff"),
                 TextPart(reference, Fonts.poppinsBold, 24.0, "#fff"),
             ),
             20.0, 88.0, "left baseline",
         )
         val title = Fonts.poppinsBold.textPath("DX Rating", 475.0, 28.0, 18.0, "right baseline", "#fff")
         val width = percent * 460
-        val progress = PanelDraw.linearGradientRect(
-            15.0, 105.0, width, 30.0, 15.0,
-            listOf("#4facfe", "#00f2fe"),
-        )
+        val colors = listOf(GradientColor("0%", "#4facfe"), GradientColor("100%", "#00f2fe"))
         return buildString {
-            append("<g id=\"Base_OE7\">")
-            append(Svg.rect(0.0, 0.0, 490.0, 150.0, 20.0, "#382e32"))
-            append(PanelDraw.linearGradientRect(15.0, 105.0, 460.0, 30.0, 15.0, listOf("#4facfe", "#00f2fe"), opacity = 0.2))
-            append("</g>")
-            append("<g id=\"Rect_OE7\">")
-            append(progress)
-            append("</g>")
+            append(progressBar(width, colors, maimai, difficulty = false))
             append("<g id=\"Text_OE7\">")
-            append(texts)
-            append(title)
+            append(if (maimai) title + texts else texts + title)
             append("</g>")
         }
+    }
+
+    private fun progressBar(width: Double, colors: List<GradientColor>, maimai: Boolean, difficulty: Boolean): String {
+        val base = Svg.rect(0.0, 0.0, 490.0, 150.0, 20.0, "#382e32")
+        if (!maimai) {
+            val palette = colors.map { it.color }
+            return base + PanelDraw.linearGradientRect(15.0, 105.0, 460.0, 30.0, 15.0, palette, opacity = 0.2) +
+                PanelDraw.linearGradientRect(15.0, 105.0, width, 30.0, 15.0, palette)
+        }
+        val clip = if (difficulty) "clippath-OE1-2" else "clippath-OE7-2"
+        val mask = Svg.rect(15.0, 105.0, if (difficulty) width else 460.0, 30.0, 15.0, "none")
+        val background = PanelDraw.gradientRect(15.0, 105.0, 460.0, 30.0, 15.0, colors, opacity = 0.2)
+        val fill = PanelDraw.gradientRect(15.0, 105.0, if (difficulty) 460.0 else width, 30.0, 15.0, colors)
+        return "<defs><clipPath id=\"$clip\">$mask</clipPath></defs>$base$background<g clip-path=\"url(#$clip)\">$fill</g>"
     }
 
     fun comboCard(score: MaiScore, assets: ImageAssets): String {
@@ -317,9 +328,9 @@ object MaiME {
                 ),
                 470.0, 132.0, "right baseline",
             )
-            Fonts.poppinsBold.textPath("Achievement", 15.0, 28.0, 18.0, "left baseline", "#fff") +
+            combo + achievementPath +
                 Fonts.poppinsBold.textPath("DX Score", 15.0, 98.0, 18.0, "left baseline", "#fff") +
-                achievementPath + combo
+                Fonts.poppinsBold.textPath("Achievement", 15.0, 28.0, 18.0, "left baseline", "#fff")
         } else {
             Fonts.poppinsBold.textPath("Achievement", 15.0, 28.0, 18.0, "left baseline", "#fff") +
                 achievementPath

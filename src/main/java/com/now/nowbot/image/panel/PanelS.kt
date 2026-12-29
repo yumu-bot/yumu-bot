@@ -1,11 +1,15 @@
 package com.now.nowbot.image.panel
 
 import com.now.nowbot.image.card.CardA1
+import com.now.nowbot.image.component.LabelE5
+import com.now.nowbot.image.component.LabelE5Data
+import com.now.nowbot.image.component.LabelSpec
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
 import com.now.nowbot.image.draw.PanelDraw
 import com.now.nowbot.image.draw.RenderReport
+import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.draw.randomBanner
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.font.TextPart
@@ -66,17 +70,16 @@ object PanelS {
     private const val MARK_BANNER = "<g style=\"clip-path: url(#clippath-PS-1);\">"
     private const val MARK_COMPONENT = "<g id=\"Component\">"
     private const val MARK_CARD_A1 = "<g id=\"Card_A1\">"
-    private const val MARK_BACKGROUND = "<g filter=\"url(#blur-PS-BG)\" style=\"clip-path: url(#clippath-PS-BG);\">"
 
     fun toSvg(param: PanelSParam, assets: ImageAssets): String {
         val user = param.user
         val hue = user.profileHue
         val mm = param.user.matchmakingStats
         val mmFirst = if (param.variant.toInt() > 0) {
-            mm.firstOrNull { it.pool.variantID == param.variant } ?: OsuUser.MatchmakingStats()
+            mm.firstOrNull { it.pool.variantID == param.variant }
         } else {
-            mm.firstOrNull() ?: OsuUser.MatchmakingStats()
-        }
+            mm.firstOrNull()
+        } ?: OsuUser.MatchmakingStats(provisional = false)
 
         val title = PanelBatchSupport.panelName("Ranked Play Info", "RI")
         var svg = template(hue)
@@ -114,11 +117,6 @@ object PanelS {
         val banner = param.banner?.takeIf { it.isNotBlank() }?.let(assets::resolveRef)
             ?: assets.randomBanner("default", param.bannerIndex)
         svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
-        svg = Svg.setText(
-            svg,
-            rankBackground(user, assets)?.let { Svg.image(0.0, 280.0, 1920.0, 1080.0, it, 0.6) },
-            MARK_BACKGROUND,
-        )
         return svg
     }
 
@@ -209,7 +207,7 @@ object PanelS {
             415.0, 27.0, 18.0, "right baseline", "#fff",
         )
         val modeText = Fonts.extra.textPath(
-            GameModes.getGameMode(mode, -1), 215.0, 195.0, 128.0, "center baseline", "#fff",
+            GameModes.getGameMode(mode.shortName, -1), 215.0, 195.0, 128.0, "center baseline", "#fff",
         )
         val modeBase = PanelDraw.linearGradientRect(
             155.0, 90.0, 120.0, 120.0, 0.0,
@@ -281,18 +279,21 @@ object PanelS {
         val minutes = floor((totalSec % 3600) / 60.0).toInt()
         val seconds = totalSec % 60
 
+        fun label(spec: LabelSpec, value: Number, main: String = value.toString(), mid: String = "") = LabelE5Data(
+            spec, "", main, mid, "", Numbers.normalize(value.toDouble(), spec.barMax, spec.barMin), LabelE5.icon(assets, spec),
+        )
         val labels = listOf(
-            SizedLabel(LabelS.PC, plays.toString(), "", normalize(plays, LabelS.PC.barMax, LabelS.PC.barMin)),
-            SizedLabel(LabelS.MAP_PC, stats.mapCount.toString(), "", normalize(stats.mapCount, LabelS.MAP_PC.barMax, LabelS.MAP_PC.barMin)),
-            SizedLabel(LabelS.SR, sr.integer, sr.decimal, normalize(stats.averageStarRating, LabelS.SR.barMax, LabelS.SR.barMin)),
-            SizedLabel(LabelS.PT, "${hours}h", " ${minutes}m ${seconds}s", normalize(hours.toDouble(), LabelS.PT.barMax, LabelS.PT.barMin)),
-            SizedLabel(LabelS.COMBO, stats.averageCombo.toString(), "", normalize(stats.averageCombo.toDouble(), LabelS.COMBO.barMax, LabelS.COMBO.barMin)),
-            SizedLabel(LabelS.ACC, acc.integer, "${acc.decimal}%", normalize(stats.averageAccuracy * 100, LabelS.ACC.barMax, LabelS.ACC.barMin)),
+            label(LabelS.PC, plays),
+            label(LabelS.MAP_PC, stats.mapCount),
+            label(LabelS.SR, stats.averageStarRating, sr.integer, sr.decimal),
+            label(LabelS.PT, hours, "${hours}h", " ${minutes}m ${seconds}s"),
+            label(LabelS.COMBO, stats.averageCombo),
+            label(LabelS.ACC, stats.averageAccuracy * 100, acc.integer, "${acc.decimal}%"),
         )
         val bodies = labels.mapIndexed { index, label ->
             val x = 15.0 + 300.0 * (index % 3)
             val y = 40.0 + 75.0 * (index / 3)
-            Svg.group(x, y, sizedLabel(label, assets, 280.0))
+            Svg.group(x, y, LabelE5.render(label, 280.0))
         }.joinToString("")
 
         val title = Fonts.poppinsBold.textPath("Mapping Statistics", 15.0, 27.0, 18.0, "left baseline", "#fff")
@@ -445,10 +446,12 @@ object PanelS {
         val rightName = Fonts.poppinsBold.textPath(
             room.names.getOrNull(1) ?: "Unknown", 676.0, 25.0, 18.0, "right baseline", if (rightWin == true) "#fff" else "#aaa",
         )
-        val leftAvatar = "<g clip-path=\"url(#clippath-S1-1-$random)\">" +
-            avatarImage(110.0, 0.0, 60.0, 60.0, leftID, assets) + "</g>"
-        val rightAvatar = "<g clip-path=\"url(#clippath-S1-2-$random)\">" +
-            avatarImage(710.0, 0.0, 60.0, 60.0, rightID, assets) + "</g>"
+        fun avatar(id: Long?, x: Double): String {
+            val player = rounds.asSequence().flatMap { it.scores }.firstOrNull { it.user.userID == id }?.user
+            return assets.avatar(player?.avatarUrl, id)?.let { Svg.image(x, 0.0, 60.0, 60.0, it) }.orEmpty()
+        }
+        val leftAvatar = "<g clip-path=\"url(#clippath-S1-1-$random)\">${avatar(leftID, 110.0)}</g>"
+        val rightAvatar = "<g clip-path=\"url(#clippath-S1-2-$random)\">${avatar(rightID, 710.0)}</g>"
 
         return "<g id=\"Card_S1\">" + defs + rrect + top + baseHealth + leftHealthSvg + rightHealthSvg +
             leftIndicator + rightIndicator + leftAvatar + rightAvatar + leftLabel + rightLabel + labelS2s +
@@ -461,7 +464,7 @@ object PanelS {
             PanelDraw.rect(0.0, 0.0, 55.0, 55.0, 15.0, "none") +
             "</clipPath></defs>"
         val avatar = "<g clip-path=\"url(#Card_S2_$random)\">" +
-            (avatarId(item.userID, assets)?.let { Svg.image(0.0, 0.0, 55.0, 55.0, it) } ?: "") + "</g>"
+            (assets.avatar(null, item.userID)?.let { Svg.image(0.0, 0.0, 55.0, 55.0, it) } ?: "") + "</g>"
         val country = assets.countryFlag(item.country.code, 65.0, 2.0, 24.0)
         val rrect = PanelDraw.rect(0.0, 0.0, 400.0, 55.0, 15.0, PanelColor.top(hue))
         val sub = Fonts.poppinsBold.textPath(
@@ -524,75 +527,11 @@ object PanelS {
         return "<g id=\"Label_S2\">$defs$rrect$chars$image</g>"
     }
 
-    private fun sizedLabel(label: SizedLabel, assets: ImageAssets, width: Double): String {
-        val labelLeft = 61.0
-        val progressWidth = width - labelLeft
-        val numberColor = "#fff"
-        val iconTitle = Fonts.poppinsBold.textPath(label.spec.iconTitle, 25.0, 65.0, 14.0, "center baseline", "#fff")
-        val number = Typography.multipleTextPath(
-            listOf(
-                TextPart(label.dataB, Fonts.poppinsBold, 36.0, numberColor),
-                TextPart(label.dataM + " ", Fonts.poppinsBold, 24.0, numberColor),
-                TextPart("", Fonts.poppinsBold, 16.0, numberColor),
-            ),
-            labelLeft, 30.0, "left baseline",
-        )
-        val barMin = Fonts.poppinsBold.textPath(Svg.number(label.spec.barMin), labelLeft, 65.0, 14.0, "left baseline", "#666")
-        val barMid = Fonts.poppinsBold.textPath(Svg.number(label.spec.barMid), labelLeft + progressWidth / 2, 65.0, 14.0, "center baseline", "#666")
-        val barMax = Fonts.poppinsBold.textPath(Svg.number(label.spec.barMax), width, 65.0, 14.0, "right baseline", "#666")
-        val barWidth = Numbers.clampToInteger(label.progress * progressWidth, progressWidth, 10.0)
-        val bar = if (label.spec.barColors.size == 2) {
-            PanelDraw.linearGradientRect(labelLeft, 38.0, barWidth, 10.0, 5.0, label.spec.barColors, listOf(0, 100), listOf(0, 0), 1.0)
-        } else {
-            PanelDraw.rect(labelLeft, 38.0, barWidth, 10.0, 5.0, label.spec.barColor)
-        }
-        val barBase = if (label.spec.barColors.size == 2) {
-            PanelDraw.linearGradientRect(labelLeft, 38.0, progressWidth, 10.0, 5.0, label.spec.barColors, listOf(0, 100), listOf(0, 0), 0.2)
-        } else {
-            PanelDraw.rect(labelLeft, 38.0, progressWidth, 10.0, 5.0, label.spec.barColor, 0.2)
-        }
-        val icon = label.spec.iconFile.takeIf { it.isNotEmpty() }?.let(assets::local)?.let {
-            Svg.image(0.0, 0.0, 50.0, 50.0, it)
-        }.orEmpty()
-        return icon + iconTitle + number + barMin + barMid + barMax + barBase + bar
-    }
-
     private fun roundCover(round: RoomRound, assets: ImageAssets): String? {
         val direct = round.covers?.list2x.orEmpty()
         val url = direct.takeIf { it.isNotBlank() }
             ?: if (round.beatmapsetID > 0) "https://assets.ppy.sh/beatmaps/${round.beatmapsetID}/covers/list@2x.jpg" else ""
         return url.takeIf { it.isNotBlank() }?.let(assets::remote) ?: assets.local("card-default.webp")
-    }
-
-    private fun avatarImage(x: Double, y: Double, width: Double, height: Double, id: Long?, assets: ImageAssets): String {
-        val image = avatarId(id, assets) ?: return ""
-        return Svg.image(x, y, width, height, image)
-    }
-
-    private fun avatarId(id: Long?, assets: ImageAssets): String? {
-        val url = id?.takeIf { it > 0 }?.let { "https://a.ppy.sh/$it" } ?: return assets.local("avatar-guest.png")
-        return assets.remote(url) ?: assets.local("avatar-guest.png")
-    }
-
-    private fun normalize(value: Number, max: Double, min: Double): Double {
-        return Numbers.normalize(value.toDouble(), max, min)
-    }
-
-    private fun rankBackground(user: OsuUser, assets: ImageAssets): String? {
-        val rank = user.globalRank
-        val percent = user.statistics?.globalRankPercent ?: (rank / 1000.0)
-        val file = when {
-            rank in 1L..100L -> "PF"
-            percent < 0.0005 -> "SSS"
-            percent < 0.0025 -> "A"
-            percent < 0.005 -> "B"
-            percent < 0.025 -> "X"
-            percent < 0.05 -> "XH"
-            percent < 0.25 -> "SP"
-            percent < 0.5 -> "SH"
-            else -> "F"
-        }
-        return assets.local("object-score-backimage-$file.webp")
     }
 
     private data class RankedRule(val limit: Double, val name: String)
@@ -658,29 +597,12 @@ object PanelS {
             "translate(${Svg.number(-cx)}, ${Svg.number(-cy)})\">$body</g>"
     }
 
-    private data class SizedLabel(
-        val spec: LabelSpecS,
-        val dataB: String,
-        val dataM: String,
-        val progress: Double,
-    )
-
-    private data class LabelSpecS(
-        val iconFile: String,
-        val iconTitle: String,
-        val barColor: String,
-        val barColors: List<String>,
-        val barMin: Double,
-        val barMid: Double,
-        val barMax: Double,
-    )
-
     private object LabelS {
-        val PC = LabelSpecS("object-score-pp.png", "PC", "#00B7EE", ColorArray.cyan, 0.0, 100.0, 200.0)
-        val MAP_PC = LabelSpecS("object-score-healthpoint.png", "MAP", "#F06EA9", ColorArray.pink, 0.0, 250.0, 500.0)
-        val SR = LabelSpecS("object-score-overalldifficulty.png", "A.SR", "#A864A8", ColorArray.purple, 2.0, 5.0, 8.0)
-        val PT = LabelSpecS("object-score-length.png", "PT", "#7CC576", ColorArray.green, 0.0, 24.0, 48.0)
-        val COMBO = LabelSpecS("object-score-combo.png", "A.CB", "#FFF467", ColorArray.yellow, 0.0, 500.0, 1000.0)
-        val ACC = LabelSpecS("object-score-accuracy.png", "A.ACC", "#F26C4F", ColorArray.red, 90.0, 95.0, 100.0)
+        val PC = LabelSpec("PC", "object-score-pp.png", "#00B7EE", ColorArray.cyan, 0.0, 100.0, 200.0)
+        val MAP_PC = LabelSpec("MAP", "object-score-healthpoint.png", "#F06EA9", ColorArray.pink, 0.0, 250.0, 500.0)
+        val SR = LabelSpec("A.SR", "object-score-overalldifficulty.png", "#A864A8", ColorArray.purple, 2.0, 5.0, 8.0)
+        val PT = LabelSpec("PT", "object-score-length.png", "#7CC576", ColorArray.green, 0.0, 24.0, 48.0)
+        val COMBO = LabelSpec("A.CB", "object-score-combo.png", "#FFF467", ColorArray.yellow, 0.0, 500.0, 1000.0)
+        val ACC = LabelSpec("A.ACC", "object-score-accuracy.png", "#F26C4F", ColorArray.red, 90.0, 95.0, 100.0)
     }
 }

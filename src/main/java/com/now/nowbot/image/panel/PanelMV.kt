@@ -51,7 +51,7 @@ object PanelMV {
             if (group.count == 0) continue
 
             val label = MaiMV.label(group)
-            backgrounds.append(MaiMV.area(currentRow * 12, areaEnd(group, currentRow), MaiMV.levelColor(group.star), 0.4))
+            backgrounds.append(MaiMV.area(currentRow, group))
             backgrounds.append(Svg.group(40.0, 330.0 + 146.0 * currentRow, label))
 
             var slot = 1
@@ -72,7 +72,10 @@ object PanelMV {
         var svg = Svg.removeXmlDeclaration(Templates.read("Panel_MA.svg"))
         svg = PanelBatchSupport.applyHeights(svg, panelHeight, cardHeight)
         svg = Svg.setText(svg, MaiDraw.panelName("Maimai Version Plate (!ymmv)", "MV"), MARK_INDEX)
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, MaiCardA1.render(param.user, assets)) + Svg.group(1300.0, 40.0, MaiMV.component(param, assets)), MARK_CARD_A1)
+        svg = Svg.setTexts(svg, listOf(
+            Svg.group(40.0, 40.0, MaiCardA1.render(param.user, assets)),
+            Svg.group(1300.0, 40.0, MaiMV.component(param, assets)),
+        ), MARK_CARD_A1)
         svg = Svg.setText(svg, backgrounds.toString() + bodies.toString(), MARK_CARD_I)
 
         val banner = MaiAssets(assets).randomBanner()
@@ -82,11 +85,5 @@ object PanelMV {
             MARK_BANNER,
         )
         return svg
-    }
-
-    private fun areaEnd(group: MaiVersionScoreService.MaiPlateList, currentRow: Int): Int {
-        val slots = 1 + group.progress.size
-        val start = currentRow * 12
-        return if (group.star == "12-") start else start + slots - 1
     }
 }

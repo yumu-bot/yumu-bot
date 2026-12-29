@@ -9,7 +9,8 @@ import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.model.maimai.ChuBestScore
 import com.now.nowbot.model.maimai.MaiBestScore
 import com.now.nowbot.model.maimai.MaiScore
-import java.util.Locale
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 object MaiCardA1 {
     private val danNames = listOf("初", "二", "三", "四", "五", "六", "七", "八", "九", "十")
@@ -78,7 +79,8 @@ object MaiCardA1 {
 
         if (statistics != null) {
             val rating = user.rating ?: 0
-            val percent = if (rating > 0) Math.round(statistics.pageRating.toDouble() / rating * 100) else 0
+            val ratio = Numbers.jsRound(statistics.pageRating.toDouble() / rating * 100)
+            val percent = if (ratio.isFinite()) Svg.number(ratio) else ratio.toString()
             return CardA1Data(
                 background = mai.ratingBackground(statistics.pageRating),
                 avatar = mai.avatarGuest(),
@@ -131,9 +133,12 @@ object MaiCardA1 {
 }
 
 object MaiCards {
+    fun achievementText(value: Double): String =
+        if (value.isFinite()) BigDecimal(value).setScale(4, RoundingMode.HALF_UP).toPlainString() else "0.0000"
+
     fun scoreToCardI3(score: MaiScore, assets: ImageAssets): CardI3Data {
         val mai = MaiAssets(assets)
-        val achievementText = String.format(Locale.ROOT, "%.4f", score.achievements)
+        val achievementText = achievementText(score.achievements)
         val rating = score.rating
         val ratingMax = MaiAssets.maximumRating(score.star)
         val ratingMaxText = if (rating >= ratingMax) " [MAX]" else " [$ratingMax]"

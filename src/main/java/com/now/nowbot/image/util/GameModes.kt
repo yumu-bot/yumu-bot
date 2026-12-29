@@ -5,11 +5,14 @@ import com.now.nowbot.model.osu.LazerMod
 
 object GameModes {
     private val numToMode = mapOf(
-        0 to "osu", 1 to "taiko", 2 to "fruits", 3 to "mania",
+        -1 to "default", 0 to "osu", 1 to "taiko", 2 to "catch", 3 to "mania",
     )
 
     private val modeToRuleset = mapOf(
-        "osu" to 0, "taiko" to 1, "fruits" to 2, "catch" to 2, "mania" to 3,
+        "osu" to 0, "o" to 0, "0" to 0,
+        "taiko" to 1, "t" to 1, "1" to 1,
+        "fruits" to 2, "catch" to 2, "c" to 2, "f" to 2, "2" to 2,
+        "mania" to 3, "m" to 3, "3" to 3,
     )
 
     private val mappingByLevel = mapOf(

@@ -32,9 +32,9 @@ object PanelV2 {
 
     fun toSvg(param: ViewParam, source: ViewSource, assets: ImageAssets): String {
         val red = source.timings.filter { it.isRed }
-        val firstTime = source.notes.firstOrNull()?.time ?: 0
+        val firstTime = source.notes.firstOrNull()?.time ?: 0.0
         val lastNote = source.notes.lastOrNull()
-        val lastTime = lastNote?.endTime ?: lastNote?.time?.toDouble() ?: 0.0
+        val lastTime = lastNote?.endTime ?: lastNote?.time ?: 0.0
         val lastTimelineTime = source.timings.lastOrNull()?.time ?: 0
 
         val bpm = ViewSupport.longestBpm(red, lastTime)
@@ -55,14 +55,13 @@ object PanelV2 {
 
         ViewTimeline.distributeNotes(
             source.notes, chunks, firstTime, beatLength, pageStartBeat, beatsPerPage, BEATS_PER_LANE, EPSILON,
-            setOf(ViewNoteType.SLIDER, ViewNoteType.SPINNER),
+            setOf(ViewNoteType.SLIDER, ViewNoteType.SPINNER, ViewNoteType.LONGNOTE),
         )
 
         val timeline = ViewTimeline.build(
             timings = source.timings,
             previewTime = source.previewTime,
             firstTime = firstTime,
-            firstNoteTime = firstTime,
             lastTime = lastTime,
             lastTimelineTime = lastTimelineTime,
             beatLength = beatLength,
@@ -71,7 +70,7 @@ object PanelV2 {
 
         ViewTimeline.pushLines(timeline.lines, chunks, pageStartBeat, beatsPerPage, BEATS_PER_LANE, EPSILON)
         ViewTimeline.assignInitialSv(chunks, timeline.lines, startBar, BEATS_PER_LANE, 1e-4, true)
-        ViewTimeline.addVirtualRed(chunks, red, source.notes, firstTime, firstTime, beatLength)
+        ViewTimeline.addVirtualRed(chunks, red, firstTime, beatLength)
 
         var maxUsedLaneIndex = -1
         for (index in 0 until LANE_PER_PAGE) {

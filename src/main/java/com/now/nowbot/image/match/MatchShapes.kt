@@ -92,7 +92,7 @@ object MatchShapes {
             "<g filter=\"url(#$id)\">$content</g></g>"
     }
 
-    private fun roundedPolygon(points: List<Pair<Double, Double>>, radius: Double, color: String, opacity: Double): String {
+    internal fun roundedPolygon(points: List<Pair<Double, Double>>, radius: Double, color: String, opacity: Double): String {
         if (points.size < 3) return ""
         val centerX = points.sumOf { it.first } / points.size
         val centerY = points.sumOf { it.second } / points.size

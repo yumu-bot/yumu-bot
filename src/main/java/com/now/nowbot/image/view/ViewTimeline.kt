@@ -16,8 +16,7 @@ internal object ViewTimeline {
     fun build(
         timings: List<ViewTiming>,
         previewTime: Int,
-        firstTime: Int,
-        firstNoteTime: Int,
+        firstTime: Double,
         lastTime: Double,
         lastTimelineTime: Int,
         beatLength: Double,
@@ -39,7 +38,7 @@ internal object ViewTimeline {
                     time += timingBeatLength
                     continue
                 }
-                if (abs(time - firstNoteTime) <= 500) {
+                if (abs(time - firstTime) <= 500) {
                     time += timingBeatLength
                     continue
                 }
@@ -111,7 +110,7 @@ internal object ViewTimeline {
 
         lines.sortWith(Comparator { first, second ->
             when {
-                first.time != second.time -> first.time - second.time
+                first.time != second.time -> first.time.compareTo(second.time)
                 first.beatLength != null && second.beatLength == null -> -1
                 first.beatLength == null && second.beatLength != null -> 1
                 else -> 0
@@ -186,7 +185,7 @@ internal object ViewTimeline {
     fun distributeNotes(
         notes: List<ViewNote>,
         chunks: List<ViewChunk>,
-        firstTime: Int,
+        firstTime: Double,
         beatLength: Double,
         pageStartBeat: Double,
         beatsPerPage: Double,
@@ -267,7 +266,7 @@ internal object ViewTimeline {
             chunk.initialSv = if (lastPointBefore != null) {
                 lastPointBefore.standardSv
             } else {
-                firstTimingPoint?.standardSv ?: 1.0
+                ViewSupport.svOrDefault(firstTimingPoint?.standardSv)
             }
         }
     }
@@ -275,23 +274,20 @@ internal object ViewTimeline {
     fun addVirtualRed(
         chunks: List<ViewChunk>,
         red: List<ViewTiming>,
-        notes: List<ViewNote>,
-        firstTime: Int,
-        firstNoteTime: Int,
+        firstTime: Double,
         beatLength: Double,
     ) {
         val firstChunk = chunks.firstOrNull() ?: return
         if (firstChunk.notes.isEmpty()) return
-        val hasRedLine = red.any { abs(it.time - firstNoteTime) <= beatLength }
+        val hasRedLine = red.any { abs(it.time - firstTime) <= beatLength }
         if (hasRedLine) return
 
-        val firstNote = notes.firstOrNull() ?: return
-        val firstRed = red.firstOrNull()
+        val firstRed = red.firstOrNull() ?: return
         val virtual = ViewLine(
-            time = firstNote.time,
+            time = firstTime.toInt(),
             type = "virtual",
-            beat = ((firstRed?.time ?: firstTime) - firstTime) / beatLength,
-            bpm = firstRed?.bpm,
+            beat = (firstRed.time - firstTime) / beatLength,
+            bpm = firstRed.bpm,
         )
         firstChunk.timings.add(0, virtual)
         firstChunk.timings.removeAll { line ->

@@ -121,11 +121,11 @@ object CardH {
         val sd3 = Fonts.torus.textPath(sdName3, 427.5, 77.571, 14.0, "center baseline", "#fff")
 
         svg = Svg.setTexts(svg, listOf(sd1, sd2, sd3), MARK_SD_TEXT)
-        svg = Svg.setText(svg, sdCircle1, "\${sd_circle1}")
-        svg = Svg.setText(svg, sdCircle2, "\${sd_circle2}")
-        svg = Svg.setText(svg, sdCircle3, "\${sd_circle3}")
+        svg = svg.replace("\${sd_circle1}", sdCircle1)
+            .replace("\${sd_circle2}", sdCircle2)
+            .replace("\${sd_circle3}", sdCircle3)
+            .replace("\${mod_color}", modColor)
         svg = Svg.setTexts(svg, listOf(title, titleUnicode, artistAndMapper, info, mod, starText), MARK_TEXT)
-        svg = Svg.setText(svg, modColor, "\${mod_color}")
         val background = assets.resolveRef(data.background)
         svg = Svg.setText(svg, background?.let { Svg.image(0.0, 0.0, 560.0, 110.0, it, 0.4) }, MARK_BACKGROUND)
         return svg
@@ -143,18 +143,18 @@ object CardH {
             bid = beatmap.beatmapID,
             mod = mod?.modStr ?: "NM",
             modColor = mod?.modColor,
-            cs = beatmap.cs?.toDouble() ?: 0.0,
-            ar = beatmap.ar?.toDouble() ?: 0.0,
-            od = beatmap.od?.toDouble() ?: 0.0,
-            hp = beatmap.hp?.toDouble() ?: 0.0,
+            cs = beatmap.cs?.toString()?.toDouble() ?: 0.0,
+            ar = beatmap.ar?.toString()?.toDouble() ?: 0.0,
+            od = beatmap.od?.toString()?.toDouble() ?: 0.0,
+            hp = beatmap.hp?.toString()?.toDouble() ?: 0.0,
             starRating = beatmap.starRating,
-            modeInt = mode?.safeModeValue?.toInt() ?: beatmap.modeInt ?: beatmap.mode.safeModeValue.toInt(),
+            modeInt = if (mode == OsuMode.DEFAULT) -1 else mode?.safeModeValue?.toInt() ?: beatmap.modeInt ?: beatmap.mode.safeModeValue.toInt(),
             fontTitle2 = "PuHuiTi",
         )
     }
 
     private fun isHexColor(value: String): Boolean {
-        return Regex("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$").matches(value)
+        return value.equals("none", ignoreCase = true) || Regex("^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$").matches(value)
     }
 
     private fun colorInSpectrum(base: Double, staff: DoubleArray, brightness: Int): String {

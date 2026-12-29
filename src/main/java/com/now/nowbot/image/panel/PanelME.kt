@@ -20,6 +20,8 @@ object PanelME {
     private const val MARK_INDEX = "<g id=\"Index\">"
     private const val MARK_CARD_A1 = "<g id=\"Card_A1\">"
     private const val MARK_CARD_E1 = "<g id=\"Card_E1\">"
+    private const val MARK_CARD_E2 = "<g id=\"Card_E2\">"
+    private const val MARK_CARD_E3 = "<g id=\"Card_E3\">"
     private const val MARK_BACKGROUND = "<g filter=\"url(#blur-PE-BG)\" style=\"clip-path: url(#clippath-PE-BG);\">"
     private const val MARK_BANNER = "<g filter=\"url(#blur-PE-BG)\" style=\"clip-path: url(#clippath-PE-BR);\">"
 
@@ -63,20 +65,23 @@ object PanelME {
         val mai = MaiAssets(assets)
         val score = param.score
         val song = param.song
-        val components = listOf(
-            40.0 to 330.0 to MaiME.difficultyCard(score, assets),
-            40.0 to 500.0 to MaiME.versionCard(song, assets),
-            40.0 to 770.0 to MaiME.distributionCard(score, param.diff, param.chart.fit),
-            550.0 to 330.0 to MaiME.typeCard(score.type, assets),
-            1280.0 to 330.0 to MaiME.bpmCard(song.info.bpm, param.chart.count, assets),
-            550.0 to 880.0 to MaiME.songCard(song, score.index, assets),
-            1390.0 to 330.0 to MaiME.ratingCard(score),
-            1390.0 to 500.0 to MaiME.comboCard(score, assets),
-            1390.0 to 600.0 to MaiME.achievementCard(score),
-            1390.0 to 770.0 to MaiME.chartCard(param.chart),
-        )
         var svg = baseSvg("maimai Best Performance (!ymmb)", "MB")
-        svg = Svg.setText(svg, panelBody(components), MARK_CARD_E1)
+        svg = Svg.setTexts(svg, listOf(
+            Svg.group(40.0, 330.0, MaiME.difficultyCard(score, assets)),
+            Svg.group(40.0, 500.0, MaiME.versionCard(song, assets)),
+            Svg.group(40.0, 770.0, MaiME.distributionCard(score, param.diff, param.chart.fit)),
+        ), MARK_CARD_E1)
+        svg = Svg.setTexts(svg, listOf(
+            Svg.group(550.0, 330.0, MaiME.typeCard(score.type, assets)),
+            Svg.group(1280.0, 330.0, MaiME.bpmCard(song.info.bpm, param.chart.count, assets)),
+            Svg.group(550.0, 880.0, MaiME.songCard(song, score.index, assets)),
+        ), MARK_CARD_E2)
+        svg = Svg.setTexts(svg, listOf(
+            Svg.group(1390.0, 330.0, MaiME.ratingCard(score)),
+            Svg.group(1390.0, 500.0, MaiME.comboCard(score, assets)),
+            Svg.group(1390.0, 600.0, MaiME.achievementCard(score)),
+            Svg.group(1390.0, 770.0, MaiME.chartCard(param.chart)),
+        ), MARK_CARD_E3)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, MaiCardA1.render(param.user, assets)), MARK_CARD_A1)
         svg = Svg.setText(
             svg,

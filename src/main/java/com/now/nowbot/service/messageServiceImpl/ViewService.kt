@@ -1,5 +1,6 @@
 package com.now.nowbot.service.messageServiceImpl
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.now.nowbot.dao.ServiceCallStatisticsDao
 import com.now.nowbot.entity.ServiceCallStatistic
 import com.now.nowbot.model.enums.OsuMode
@@ -60,7 +61,8 @@ class ViewService(
             throw UnsupportedOperationException.OnlyManiaAndTaiko()
         }
 
-        beatmapApiService.getBeatmapFileString(beatmapID, noSave = !beatmap.hasLeaderBoard)
+        val source = beatmapApiService.getBeatmapFileString(beatmapID, noSave = !beatmap.hasLeaderBoard)
+            ?.takeIf { it.isNotBlank() }
             ?: throw NoSuchElementException.BeatmapCache(beatmapID)
 
         // 谱面卡直接传 beatmap，这里给它所属的谱面集挂上别名
@@ -74,7 +76,7 @@ class ViewService(
             5
         }
 
-        return ViewParam(beatmap, page, beatmap.mode, row, isVariation)
+        return ViewParam(beatmap, page, beatmap.mode, row, isVariation, source)
     }
 
     override fun accept(
@@ -114,6 +116,7 @@ class ViewService(
         val page: Int,
         val mode: OsuMode,
         val row: Int = 5,
-        val variation: Boolean = false
+        val variation: Boolean = false,
+        @get:JsonIgnore val source: String? = null,
     )
 }

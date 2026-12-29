@@ -168,7 +168,7 @@ object PanelMA {
             ""
         }
 
-        svg = Svg.setText(svg, sectionBackground + sectionTitles + page + standardBodies + "\n" + deluxeBodies, MARK_CARD_I)
+        svg = Svg.setTexts(svg, listOf(standardBodies, deluxeBodies, sectionTitles, sectionBackground, page), MARK_CARD_I)
 
         val cardA1 = MaiCardA1.render(param.user, param.statistics, assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)

@@ -235,9 +235,11 @@ object CardA2 {
         assets: ImageAssets,
         fallbackBanner: String? = null,
     ): CardA2Data {
-        val background = assets.remote("https://assets.ppy.sh/beatmaps/${pool.firstMapSID}/covers/cover.jpg")
-            ?: fallbackBanner
-            ?: assets.localBanner()
+        val background = if (pool.firstMapSID == 0L) {
+            fallbackBanner ?: assets.localBanner()
+        } else {
+            assets.remote("https://assets.ppy.sh/beatmaps/${pool.firstMapSID}/covers/cover.jpg", useCache = false)
+        }
         return CardA2Data(
             background = background,
             mapStatus = "",

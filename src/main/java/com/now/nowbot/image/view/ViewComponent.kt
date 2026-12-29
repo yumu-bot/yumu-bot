@@ -124,7 +124,7 @@ object ViewComponent {
 
                 "green" -> {
                     if (svMode) {
-                        val currentSv = timing.standardSv ?: 1.0
+                        val currentSv = ViewSupport.svOrDefault(timing.standardSv)
                         val center = totalWidth / 2
                         val svX = ViewSupport.svX(currentSv, center, maxSv, minSv)
                         val relativeStart = timing.beat - chunk.startBar * 4
@@ -344,7 +344,7 @@ object ViewComponent {
 
                 "green" -> {
                     if (svMode) {
-                        val currentSv = timing.standardSv ?: 1.0
+                        val currentSv = ViewSupport.svOrDefault(timing.standardSv)
                         val center = laneHeight / 2
                         val svY = ViewSupport.svY(currentSv, center, maxSv, minSv)
                         val relativeStart = timing.beat - chunk.startBar * 4
@@ -485,7 +485,7 @@ object ViewComponent {
             if (firstPriority != secondPriority) {
                 firstPriority - secondPriority
             } else {
-                second.time - first.time
+                second.time.compareTo(first.time)
             }
         })
         noteArray.forEach { svg.append(it.body) }
@@ -496,7 +496,7 @@ object ViewComponent {
 
     private fun overlayValue(overlay: List<String>, key: Int): String = overlay.getOrNull(key).orEmpty()
 
-    private data class NoteBody(val body: String, val type: String, val time: Int)
+    private data class NoteBody(val body: String, val type: String, val time: Double)
 
     private val NOTE_PRIORITY = mapOf("slider" to 1, "spinner" to 2, "circle" to 3)
 }

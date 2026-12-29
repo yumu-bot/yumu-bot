@@ -191,7 +191,7 @@ object CardA3 {
         return LabelResult(width, svg)
     }
 
-    private fun mapStatusName(ranked: Int): String {
+    internal fun mapStatusName(ranked: Int): String {
         return when (ranked) {
             -2 -> "Graveyard"
             -1 -> "WIP"
@@ -204,7 +204,7 @@ object CardA3 {
         }
     }
 
-    private fun mapStatusColor(ranked: Int): String {
+    internal fun mapStatusColor(ranked: Int): String {
         return when (ranked) {
             -2 -> "#000000"
             -1 -> com.now.nowbot.image.util.PanelColor.hsl2hex(20.0, 1.0, 0.7)

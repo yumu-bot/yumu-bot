@@ -18,7 +18,6 @@ import com.now.nowbot.service.messageServiceImpl.ViewService.ViewParam
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.min
 
 object PanelV {
     private const val LANE_WIDTH = 10.0
@@ -27,6 +26,8 @@ object PanelV {
     private const val BAR_PER_BUCKET = 4
     private const val BEATS_PER_CHUNK = 16.0
     private const val MINUTE_INTERVAL = 60000
+    // 原面板只读取 rows, 主线传入的 row 不改变分页.
+    private const val ROWS_PER_PAGE = 5
     private const val ROW_HEIGHT = 710.0
     private const val ROW_GAP = 20.0
     private const val BACKGROUND_BLEED = 5.0
@@ -34,13 +35,12 @@ object PanelV {
     private const val MINIMUM_BEAT_LENGTH = 1.0
 
     fun toSvg(param: ViewParam, source: ViewSource, assets: ImageAssets): String {
-        val rows = param.row
         val key = source.key
         val red = source.timings.filter { it.isRed }
 
-        val firstTime = source.notes.firstOrNull()?.time ?: 0
+        val firstTime = source.notes.firstOrNull()?.time ?: 0.0
         val lastNote = source.notes.lastOrNull()
-        val lastTime = lastNote?.endTime ?: lastNote?.time?.toDouble() ?: 0.0
+        val lastTime = lastNote?.endTime ?: lastNote?.time ?: 0.0
         val lastTimelineTime = source.timings.lastOrNull()?.time ?: 0
 
         val bpm = ViewSupport.longestBpm(red, lastTime)
@@ -49,7 +49,7 @@ object PanelV {
 
         val chunkWidth = CHUNK_GAP + key * LANE_WIDTH
         val chunkPerRow = floor((MAX_WIDTH - CHUNK_GAP) / chunkWidth).toInt()
-        val chunksPerPage = max(1, chunkPerRow * rows)
+        val chunksPerPage = max(1, chunkPerRow * ROWS_PER_PAGE)
         val chunkX = (MAX_WIDTH - (chunkPerRow * chunkWidth - CHUNK_GAP)) / 2
 
         val totalBeats = (lastTime - firstTime) / beatLength
@@ -73,7 +73,6 @@ object PanelV {
             timings = source.timings,
             previewTime = source.previewTime,
             firstTime = firstTime,
-            firstNoteTime = firstTime,
             lastTime = lastTime,
             lastTimelineTime = lastTimelineTime,
             beatLength = beatLength,
@@ -82,7 +81,7 @@ object PanelV {
 
         ViewTimeline.pushLines(timeline.lines, chunks, pageStartBeat, beatsPerPage, BEATS_PER_CHUNK, EPSILON)
         ViewTimeline.assignInitialSv(chunks, timeline.lines, startBar, BEATS_PER_CHUNK, 0.001, false)
-        ViewTimeline.addVirtualRed(chunks, red, source.notes, firstTime, firstTime, beatLength)
+        ViewTimeline.addVirtualRed(chunks, red, firstTime, beatLength)
 
         var maxUsedChunkIndex = -1
         for (index in 0 until chunksPerPage) {

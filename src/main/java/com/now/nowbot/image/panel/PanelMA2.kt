@@ -143,11 +143,7 @@ object PanelMA2 {
             }
         }
 
-        svg = Svg.setText(
-            svg,
-            background + titles + b30Bodies + "\n" + n20Bodies + "\n" + s10Bodies,
-            MARK_CARD_I,
-        )
+        svg = Svg.setTexts(svg, listOf(b30Bodies, n20Bodies, s10Bodies, titles, background), MARK_CARD_I)
 
         val cardA1 = MaiChuCardA1.render(param.user, assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)

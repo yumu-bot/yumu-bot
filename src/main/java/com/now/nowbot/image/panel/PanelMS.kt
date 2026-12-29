@@ -70,7 +70,7 @@ object PanelMS {
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA2), MARK_CARD_A2)
 
         val banner = MaiAssets(assets).randomBanner(
-            MaiAssets.maimaiBannerIndex(song.songID, song.info.version),
+            MaiAssets.maimaiBannerIndex(song.songID, null),
         )
         svg = Svg.setText(
             svg,

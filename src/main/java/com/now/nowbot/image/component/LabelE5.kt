@@ -81,8 +81,7 @@ object LabelCatalog {
 }
 
 object LabelE5 {
-    fun render(data: LabelE5Data): String {
-        val labelWidth = 215.0
+    fun render(data: LabelE5Data, labelWidth: Double = 215.0): String {
         val labelLeft = 61.0
         val progressWidth = labelWidth - labelLeft
         val numberColor = if (data.barProgress == null) "#666" else "#fff"

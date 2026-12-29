@@ -26,14 +26,14 @@ object PanelH {
         var row = 1
         var mapCount = 0
         for (modPool in pools) {
-            cards += drawModPool(modPool, mode, row, assets)
+            cards += drawModPool(modPool, mode, row, assets).joinToString("")
             row += rowCount(modPool.beatmaps.size)
             mapCount += modPool.beatmaps.size
         }
         svg = Svg.setTexts(svg, cards, MARK_BODY)
 
         val poolInfo = CardA2.render(
-            CardA2.fromPool(pool, mode, mapCount, pools.size, assets, PanelBatchSupport.randomBanner(assets)),
+            CardA2.fromPool(pool, mode, mapCount, pools.size, assets, if (pool.firstMapSID == 0L) PanelBatchSupport.randomBanner(assets) else null),
             assets,
         )
         val panelHeight = 330.0 + 150.0 * (row - 1)
@@ -42,7 +42,7 @@ object PanelH {
         svg = Svg.setText(svg, PanelBatchSupport.randomBanner(assets)?.let {
             Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7)
         }, MARK_BANNER)
-        return Svg.setText(svg, poolInfo, MARK_MAIN)
+        return Svg.setText(svg, Svg.group(40.0, 40.0, poolInfo), MARK_MAIN)
     }
 
     private fun drawModPool(pool: ModPool, mode: OsuMode, rowStart: Int, assets: ImageAssets): List<String> {
@@ -75,6 +75,7 @@ object PanelH {
         maxColumn: Int,
         assets: ImageAssets,
     ): String {
+        if (beatmap.beatmapset == null) return ""
         val x = (3 - maxColumn) * 300.0 + 80.0 + 600.0 * (column - 1)
         val y = 330.0 + 150.0 * (row - 1)
         return Svg.group(x, y, CardH.render(CardH.fromBeatmap(beatmap, pool, assets, mode), assets))

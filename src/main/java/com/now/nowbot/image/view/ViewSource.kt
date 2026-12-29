@@ -1,11 +1,7 @@
 package com.now.nowbot.image.view
 
-import com.now.nowbot.model.beatmapParse.OsuFile
-import com.now.nowbot.model.beatmapParse.hitObject.HitObjectSound
-import com.now.nowbot.model.beatmapParse.hitObject.HitObjectType
-import com.now.nowbot.model.beatmapParse.parse.OsuBeatmapAttributes
-import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.image.util.Numbers
+import com.now.nowbot.model.enums.OsuMode
 import kotlin.math.max
 
 enum class ViewNoteType {
@@ -14,7 +10,7 @@ enum class ViewNoteType {
 
 data class ViewNote(
     val x: Int,
-    val time: Int,
+    val time: Double,
     val endTime: Double?,
     val type: ViewNoteType,
     val soundMask: Int,
@@ -70,186 +66,106 @@ data class ViewSource(
     val specialStyle: Boolean,
 ) {
     companion object {
+        private val integerPrefix = Regex("""^[+-]?\d+""")
+
+        private fun String.parseInt(): Int? = integerPrefix.find(trimStart())?.value?.toIntOrNull()
+
         fun fromText(text: String, mode: OsuMode): ViewSource {
-            val file = OsuFile(text)
-            val fileMode = file.mode
-            val attributes: OsuBeatmapAttributes = if (fileMode == mode || fileMode == OsuMode.OSU) {
-                when (mode) {
-                    OsuMode.TAIKO -> file.getTaiko()
-                    OsuMode.MANIA -> file.getMania()
-                    else -> file.getOsu()
-                }
-            } else {
-                file.getOsu()
-            }
-            val extras = scanExtras(text)
-            val timings = normalizeTimings(attributes)
-            val notes = attributes.hitObjects.mapIndexedNotNull { index, hit ->
-                val type = when (hit.type) {
-                    HitObjectType.CIRCLE -> ViewNoteType.CIRCLE
-                    HitObjectType.SLIDER -> ViewNoteType.SLIDER
-                    HitObjectType.SPINNER -> ViewNoteType.SPINNER
-                    HitObjectType.LONGNOTE -> ViewNoteType.LONGNOTE
-                    else -> return@mapIndexedNotNull null
-                }
-                val raw = extras.hitObjects.getOrNull(index)
-                val endTime = when (type) {
-                    ViewNoteType.CIRCLE -> null
-                    ViewNoteType.SLIDER -> sliderEnd(hit.startTime, raw, attributes, timings) ?: hit.endTime.toDouble()
-                    else -> hit.endTime.toDouble()
-                }
-                ViewNote(
-                    x = hit.position.x,
-                    time = hit.startTime,
-                    endTime = endTime,
-                    type = type,
-                    soundMask = raw?.soundMask ?: soundMask(hit.sound),
-                )
-            }.sortedWith(NOTE_ORDER)
-            return ViewSource(
-                key = Numbers.jsRound(attributes.cs).toInt(),
-                notes = notes,
-                timings = timings,
-                previewTime = extras.previewTime,
-                specialStyle = extras.specialStyle,
-            )
-        }
-
-        private fun normalizeTimings(attributes: OsuBeatmapAttributes): List<ViewTiming> {
-            val sorted = attributes.timings.sortedWith(
-                compareBy<com.now.nowbot.model.beatmapParse.Timing> { it.startTime }
-                    .thenBy { if (it.isRedLine) 0 else 1 },
-            )
-            var currentBeatLength = 60000.0 / 120
-            return sorted.map { timing ->
-                if (timing.isRedLine) {
-                    currentBeatLength = timing.beatLength
-                    val length = max(timing.beatLength, 1e-10)
-                    ViewTiming(
-                        time = timing.startTime,
-                        beatLength = timing.beatLength,
-                        sv = null,
-                        bpm = Numbers.jsRound(60000 * 1000 / length) / 1000,
-                        meter = timing.meter,
-                        isRed = true,
-                    )
-                } else {
-                    ViewTiming(
-                        time = timing.startTime,
-                        beatLength = currentBeatLength,
-                        sv = timing.sliderVelocity,
-                        bpm = null,
-                        meter = timing.meter,
-                        isRed = false,
-                    )
-                }
-            }
-        }
-
-        private fun sliderEnd(
-            startTime: Int,
-            raw: RawHitObject?,
-            attributes: OsuBeatmapAttributes,
-            timings: List<ViewTiming>,
-        ): Double? {
-            val visualLength = raw?.sliderLength ?: return null
-            val slideCount = raw.slideCount ?: return null
-            if (timings.isEmpty()) return null
-
-            var timing = timings[0]
-            for (candidate in timings) {
-                if (candidate.time <= startTime) {
-                    timing = candidate
-                } else {
-                    break
-                }
-            }
-            val sv = if (timing.isRed) 1.0 else timing.sv ?: 1.0
-            val slideTime = (visualLength * timing.beatLength) / (attributes.sliderMultiplier * 100 * sv)
-            return startTime + slideTime * slideCount
-        }
-
-        private fun soundMask(sound: HitObjectSound): Int {
-            return when (sound) {
-                HitObjectSound.WHISTLE -> 2
-                HitObjectSound.FINISH -> 4
-                HitObjectSound.CLAP -> 8
-                HitObjectSound.NORMAL -> 1
-                HitObjectSound.DEFAULT -> 0
-            }
-        }
-
-        private fun scanExtras(text: String): Extras {
+            var section = ""
             var previewTime = 0
             var specialStyle = false
-            val hitObjects = ArrayList<RawHitObject>()
-            var section = ""
+            var key = 0
+            var sliderMultiplier = 0.0
+            val timings = mutableListOf<ViewTiming>()
+            val hitObjects = mutableListOf<String>()
             for (raw in text.lineSequence()) {
                 val line = raw.trim()
-                if (line.isEmpty() || line.startsWith("//")) continue
-                if (line.startsWith("[")) {
+                if (line.isEmpty() || line.startsWith('[')) {
                     section = line
                     continue
                 }
+                if (line.startsWith("//")) continue
                 when (section) {
                     "[General]" -> {
-                        val split = line.split(":", limit = 2)
-                        if (split.size == 2) {
-                            when (split[0].trim()) {
-                                "PreviewTime" -> previewTime = split[1].trim().toIntOrNull() ?: 0
-                                "SpecialStyle" -> specialStyle = (split[1].trim().toIntOrNull() ?: 0) == 1
-                            }
+                        val value = line.substringAfter(':', "").parseInt()
+                        when (line.substringBefore(':').trim()) {
+                            "PreviewTime" -> previewTime = value ?: 0
+                            "SpecialStyle" -> specialStyle = value == 1
                         }
                     }
-
-                    "[HitObjects]" -> {
-                        val parts = line.split(",")
-                        if (parts.size >= 4) {
-                            val typeMask = parts[3].trim().toIntOrNull() ?: 0
-                            val sliderLength = if ((typeMask and 2) != 0) {
-                                parts.getOrNull(7)?.trim()?.toDoubleOrNull()?.toInt()
-                            } else {
-                                null
-                            }
-                            val slideCount = if ((typeMask and 2) != 0) {
-                                parts.getOrNull(6)?.trim()?.toIntOrNull()
-                            } else {
-                                null
-                            }
-                            hitObjects += RawHitObject(
-                                soundMask = parts.getOrNull(4)?.trim()?.toIntOrNull() ?: 0,
-                                sliderLength = sliderLength,
-                                slideCount = slideCount,
-                            )
+                    "[Difficulty]" -> {
+                        val value = line.substringAfter(':', "").toDoubleOrNull() ?: continue
+                        when (line.substringBefore(':').trim()) {
+                            "CircleSize" -> key = Numbers.jsRound(value).toInt()
+                            "SliderMultiplier" -> sliderMultiplier = value
                         }
                     }
+                    "[TimingPoints]" -> timings += parseTiming(line)
+                    "[HitObjects]" -> hitObjects += line
                 }
             }
-            return Extras(previewTime, specialStyle, hitObjects)
+            require(timings.isNotEmpty()) { "$mode 谱面缺少计时点" }
+
+            // 同一时间的绿线继承先排好的红线, 而非文件中上一行的速度.
+            timings.sortWith(compareBy<ViewTiming> { it.time }.thenByDescending { it.isRed })
+            var beatLength = 500.0
+            for ((index, timing) in timings.withIndex()) {
+                if (timing.isRed) {
+                    beatLength = timing.beatLength
+                } else {
+                    timings[index] = timing.copy(beatLength = beatLength)
+                }
+            }
+            val notes = hitObjects.mapNotNull { parseNote(it, timings, sliderMultiplier) }
+                .sortedWith(compareBy<ViewNote> { it.time }.thenBy { it.endTime }.thenBy { it.x })
+            return ViewSource(key, notes, timings, previewTime, specialStyle)
         }
 
-        private val NOTE_ORDER = Comparator<ViewNote> { first, second ->
-            when {
-                first.time != second.time -> first.time - second.time
-                first.endTime == null && second.endTime != null -> -1
-                first.endTime != null && second.endTime == null -> 1
-                first.endTime != null && first.endTime != second.endTime ->
-                    first.endTime.compareTo(second.endTime!!)
+        private fun parseTiming(line: String): ViewTiming {
+            val fields = line.split(',', limit = 8)
+            val red = fields.getOrNull(6)?.parseInt() == 1
+            val rawLength = fields[1].toDouble()
+            val length = if (red) max(rawLength, 1e-10) else rawLength
+            return ViewTiming(
+                time = requireNotNull(fields[0].parseInt()),
+                beatLength = length,
+                sv = if (red) null else 100.0 / (0.0 - rawLength),
+                bpm = if (red) Numbers.jsRound(60_000_000.0 / length) / 1000 else null,
+                meter = fields.getOrNull(2)?.parseInt() ?: 0,
+                isRed = red,
+            )
+        }
 
-                else -> first.x - second.x
+        private fun parseNote(line: String, timings: List<ViewTiming>, sliderMultiplier: Double): ViewNote? {
+            val fields = line.split(',', limit = 9)
+            val mask = fields.getOrNull(3)?.parseInt() ?: return null
+            val type = when {
+                (mask and 1) != 0 -> ViewNoteType.CIRCLE
+                (mask and 2) != 0 -> ViewNoteType.SLIDER
+                (mask and 8) != 0 -> ViewNoteType.SPINNER
+                (mask and 128) != 0 -> ViewNoteType.LONGNOTE
+                else -> return null
             }
+            val time = fields[2].toDouble()
+            val endTime = when (type) {
+                ViewNoteType.CIRCLE -> null
+                ViewNoteType.LONGNOTE, ViewNoteType.SPINNER -> fields[5].parseInt()?.toDouble()
+                ViewNoteType.SLIDER -> {
+                    val timing = timings.lastOrNull { it.time <= time } ?: timings.first()
+                    val length = requireNotNull(fields[7].parseInt())
+                    val count = fields[6].parseInt() ?: 1
+                    val duration = (length * timing.beatLength) / (sliderMultiplier * 100 * (timing.sv ?: 1.0))
+                    time + duration * count
+                }
+            }
+            require(time.isFinite() && endTime?.isFinite() != false) { "谱面物件时间无效" }
+            return ViewNote(
+                x = requireNotNull(fields[0].parseInt()),
+                time = time,
+                endTime = endTime,
+                type = type,
+                soundMask = fields.getOrNull(4)?.parseInt() ?: 0,
+            )
         }
     }
 }
-
-private data class RawHitObject(
-    val soundMask: Int,
-    val sliderLength: Int?,
-    val slideCount: Int?,
-)
-
-private data class Extras(
-    val previewTime: Int,
-    val specialStyle: Boolean,
-    val hitObjects: List<RawHitObject>,
-)

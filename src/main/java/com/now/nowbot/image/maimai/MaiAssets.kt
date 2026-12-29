@@ -3,7 +3,6 @@ package com.now.nowbot.image.maimai
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.randomBanner
 import com.now.nowbot.image.util.ColorArray
-import java.util.Locale
 import kotlin.math.floor
 
 class MaiAssets(private val assets: ImageAssets) {
@@ -187,17 +186,14 @@ class MaiAssets(private val assets: ImageAssets) {
             return "object-score-backimage-$suffix.webp"
         }
 
-        fun rankBackgroundFile(rank: String?): String {
-            val key = rank?.lowercase(Locale.ROOT)
-            return key?.let { rankBackgrounds[it] } ?: "object-score-backimage-F.webp"
-        }
+        fun rankBackgroundFile(rank: String?): String = rankBackgrounds[rank] ?: "object-score-backimage-F.webp"
 
         fun rankImageFile(rank: String?): String {
-            val value = rank?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: "d"
+            val value = rank?.takeIf { it.isNotEmpty() } ?: "d"
             return "Maimai/object-score-${value}2.png"
         }
 
-        fun typeFile(type: String?): String? = when (type?.uppercase(Locale.ROOT)) {
+        fun typeFile(type: String?): String? = when (type) {
             "DX" -> "Maimai/object-type-deluxe.png"
             "SD" -> "Maimai/object-type-standard.png"
             else -> null
@@ -223,12 +219,12 @@ class MaiAssets(private val assets: ImageAssets) {
         }
 
         fun comboIconFile(combo: String?): String {
-            val name = combo?.lowercase(Locale.ROOT)?.let { comboIcons[it] } ?: "clear"
+            val name = comboIcons[combo] ?: "clear"
             return "Maimai/object-icon-combo-$name.png"
         }
 
         fun syncIconFile(sync: String?): String {
-            val name = sync?.lowercase(Locale.ROOT)?.let { syncIcons[it] } ?: "solo"
+            val name = syncIcons[sync] ?: "solo"
             return "Maimai/object-icon-sync-$name.png"
         }
 

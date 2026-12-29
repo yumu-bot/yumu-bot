@@ -44,9 +44,10 @@ internal fun readMaiFindParam(body: Map<String, Any?>): MaiFindService.MaiFindPa
 internal fun readMaiFilterRenderParam(body: Map<String, Any?>): MaiFilterRenderParam {
     return MaiFilterRenderParam(
         user = userValue(body["user"]) ?: MaiBestScore.User(),
-        scores = convertList(body["scores"], MaiScore::class.java),
-        page = intValue(body["page"], 1),
-        maxPage = intValue(body["max_page"], 1),
+        // panel_MI.js reads only score, even though MaiFilterService sends scores.
+        scores = convertList(body["score"], MaiScore::class.java),
+        page = intValue(body["page"], 0),
+        maxPage = intValue(body["max_page"], 0),
         type = stringValue(body["type"]),
     )
 }
@@ -221,6 +222,7 @@ internal fun readMaiSingleChu(body: Map<String, Any?>): ChuBestScoreService.Pane
 }
 
 private fun statsValue(value: Any?): MaiScoreStatsView? {
+    if (value is MaiScoreService.MaiScoreStatistics) return value.toView()
     val map = value as? Map<*, *> ?: return null
     return MaiScoreStatsView(
         count = intValue(map["count"], 0),

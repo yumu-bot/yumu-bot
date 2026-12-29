@@ -3,11 +3,12 @@ package com.now.nowbot.image.component.t
 import com.now.nowbot.image.draw.PanelDraw
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.svg.Svg
+import com.now.nowbot.image.util.Colors
 import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.image.util.PanelColor
 
 object PanelTComponents {
-    fun labelT(iconTitle: String, abbr: String, dataB: String, barProgress: Double, barColor: String, maxWidth: Double, dark: Boolean = false): String {
+    fun labelT(iconTitle: String, abbr: String, dataB: String, barProgress: Double, barColor: String, maxWidth: Double, dark: Boolean = Colors.hex2OKLabBrightness(barColor) <= 0.2): String {
         var svg = "<g id=\"Text_T\"></g>"
         val tooShort = maxWidth - Fonts.poppinsBold.width(iconTitle, 16.0) < 30.0
         val title = Fonts.poppinsBold.cutStringTail(if (tooShort) abbr else iconTitle, 16.0, maxWidth - 20.0 - 10.0)
@@ -23,13 +24,14 @@ object PanelTComponents {
 
     fun pie(cx: Double, cy: Double, radius: Double, start: Double, end: Double, color: String): String {
         if (end <= start) return ""
+        if (end - start > 1.0 - 1e-7 / (2 * Math.PI)) return PanelDraw.circle(cx, cy, radius, color)
         val a0 = start * 2 * Math.PI - Math.PI / 2
         val a1 = end * 2 * Math.PI - Math.PI / 2
         val x0 = cx + radius * Math.cos(a0)
         val y0 = cy + radius * Math.sin(a0)
         val x1 = cx + radius * Math.cos(a1)
         val y1 = cy + radius * Math.sin(a1)
-        val large = if (end - start > 0.5) 1 else 0
+        val large = if (end - start >= 0.5) 1 else 0
         return "<path d=\"M ${Svg.number(cx)},${Svg.number(cy)} L ${Svg.number(x0)},${Svg.number(y0)} A ${Svg.number(radius)},${Svg.number(radius)} 0 $large 1 ${Svg.number(x1)},${Svg.number(y1)} Z\" style=\"fill:${Svg.escape(color)};\"/>"
     }
 }

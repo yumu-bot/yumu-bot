@@ -5,13 +5,12 @@ import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.model.maimai.MaiScore
-import java.util.Locale
 
 object MaiMD {
     fun scoreToCardI3(dist: com.now.nowbot.service.messageServiceImpl.MaiDistributionService.MaiDistScore, assets: ImageAssets): CardI3Data {
         val mai = MaiAssets(assets)
         val score: MaiScore = dist.score
-        val achievementText = String.format(Locale.ROOT, "%.4f", score.achievements)
+        val achievementText = MaiCards.achievementText(score.achievements)
         val fitRating = Math.round(dist.rating.toDouble()).toString()
         val rating = Math.round(score.rating.toDouble()).toString()
         val isUtage = score.difficulty.startsWith("U") || score.level.contains("?")

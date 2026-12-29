@@ -17,7 +17,7 @@ internal object ViewSupport {
             if (duration <= 0) continue
 
             val bpm = current.bpm ?: continue
-            if (bpm < 0.1 || bpm > 10000) continue
+            if (bpm !in 0.1..10000.0) continue
 
             val currentDuration = bpmMap[bpm] ?: 0.0
             bpmMap[Numbers.jsRound(bpm * 100) / 100] = currentDuration + duration
@@ -73,6 +73,8 @@ internal object ViewSupport {
     fun key(x: Int, totalKey: Int): Int {
         return max(min(x * totalKey / 512, totalKey - 1), 0)
     }
+
+    fun svOrDefault(sv: Double?): Double = sv?.takeUnless { it == 0.0 || it.isNaN() } ?: 1.0
 
     fun svX(sv: Double, center: Double, maxSv: Double, minSv: Double): Double {
         return if (sv >= 1.0) {

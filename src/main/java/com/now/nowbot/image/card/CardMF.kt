@@ -18,7 +18,7 @@ object CardMF {
         val mai = MaiAssets(assets)
 
         val titleText = song.info.title
-        val hasAlias = !song.alias.isNullOrBlank()
+        val hasAlias = Texts.isNotBlank(song.alias)
         val left1Text = if (hasAlias) song.alias.orEmpty() else song.info.artist
         val left2Text = if (hasAlias) song.info.artist else ""
 
@@ -60,7 +60,7 @@ object CardMF {
         )
         val sid = MaiDraw.labelA8(song.songID, null, null, "#1c1719")
 
-        val baseColor = song.info.versionColor.takeIf { it.isNotBlank() } ?: "none"
+        val baseColor = song.info.versionColor
         val base = Svg.rect(0.0, 0.0, 445.0, 210.0, 20.0, baseColor, 0.3) +
             Svg.rect(0.0, 0.0, 445.0, 175.0, 20.0, "#382E32", 1.0)
 
@@ -93,17 +93,17 @@ object CardMF {
             append(Svg.image(0.0, 0.0, 175.0, 175.0, cover.orEmpty(), 1.0))
             append("</g></g>")
             append("<g id=\"Text_CMF\">")
-            append(title)
-            append(left1)
             append(left2)
+            append(left1)
+            append(title)
             append("</g>")
             append("<g id=\"Label_CMF\">")
-            append(Svg.group(15.0, 175.0, difficulty))
-            append(Svg.group(183.0, 114.0, genre.svg))
-            append(Svg.group(183.0, 144.0, bpm.svg))
-            append(Svg.group(445.0 - sid.width - 10.0, 144.0, sid.svg))
-            append(Svg.image(5.0, 5.0, 60.0, 40.0, type.orEmpty(), 1.0))
             append(Svg.image(80.0, 128.0, 90.0, 45.0, version.orEmpty(), 1.0))
+            append(Svg.image(5.0, 5.0, 60.0, 40.0, type.orEmpty(), 1.0))
+            append(Svg.group(445.0 - sid.width - 10.0, 144.0, sid.svg))
+            append(Svg.group(183.0, 144.0, bpm.svg))
+            append(Svg.group(183.0, 114.0, genre.svg))
+            append(Svg.group(15.0, 175.0, difficulty))
             append("</g>")
         }
     }
@@ -130,7 +130,7 @@ object CardMF {
                     Svg.number(ds),
                     null,
                     true,
-                    difficultyColors.getOrElse(index) { difficultyColors.last() },
+                    difficultyColors.getOrNull(index),
                     isHighlight,
                 )
             }

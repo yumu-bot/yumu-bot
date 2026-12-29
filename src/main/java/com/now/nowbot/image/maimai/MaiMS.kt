@@ -13,7 +13,6 @@ import com.now.nowbot.image.util.Texts
 import com.now.nowbot.model.maimai.MaiBestScore
 import com.now.nowbot.model.maimai.MaiScore
 import com.now.nowbot.model.maimai.MaiSong
-import java.util.Locale
 import kotlin.math.max
 
 object MaiMS {
@@ -40,11 +39,11 @@ object MaiMS {
         return CardA2Data(
             background = background,
             mapStatus = "",
-            title1 = song.info.title.ifBlank { "-" },
-            title2 = song.info.artist.ifBlank { "-" },
+            title1 = song.info.title.ifEmpty { "-" },
+            title2 = song.info.artist.ifEmpty { "-" },
             title3 = "",
             left1 = song.alias.orEmpty(),
-            left2 = versionText.ifBlank { "-" },
+            left2 = versionText.ifEmpty { "-" },
             left3 = MaiAssets.category(song.info.genre),
             right1 = if (song.info.bpm != 0) "BPM ${song.info.bpm}" else "",
             right2 = "songID:",
@@ -70,7 +69,7 @@ object MaiMS {
         val comboIcon = mai.comboIcon(score?.combo)
         val syncIcon = mai.syncIcon(score?.sync)
         val rankImage = if (hasScore) mai.rankImage(rank) else null
-        val achievementsText = String.format(Locale.ROOT, "%.4f", achievements)
+        val achievementsText = MaiCards.achievementText(achievements)
         val mainB = if (hasScore) achievementsText.dropLast(3) else "-"
         val mainM = if (hasScore) achievementsText.takeLast(3) else ""
         val mainL = if (hasScore) "%" else ""
@@ -81,7 +80,7 @@ object MaiMS {
             "[$maxRating]"
         }
 
-        val div = (score?.score ?: 0).toDouble() / ((score?.max ?: 1).toDouble()) / double
+        val div = (score?.score ?: 0).toDouble() / (score?.max?.takeUnless { it == 0 } ?: 1) / double
         val progress = progress(div, rating, maxRating)
 
         return CardMSData(
@@ -97,7 +96,7 @@ object MaiMS {
             label2 = Svg.number(difficulty),
             label2Colors = diffColors,
             left = "Charter:",
-            right = song.charts.getOrNull(index)?.charter ?: "-",
+            right = song.charts.getOrNull(index)?.charter.orEmpty().ifEmpty { "-" },
             title = "Achievements",
             mainB = mainB,
             mainM = mainM,
@@ -180,8 +179,8 @@ object MaiMS {
         val hold = notes.getOrElse(1) { 0 }
         val slide = notes.getOrElse(2) { 0 }
         val touch = notes.getOrElse(3) { 0 }
-        val breakNote = notes.getOrElse(4) { 0 }
-        val baseScoreSum = (tap + 2 * hold + 3 * slide + 5 * breakNote + touch).takeIf { it != 0 } ?: -1
+        val breakNote = notes.getOrNull(4)?.toDouble() ?: Double.NaN
+        val baseScoreSum = (tap + 2 * hold + 3 * slide + 5 * breakNote + touch).takeIf { it.isFinite() && it != 0.0 } ?: -1.0
         val double = if (doubleCabinet) 2 else 1
 
         val equivalentText = when {
@@ -202,7 +201,7 @@ object MaiMS {
         val holdCount = Fonts.poppinsBold.textPath(hold, 37.0 + 54, 72.0, 14.0, "center baseline", "#fff")
         val slideCount = Fonts.poppinsBold.textPath(slide, 37.0 + 108, 72.0, 14.0, "center baseline", "#fff")
         val touchCount = Fonts.poppinsBold.textPath(touch, 37.0 + 162, 72.0, 14.0, "center baseline", "#fff")
-        val breakCount = Fonts.poppinsBold.textPath(breakNote, 37.0 + 216, 72.0, 14.0, "center baseline", "#fff")
+        val breakCount = Fonts.poppinsBold.textPath(notes.getOrElse(4) { 0 }, 37.0 + 216, 72.0, 14.0, "center baseline", "#fff")
 
         val s3pLoss = Fonts.poppinsBold.textPath(
             "<" + approximateGreat((1.01 - 0.98) * baseScoreSum / 0.2),
@@ -287,29 +286,31 @@ object MaiMS {
             append(Svg.image(35.0 + Math.round(Fonts.poppinsBold.width(break2000Text, 14.0)) + 30.0, 175.0, 47.0, 25.0, mai.local("Maimai/object-note-tap-great.png").orEmpty()))
             append("</g>")
             append("<g id=\"Text_LG1\">")
-            append(title)
-            append(equivalent)
-            append(tapCount)
-            append(holdCount)
-            append(slideCount)
-            append(touchCount)
-            append(breakCount)
-            append(s3pLoss)
-            append(s3Loss)
-            append(s2pLoss)
-            append(s2Loss)
-            append(spLoss)
-            append(break2550)
             append(break2000)
+            append(break2550)
+            append(spLoss)
+            append(s2Loss)
+            append(s2pLoss)
+            append(s3Loss)
+            append(s3pLoss)
+            append(breakCount)
+            append(touchCount)
+            append(slideCount)
+            append(holdCount)
+            append(tapCount)
+            append(equivalent)
+            append(title)
             append("</g>")
         }
     }
 
     private fun noteIcon(mai: MaiAssets, name: String): String? = mai.local("Maimai/object-note-$name.png")
 
-    private fun approximateGreat(score: Double, level: Int = 1): String = Numbers.floor(kotlin.math.abs(score), level)
+    private fun approximateGreat(score: Double, level: Int = 1): String =
+        if (score.isNaN()) "" else Numbers.floor(kotlin.math.abs(score), level)
 
     private fun judgeScore(score: Double): String {
+        if (score.isNaN()) return ""
         val sign = if (score > 0) "+" else if (score < 0) "-" else ""
         val parts = Numbers.floorParts(kotlin.math.abs(score), 4)
         return sign + parts.integer + parts.decimal

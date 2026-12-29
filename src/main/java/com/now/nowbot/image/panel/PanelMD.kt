@@ -60,15 +60,15 @@ object PanelMD {
 
         val standardBodies = standard.mapIndexed { index, card ->
             Svg.group(40.0 + 372.0 * (index % 5), 330.0 + 150.0 * (index / 5), card)
-        }.joinToString("\n")
+        }
         val deluxeBodies = deluxe.mapIndexed { index, card ->
             Svg.group(
                 40.0 + 372.0 * (index % 5),
                 330.0 + 150.0 * (index / 5) + standardHeight + deluxeOffset,
                 card,
             )
-        }.joinToString("\n")
-        svg = Svg.setText(svg, standardBodies + "\n" + deluxeBodies, MARK_CARD_I)
+        }
+        svg = Svg.setTexts(svg, standardBodies + deluxeBodies, MARK_CARD_I)
 
         val cardA1 = MaiCardA1.render(param.user, param.rating, param.count, param.size, assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)

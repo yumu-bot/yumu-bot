@@ -7,6 +7,7 @@ import com.now.nowbot.image.component.IM1Data
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.PanelDraw
 import com.now.nowbot.image.draw.Templates
+import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.draw.mapBackground
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.svg.Svg
@@ -99,7 +100,8 @@ object PanelN {
 
         svg = Svg.setText(svg, bPanelName("Nomination (!ymn)", "N"), MARK_INDEX)
 
-        val cardA2 = cardA2(set, assets)
+        val cover = assets.mapBackground(set, "cover")
+        val cardA2 = cardA2(set, cover, assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA2), MARK_BEATMAP_A2)
 
         val host = set.creatorData
@@ -145,7 +147,7 @@ object PanelN {
             .plus(" // ( ) Suggestion: ${more.suggestCount}")
             .plus(" // (*) Praise: ${more.praiseCount}")
             .plus(" // Pack: $pack")
-            .plus(" // User Rating: ${Numbers.floor(set.rating, 1)}")
+            .plus(" // User Rating: ${Numbers.floor(set.rating.toString().toDouble(), 1)}")
         svg = Svg.setText(svg, Fonts.torus.textPath(statStr, 1570.0, 645.0, 18.0, "right baseline", "#aaa"), MARK_DISCUSSION)
 
         svg = Svg.setText(svg, tagPanel(more.tags, 60.0, 940.0), MARK_TAG)
@@ -161,16 +163,16 @@ object PanelN {
 
         svg = Svg.setText(
             svg,
-            assets.mapBackground(set, "cover")?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },
+            cover?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },
             MARK_BANNER,
         )
         return svg
     }
 
-    private fun cardA2(set: Beatmapset, assets: ImageAssets): String {
+    private fun cardA2(set: Beatmapset, cover: String?, assets: ImageAssets): String {
         val playCount = Numbers.floorParts(set.playCount, 2)
         val data = CardA2Data(
-            background = assets.mapBackground(set, "cover"),
+            background = cover,
             mapStatus = set.status,
             title1 = set.titleUnicode,
             title2 = set.artistUnicode,
@@ -332,8 +334,8 @@ object PanelN {
     }
 
     private fun genrePanel(set: Beatmapset, assets: ImageAssets): String {
-        val genre = genreName(set.genre?.id)
-        val language = languageName(set.language?.id)
+        val genre = BeatmapCategories.genreName(set.genre?.id)
+        val language = BeatmapCategories.languageName(set.language?.id)
         return labelN6(1625.0, 940.0, "genre", genre, assets) + labelN6(1745.0, 940.0, "language", language, assets)
     }
 
@@ -418,7 +420,7 @@ object PanelN {
         val commentColor = if (type == "resolved") "#888" else "#fff"
         val comment = renderMessage(46.0, 34.0, 18.0, lines, row, commentColor)
 
-        val diffSource = if (post.canBeResolved) (post.difficulty ?: "General") else ""
+        val diffSource = if (post.canBeResolved) post.difficulty.orEmpty().ifEmpty { "General" } else ""
         val diffStr = Fonts.torus.cutStringTail(diffSource, 18.0, max(maxWidth - 46 - 30 - nameLength, 0.0), true)
         val diff = Fonts.torus.textPath(diffStr, 46.0 + 30 + nameLength, 14.0, 14.0, "left baseline", "#fff")
         val typeImage = assets.local("object-type-$type.png")
@@ -569,6 +571,7 @@ object PanelN {
         var column = 1
         var labelMaxWidth = 0.0
 
+        val prefetched = discussion.take(if (maxRow == 1) 6 else 14).map { it.userID }.toSet()
         for (detail in discussion) {
             val user = users.firstOrNull { it.userID == detail.userID }
             val remainHeight = maxHeight - sumY
@@ -578,7 +581,8 @@ object PanelN {
             val targetWidth = Numbers.clampToInteger(remainingWidth, availableWidth, 0.0)
             val split = splitMessage(detail.post?.message.orEmpty(), 18.0, targetWidth, remainRow)
             labelMaxWidth = max(labelMaxWidth, split.fontWidth + 46 + 15)
-            out.append(labelN2(user, userAvatar(assets, user), detail, sumX, sumY, labelMaxWidth, split.lines, remainRow, assets))
+            val avatar = if (user != null && user.userID in prefetched) assets.avatar(null, user.userID) else userAvatar(assets, user)
+            out.append(labelN2(user, avatar, detail, sumX, sumY, labelMaxWidth, split.lines, remainRow, assets))
             sumY += if (split.row <= 2) 35 + 15 * split.row else 25 + 20 * split.row
             if (sumY >= maxHeight - 40) {
                 sumX += labelMaxWidth + 10
@@ -657,7 +661,15 @@ object PanelN {
         }
     }
 
-    private fun genreName(id: Int?): String {
+    private fun userAvatar(assets: ImageAssets, user: OsuUser?): String? {
+        return assets.avatar(user?.avatarUrl, user?.userID)
+    }
+
+    private data class SplitMessage(val lines: List<String>, val row: Int, val fontWidth: Double)
+}
+
+internal object BeatmapCategories {
+    fun genreName(id: Int?): String {
         return when (id) {
             2 -> "video game"
             3 -> "anime"
@@ -675,7 +687,7 @@ object PanelN {
         }
     }
 
-    private fun languageName(id: Int?): String {
+    fun languageName(id: Int?): String {
         return when (id) {
             2 -> "english"
             3 -> "japanese"
@@ -693,10 +705,4 @@ object PanelN {
             else -> "unspecified"
         }
     }
-
-    private fun userAvatar(assets: ImageAssets, user: OsuUser?): String? {
-        return assets.remote(user?.avatarUrl) ?: assets.local("avatar-guest.png")
-    }
-
-    private data class SplitMessage(val lines: List<String>, val row: Int, val fontWidth: Double)
 }

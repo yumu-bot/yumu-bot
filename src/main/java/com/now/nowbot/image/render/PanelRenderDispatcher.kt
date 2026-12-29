@@ -41,7 +41,9 @@ import com.now.nowbot.image.panel.PanelD3Param
 import com.now.nowbot.image.panel.PanelDParam
 import com.now.nowbot.image.panel.PanelE10
 import com.now.nowbot.image.panel.PanelE5
+import com.now.nowbot.image.panel.PanelE6
 import com.now.nowbot.image.panel.PanelE7
+import com.now.nowbot.image.panel.PanelEta
 import com.now.nowbot.image.panel.PanelF
 import com.now.nowbot.image.panel.PanelF3
 import com.now.nowbot.image.panel.PanelF4
@@ -50,6 +52,7 @@ import com.now.nowbot.image.panel.PanelJ
 import com.now.nowbot.image.panel.PanelJ2
 import com.now.nowbot.image.panel.PanelK
 import com.now.nowbot.image.panel.PanelKData
+import com.now.nowbot.image.panel.PanelM
 import com.now.nowbot.image.panel.PanelM2
 import com.now.nowbot.image.panel.PanelMV
 import com.now.nowbot.image.panel.PanelN
@@ -322,6 +325,8 @@ class PanelRenderDispatcher(
                 renderWith(policy.defaultFormat) { assets -> PanelE5.render(param, assets, matchId) }
             }
 
+            "E6" -> renderWith(policy.defaultFormat) { PanelE6.render(payloadMap(payload, key), it) }
+
             "E7" -> {
                 val param = payloadTyped<PanelE7Param>(payload, key)
                 renderWith(policy.defaultFormat) { assets -> PanelE7.render(param, assets) }
@@ -387,6 +392,8 @@ class PanelRenderDispatcher(
                 renderWith(policy.defaultFormat) { assets -> PanelK.toSvg(data, assets) }
             }
 
+            "M" -> renderWith(policy.defaultFormat) { PanelM.render(payloadMap(payload, key), it) }
+
             "M2" -> {
                 val body = payloadMap(payload, key)
                 renderWith(policy.defaultFormat) { assets -> PanelM2.render(body, assets) }
@@ -449,22 +456,17 @@ class PanelRenderDispatcher(
                 }
             }
 
-            "V" -> {
+            "V", "V2" -> {
                 val param = payloadTyped<ViewParam>(payload, key)
-                val text = beatmapApiService.getBeatmapFileString(param.beatmap.beatmapID)
+                val text = param.source ?: beatmapApiService.getBeatmapFileString(
+                    param.beatmap.beatmapID, noSave = !param.beatmap.hasLeaderBoard,
+                )
                     ?.takeIf { it.isNotBlank() }
-                    ?: throw IllegalStateException("V 无法获取 .osu 原文: beatmapID=${param.beatmap.beatmapID}")
+                    ?: throw IllegalStateException("$key 无法获取 .osu 原文: beatmapID=${param.beatmap.beatmapID}")
                 val source = ViewSource.fromText(text, param.mode)
-                renderWith(policy.advancedFormat) { assets -> PanelV.toSvg(param, source, assets) }
-            }
-
-            "V2" -> {
-                val param = payloadTyped<ViewParam>(payload, key)
-                val text = beatmapApiService.getBeatmapFileString(param.beatmap.beatmapID)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: throw IllegalStateException("V2 无法获取 .osu 原文: beatmapID=${param.beatmap.beatmapID}")
-                val source = ViewSource.fromText(text, param.mode)
-                renderWith(policy.advancedFormat) { assets -> PanelV2.toSvg(param, source, assets) }
+                renderWith(policy.advancedFormat) { assets ->
+                    if (key == "V2") PanelV2.toSvg(param, source, assets) else PanelV.toSvg(param, source, assets)
+                }
             }
 
             "W" -> {
@@ -488,6 +490,8 @@ class PanelRenderDispatcher(
                 val lines = alphaLines(payload, key)
                 renderWith(policy.defaultFormat) { PanelAlpha.toSvg(lines) }
             }
+
+            "BETA" -> throw UnsupportedOperationException("Beta 无法渲染: 源面板缺少 PP 数据 ppData.attr.stars")
 
             "GAMMA" -> renderWith(policy.defaultFormat) { assets ->
                 when (payload) {
@@ -552,6 +556,10 @@ class PanelRenderDispatcher(
                         user, context.lease, context.remoteImageSource, htmlRenderer, policy.defaultFormat,
                     )
                 }
+            }
+
+            "ETA1", "ETA2", "ETA3", "ETA4" -> renderWith(policy.defaultFormat) { assets ->
+                PanelEta(payloadMap(payload, key), assets).render(key)
             }
 
             "THETA" -> {
