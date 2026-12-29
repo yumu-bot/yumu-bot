@@ -211,7 +211,10 @@ object Colors {
         return 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
     }
 
-    fun changeHexOKLabLightnessProgressive(hex: String, difference: Double): String {
+    fun changeHexOKLabLightnessProgressive(hex: String, difference: Double): String =
+        changeHexOKLabLightness(hex, difference, progressive = true)
+
+    fun changeHexOKLabLightness(hex: String, difference: Double, progressive: Boolean = false): String {
         val (red, green, blue) = hex2rgbArray(hex).map { it / 255.0 }
         val r = linear(red)
         val g = linear(green)
@@ -226,13 +229,13 @@ object Colors {
         val bValue = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
 
         var adjusted = difference
-        if (difference > 0) {
+        if (progressive && difference > 0) {
             if (originalL < 0.15) {
                 adjusted *= 1.0 + ((0.15 - originalL) / 0.15).pow(2) * 0.8
             } else if (originalL > 0.6) {
                 adjusted *= (1.0 - originalL) / 0.4
             }
-        } else if (difference < 0) {
+        } else if (progressive && difference < 0) {
             if (originalL > 0.85) {
                 adjusted *= 1.0 + ((originalL - 0.85) / 0.15).pow(2) * 0.8
             } else if (originalL < 0.4) {

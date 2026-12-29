@@ -150,8 +150,7 @@ object PanelE5 {
         val requestTime = "score time: $scoreTime ($deltaTime) // request time: ${TimeFormat.nowTimestamp()}"
 
         if (panel == "MR") {
-            require(matchId != null) { "MR 面板需要显式传入 matchId" }
-            val extra = "matchID: $matchId // request time: ${TimeFormat.nowTimestamp()}"
+            val extra = "matchID: ${matchId ?: 0} // request time: ${TimeFormat.nowTimestamp()}"
             return panelNameSvg("Match Recent Score (!ymmr)", "MR", extra)
         }
 
@@ -162,6 +161,7 @@ object PanelE5 {
             "S" -> "Score (!yms)" to "S"
             "L" -> "Leader Board (!yml)" to "L"
             "T" -> "Today Bests (!ymt)" to "T"
+            "VS" -> "Versus Score (!ymvs)" to "VS"
             else -> "Excellent Score (!ymp / !ymr / !yms)" to "S"
         }
         return panelNameSvg(title, sign, best + positionInfo + requestTime)

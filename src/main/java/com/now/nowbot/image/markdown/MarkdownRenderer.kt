@@ -3,6 +3,7 @@ package com.now.nowbot.image.markdown
 import com.microsoft.playwright.options.ScreenshotType
 import com.now.nowbot.browser.HtmlRenderer
 import com.now.nowbot.browser.ScreenshotOptions
+import com.now.nowbot.browser.ViewportFit
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
@@ -34,8 +35,8 @@ class MarkdownRenderer(
         assetRoot: Path? = null,
     ): MarkdownRenderResult {
         val root = controlledRoot(assetRoot)
-        val renderWidth = dimension(width, DEFAULT_WIDTH)
-        val renderHeight = dimension(height, DEFAULT_HEIGHT)
+        val renderWidth = dimension(width, 1080)
+        val renderHeight = dimension(height, 3840)
         val lease = resourceService.lease()
         try {
             val report = RenderReport()
@@ -66,15 +67,15 @@ class MarkdownRenderer(
             if (report.missing.isNotEmpty()) {
                 log.warn("Markdown 素材缺失: {} 项", report.missing.size)
             }
-            val html = MarkdownHtml.build(rewritten, renderWidth, renderHeight) { name ->
+            val html = MarkdownHtml.build(rewritten) { name ->
                 lease.register(MarkdownAssets.font(name), "font/ttf").url
             }
             val png = htmlRenderer.render(
                 html,
                 ScreenshotOptions(
                     width = renderWidth,
-                    height = 1,
-                    fullPage = true,
+                    height = renderHeight,
+                    viewportFit = ViewportFit.BODY,
                     format = ScreenshotType.PNG,
                     allowedResourceUrls = lease.resourceUrls(),
                 ),
@@ -112,8 +113,6 @@ class MarkdownRenderer(
         if (value < 1) fallback else value.coerceAtMost(MAX_DIMENSION)
 
     private companion object {
-        private const val DEFAULT_WIDTH = 1840
-        private const val DEFAULT_HEIGHT = 600
         private const val MAX_DIMENSION = 16384
     }
 }

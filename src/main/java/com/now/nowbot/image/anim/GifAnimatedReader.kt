@@ -15,8 +15,9 @@ object GifAnimatedReader {
         if (frames.isEmpty()) throw IllegalArgumentException("GIF 没有帧")
         if (frames.size > MAX_FRAMES) throw IllegalArgumentException("GIF 帧数超出上限: ${frames.size}")
 
-        val width = data.width.takeIf { it > 0 } ?: frames.first().image.width
-        val height = data.height.takeIf { it > 0 } ?: frames.first().image.height
+        // GifDecoderJava 返回首帧尺寸, 局部首帧不一定覆盖整个逻辑画布.
+        val width = (bytes[6].toInt() and 0xFF) or ((bytes[7].toInt() and 0xFF) shl 8)
+        val height = (bytes[8].toInt() and 0xFF) or ((bytes[9].toInt() and 0xFF) shl 8)
         if (width !in 1..MAX_DIMENSION || height !in 1..MAX_DIMENSION) {
             throw IllegalArgumentException("GIF 画布尺寸超出上限: ${width}x$height")
         }

@@ -3,7 +3,6 @@ package com.now.nowbot.image.panel
 import com.now.nowbot.image.card.CardA2
 import com.now.nowbot.image.card.CardC
 import com.now.nowbot.image.draw.ImageAssets
-import com.now.nowbot.image.draw.mapBackground
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.resource.RenderResourceLease
@@ -17,7 +16,6 @@ import com.now.nowbot.image.scorelist.renderScoreList
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.TimeFormat
 import com.now.nowbot.model.match.MatchRating
-import com.now.nowbot.model.osu.Beatmapset
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
@@ -38,9 +36,8 @@ object PanelC {
         val requestTime = "$skipText${ignoreText}match time: ${matchDuration(rating)} // request time: ${TimeFormat.nowTimestamp()}"
         val banner = ScoreListImages.randomBanner(assets)
 
-        val firstSet = firstBeatmapset(rating)
-        val background = assets.mapBackground(firstSet, "list@2x")
-        val statA2 = CardA2.render(ScoreListGenerate.matchRating2CardA2(rating, assets, background), assets)
+        val avatars = ScoreListGenerate.ratingAvatars(rating.match.players, assets)
+        val statA2 = CardA2.render(ScoreListGenerate.matchRating2CardA2(rating, assets), assets)
 
         val red = rating.playerDataList.filter { it.team == "red" }
         val blue = rating.playerDataList.filter { it.team == "blue" }
@@ -52,10 +49,10 @@ object PanelC {
 
         if (rating.isTeamVs) {
             red.forEachIndexed { index, player ->
-                cards += playerCard(player, true, assets, index + 1, 1, 2)
+                cards += playerCard(player, true, assets, avatars, index + 1, 1, 2)
             }
             blue.forEachIndexed { index, player ->
-                cards += playerCard(player, true, assets, index + 1, 2, 2)
+                cards += playerCard(player, true, assets, avatars, index + 1, 2, 2)
             }
         } else {
             val noneRow = floor(none.size.toDouble() / 2).toInt() + 1
@@ -63,12 +60,12 @@ object PanelC {
             var index = 0
             while (index < none.size) {
                 for (column in 0..1) {
-                    cards += playerCard(none[index + column], false, assets, vsRow + index / 2 + 1, column + 1, 2)
+                    cards += playerCard(none[index + column], false, assets, avatars, vsRow + index / 2 + 1, column + 1, 2)
                 }
                 index += 2
             }
             if (luckyDog != null) {
-                cards += playerCard(luckyDog, false, assets, vsRow + noneRow, 1, 1)
+                cards += playerCard(luckyDog, false, assets, avatars, vsRow + noneRow, 1, 1)
             }
         }
 
@@ -76,7 +73,7 @@ object PanelC {
         var svg = ScoreListLayout.panelC(panelHeight, panelHeight - 290)
         svg = Svg.setText(
             svg,
-            ScoreListLayout.panelName("Yumu Rating v3.5 (!ymra)", "RA", requestTime),
+            ScoreListLayout.panelName("Yumu Rating v4.0 (!ymra)", "RA", requestTime),
             ScoreListLayout.MARK_INDEX,
         )
         svg = Svg.setText(
@@ -102,6 +99,7 @@ object PanelC {
         player: MatchRating.PlayerData,
         isTeamVs: Boolean,
         assets: ImageAssets,
+        avatars: Map<Long, String?>,
         row: Int,
         column: Int,
         maxColumn: Int,
@@ -109,25 +107,17 @@ object PanelC {
         val xBase = if (maxColumn == 2) 40.0 else 510.0
         val x = xBase + 940.0 * (column - 1)
         val y = 330.0 + 150.0 * (row - 1)
-        val card = ScoreListGenerate.matchPlayer2CardC(player, isTeamVs, assets)
+        val card = ScoreListGenerate.matchPlayer2CardC(player, isTeamVs, assets, avatar = avatars[player.player.userID])
         return Svg.group(x, y, CardC.render(card, assets))
     }
 
-    private fun firstBeatmapset(rating: MatchRating): Beatmapset? {
-        return rating.match.events
-            .mapNotNull { it.round }
-            .firstOrNull { it.beatmapID != 0L }
-            ?.beatmap
-            ?.beatmapset
-    }
-
-    private fun matchDuration(rating: MatchRating): String {
+    internal fun matchDuration(rating: MatchRating): String {
         val match = rating.match
-        val start = match.startTime.atZoneSameInstant(ZONE).format(DATE_TIME)
-        if (!match.isMatchEnd) return "$start - in progress"
-        val endTime = match.endTime
-        if (endTime == null) return "$start - in progress"
-        val end = endTime.atZoneSameInstant(ZONE).format(TIME)
-        return "$start - $end (${TimeFormat.difference(endTime, 0)})"
+        val start = match.startTime.plusHours(8).format(DATE_TIME)
+        val endTime = match.endTime ?: return "$start - in progress"
+        val end = endTime.plusHours(8).format(TIME)
+        // JS 的 moment(end, true) 按 ISO 时区解析, 但比较基准仍减去 8 小时.
+        val delta = TimeFormat.difference(endTime.withOffsetSameInstant(ZONE))
+        return "$start - $end ($delta)"
     }
 }

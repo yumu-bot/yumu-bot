@@ -2,8 +2,8 @@ package com.now.nowbot.image.panel
 
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.PanelDraw
-import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.draw.Templates
+import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.draw.mapBackground
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.svg.Svg
@@ -13,11 +13,8 @@ import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.image.util.Rankings
 import com.now.nowbot.image.util.TimeFormat
 import com.now.nowbot.image.util.duration
-import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.OsuUser
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 
 data class GammaViewData(
     val background: String? = null,
@@ -51,9 +48,16 @@ object PanelGamma {
     private const val MARK_AVATAR = "<g style=\"clip-path: url(#clippath-PGamma-MC);\">"
     private const val MARK_HEXAGON = "<g id=\"HexagonChart\">"
     private const val MARK_INDEX = "<g id=\"Index\">"
+    private val sanityBoundary = listOf(120.0, 100.0, 95.0, 90.0, 80.0, 70.0, 60.0, 0.0)
 
     fun toSvg(user: OsuUser, assets: ImageAssets, profileCard: String? = null, bannerIndex: Int? = null): String {
-        return render(infoData(user, assets, profileCard, bannerIndex), assets)
+        val info = userData(user, assets, profileCard, bannerIndex).copy(
+            down1 = "FAN / ${user.followerCount}",
+            down2 = "UID / ${user.userID}",
+            backgroundColor = "#2a2226",
+            panel = "info",
+        )
+        return render(info, assets)
     }
 
     fun toSvg(score: LazerScore, assets: ImageAssets): String {
@@ -141,32 +145,25 @@ object PanelGamma {
         return svg
     }
 
-    private fun infoData(user: OsuUser, assets: ImageAssets, profileCard: String?, bannerIndex: Int?): GammaViewData {
-        val background = assets.resolveRef(profileCard)
-            ?: assets.remote(user.coverUrl.takeIf { it.isNotBlank() })
-            ?: assets.remote(user.cover?.url)
-            ?: assets.localBanner(bannerIndex)
-        val avatar = assets.remote(user.avatarUrl) ?: assets.local("avatar-guest.png")
-        val join = user.joinDate
-        val date = join?.let { DateTimeFormatter.ofPattern("yyyy-MM-dd").format(it.atZoneSameInstant(ZoneOffset.ofHours(8))) } ?: "Unknown"
-        val difference = if (join != null) " (${TimeFormat.difference(join)})" else ""
-        val country = user.country?.code?.ifBlank { user.countryCode } ?: user.countryCode.ifBlank { "UN" }
+    private fun userData(
+        user: OsuUser?, assets: ImageAssets, profileCard: String? = null, bannerIndex: Int? = null,
+    ): GammaViewData {
+        val join = user?.joinDate?.plusHours(8)
+        val joined = join?.let { "${it.toLocalDate()} (${TimeFormat.difference(it)})" } ?: "Unknown"
+        val country = user?.country?.code.orEmpty().ifEmpty { "UN" }
+        val cover = user?.coverUrl.orEmpty()
         return GammaViewData(
-            background = background,
-            avatar = avatar,
-            mode = user.rankHistory?.mode ?: "osu",
-            left1 = "RANK / #${user.globalRank}",
-            left2 = "$country / #${user.countryRank}",
-            left3 = "JOIN / $date$difference",
-            down1 = "FAN / ${user.followerCount}",
-            down2 = "UID / ${user.userID}",
-            center0b = Numbers.jsRound(user.pp).toLong().toString(),
+            background = assets.resolveRef(profileCard) ?: assets.resolveRef(cover)
+                ?: if (cover.startsWith("http")) assets.localBanner(bannerIndex) else null,
+            avatar = user?.avatarUrl?.takeIf { it.isNotEmpty() }?.let { assets.avatar(it) },
+            mode = user?.rankHistory?.mode.orEmpty().ifEmpty { "osu" },
+            left1 = "RANK / #${user?.globalRank ?: 0}",
+            left2 = "$country / #${user?.countryRank ?: 0}",
+            left3 = "JOIN / $joined",
+            center0b = Numbers.jsRound(user?.pp ?: 0.0).toLong().toString(),
             center0m = "PP",
-            center1b = user.username,
-            center1m = "",
-            center2 = "${Numbers.floor(user.accuracy, 2)}% // Lv.${user.levelCurrent}",
-            backgroundColor = "#2a2226",
-            panel = "info",
+            center1b = user?.username.orEmpty().ifEmpty { "Unknown" },
+            center2 = "${Numbers.floor(user?.accuracy ?: 0.0, 2)}% // Lv.${user?.levelCurrent ?: 0}",
         )
     }
 
@@ -176,7 +173,7 @@ object PanelGamma {
         val modStr = if (mods.isEmpty()) "" else " +" + mods.joinToString(", ") { it.acronym }
         val star = Numbers.floorParts(score.beatmap.starRating, 2)
         return GammaViewData(
-            background = assets.local("object-score-backimage-${score.rank}.webp"),
+            background = assets.local("object-score-backimage-${score.lazerRank}.webp"),
             avatar = assets.mapBackground(score, "list@2x"),
             mode = score.mode.shortName,
             left1 = score.beatmapset.title,
@@ -188,7 +185,7 @@ object PanelGamma {
             center0m = star.decimal + "*",
             center1b = Numbers.jsRound(score.pp).toLong().toString(),
             center1m = "PP",
-            center2 = "${Numbers.floor(score.accuracy * 100, 2)}% // ${score.maxCombo}x // ${score.rank}$modStr",
+            center2 = "${Numbers.floor(score.lazerAccuracy * 100, 2)}% // ${score.maxCombo}x // ${score.lazerRank}$modStr",
             backgroundColor = "#2a2226",
             panel = "score",
         )
@@ -202,26 +199,16 @@ object PanelGamma {
             else -> null
         }
         val my = data["my"] as? Map<*, *>
-        val sanity = ((my?.get("SAN") as? Number)?.toDouble() ?: 1.2) * 100
+        val sanity = ((my?.get("SAN") as? Number)?.toDouble()?.takeUnless { it == 0.0 || it.isNaN() } ?: 1.2) * 100
         val sanityRank = Rankings.getRankFromValue(
             sanity,
-            listOf(120.0, 100.0, 95.0, 90.0, 80.0, 70.0, 60.0, 0.0),
+            sanityBoundary,
             listOf("?", "++", "+", "-", "--", "!?", "!", "!!", "X"),
         )
-        val sanityColorRank = Rankings.getRankFromValue(sanity)
+        val sanityColorRank = Rankings.getRankFromValue(sanity, sanityBoundary)
         val sanityColor = Colors.getRankColor(sanityColorRank)
-        val join = user?.joinDate
-        val date = join?.let { DateTimeFormatter.ofPattern("yyyy-MM-dd").format(it.atZoneSameInstant(ZoneOffset.ofHours(8))) } ?: "Unknown"
-        val difference = if (join != null) " (${TimeFormat.difference(join)})" else ""
-        val country = user?.country?.code?.ifBlank { user.countryCode } ?: user?.countryCode?.ifBlank { "UN" } ?: "UN"
 
-        return GammaViewData(
-            background = user?.coverUrl?.takeIf { it.isNotBlank() }?.let { assets.remote(it) } ?: assets.localBanner(null),
-            avatar = user?.avatarUrl?.let { assets.remote(it) } ?: assets.local("avatar-guest.png"),
-            mode = user?.rankHistory?.mode ?: "osu",
-            left1 = "RANK / #${user?.globalRank ?: 0}",
-            left2 = "$country / #${user?.countryRank ?: 0}",
-            left3 = "JOIN / $date$difference",
+        return userData(user, assets).copy(
             downLeft1 = "SANITY",
             downLeft2 = Numbers.jsRound(sanity).toLong().toString(),
             downLeft3 = sanityRank,
@@ -229,11 +216,6 @@ object PanelGamma {
             downRight1 = "PC / ${user?.playCount ?: 0}",
             downRight2 = "TTH / ${user?.totalHits ?: 0}",
             downRight3 = "PT / ${TimeFormat.duration((user?.playTime ?: 0).toDouble(), true)}",
-            center0b = Numbers.jsRound(user?.pp ?: 0.0).toLong().toString(),
-            center0m = "PP",
-            center1b = user?.username ?: "Unknown",
-            center1m = "",
-            center2 = "${Numbers.floor(user?.accuracy ?: 0.0, 2)}% // Lv.${user?.levelCurrent ?: 0}",
             backgroundColor = sanityColor,
             panel = "sanity",
         )

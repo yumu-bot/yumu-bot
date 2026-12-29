@@ -10,14 +10,13 @@ object MascotAssets {
     private val TRANSPARENT_COUNTS = intArrayOf(2, 1, 0, 0, 1, 0, 0, 1, 0, 1)
 
     fun name(mode: String): String {
+        val taiko = weighted(1..6)
+        val mania = weighted(8..9)
         return when (mode.lowercase()) {
             "osu" -> "pippi"
-            "taiko" -> {
-                val pick = weighted(1..6, 1..6)
-                listOf("Mocha", "Aiko", "Alisa", "Chirou", "Tama", "Taikonator")[pick - 1]
-            }
+            "taiko" -> listOf("Mocha", "Aiko", "Alisa", "Chirou", "Tama", "Taikonator")[taiko - 1]
             "fruits", "catch" -> "Yuzu"
-            "mania" -> if (ThreadLocalRandom.current().nextBoolean()) "Mani" else "Mari"
+            "mania" -> if (mania == 8) "Mani" else "Mari"
             else -> "pippi"
         }
     }
@@ -102,7 +101,7 @@ object MascotAssets {
         "Yuzu" to listOf(35, 35, 20, 20, 0),
     )
 
-    private fun weighted(range: IntRange, weights: IntRange): Int {
+    private fun weighted(range: IntRange): Int {
         val total = range.sumOf { COUNTS[it] }
         var value = ThreadLocalRandom.current().nextInt(1, total + 1)
         for (index in range) {

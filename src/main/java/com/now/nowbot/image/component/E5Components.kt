@@ -10,8 +10,8 @@ import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.ColorArray
 import com.now.nowbot.image.util.Colors
 import com.now.nowbot.image.util.GameModes
+import com.now.nowbot.image.util.NumberParts
 import com.now.nowbot.image.util.Numbers
-import com.now.nowbot.image.util.Texts
 import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.Beatmapset
 import com.now.nowbot.model.osu.LazerMod
@@ -136,9 +136,10 @@ object E2Component {
 object E3Component {
     private const val MARK_LABELS = "<g id=\"Labels_OE3\">"
 
-    fun render(score: LazerScore, original: Map<String, Any>, assets: ImageAssets): String {
-        val beatmap = score.beatmap
-        val ruleset = score.ruleset.toInt()
+    fun render(score: LazerScore, original: Map<String, Any>, assets: ImageAssets): String =
+        render(score.beatmap, score.ruleset.toInt(), original, assets, showIndex = true)
+
+    fun render(beatmap: Beatmap, ruleset: Int, original: Map<String, Any>, assets: ImageAssets, showIndex: Boolean): String {
         val bpm = beatmap.bpm.legacyFloat()
         val bpmValue = Numbers.roundParts(bpm, 2)
         val bpmRemark = if (bpm > 0) "${Numbers.jsRound(60000 / bpm).toLong()}ms" else "-"
@@ -238,12 +239,13 @@ object E3Component {
 
         var svg = "<g id=\"Labels_OE3\"></g>"
         val title = Fonts.poppinsBold.textPath("Statistics", 15.0, 28.0, 18.0, "left baseline", "#fff")
-        val indexPath = Fonts.poppinsBold.textPath(index, 475.0, 28.0, 18.0, "right baseline", "#fff")
-        val labelSvg = labels.take(6).mapIndexed { position, label ->
+        val indexPath = if (showIndex) Fonts.poppinsBold.textPath(index, 475.0, 28.0, 18.0, "right baseline", "#fff") else ""
+        val order = if (showIndex) labels.indices.toList() else listOf(5, 3, 1, 4, 2, 0)
+        val labelSvg = order.joinToString("") { position ->
             val x = 15.0 + 235.0 * (position % 2)
             val y = 38.0 + 76.0 * (position / 2)
-            Svg.group(x, y, LabelE5.render(label))
-        }.joinToString("")
+            Svg.group(x, y, LabelE5.render(labels[position]))
+        }
         val rect = PanelDraw.rect(0.0, 0.0, 490.0, 270.0, 20.0, "#382e32", 1.0)
         svg = Svg.setTexts(svg, listOf(labelSvg, title, indexPath, rect), MARK_LABELS)
         return svg
@@ -304,7 +306,7 @@ object E6Component {
         return render(score.beatmap, score.beatmapset, background)
     }
 
-    fun render(beatmap: Beatmap, beatmapset: Beatmapset, background: String?): String {
+    fun render(beatmap: Beatmap, beatmapset: Beatmapset, background: String?, matchStart: Boolean = false): String {
         var svg = """
             <defs>
             <clipPath id="clippath-OE6-1">
@@ -321,11 +323,10 @@ object E6Component {
             beatmapset.creator
         } else {
             beatmap.owners!!.joinToString(", ") { owner ->
-                val username: String = owner.username
-                username
+                if (matchStart && owner.username.isEmpty()) "U${owner.userID.takeIf { it != 0L } ?: "?"}" else owner.username
             }.also { difficulty = GameModes.removeGuest(difficulty) }
         }
-        val unicode = beatmapset.aliases?.firstOrNull() ?: beatmapset.titleUnicode
+        val unicode = if (matchStart) beatmapset.titleUnicode else beatmapset.aliases?.firstOrNull() ?: beatmapset.titleUnicode
         val title = Typography.beatMapTitlePath(
             Fonts.poppinsBold, Fonts.puHuiTi,
             beatmapset.title, unicode, beatmapset.artist,
@@ -356,7 +357,15 @@ object E7Component {
     private const val MARK_CLIP5 = "<g id=\"Clip_OE7-5\" style=\"clip-path: url(#clippath-OE7-1);\">"
     private const val MARK_CLIP6 = "<g id=\"Clip_OE7-6\" style=\"clip-path: url(#clippath-OE7-1);\">"
 
-    fun render(score: LazerScore, performance: PerformanceValues): String {
+    fun render(
+        score: LazerScore,
+        performance: PerformanceValues,
+        beatmap: Beatmap = score.beatmap,
+        mirrored: Boolean = false,
+    ): String {
+        fun x(value: Double) = if (mirrored) 490.0 - value else value
+        fun barX(width: Double) = if (mirrored) 475.0 - width else 15.0
+        val end = if (mirrored) "left baseline" else "right baseline"
         var svg = """
             <defs>
             <clipPath id="clippath-OE7-1">
@@ -407,7 +416,8 @@ object E7Component {
         val pfPercent = if (perfectPp > 0) pp / perfectPp else 1.0
         val fcPercent = if (fullPp > 0) pp / fullPp else 1.0
         val ruleset = score.ruleset.toInt()
-        var fc = performance.isFc(score)
+        val beatmapCombo = beatmap.maxCombo ?: 0
+        var fc = (beatmapCombo > 0 && score.maxCombo.toDouble() / beatmapCombo > 0.98) || ruleset == 1 || ruleset == 3
         val over = 460 - Fonts.poppinsBold.width(Numbers.jsRound(perfectPp).toLong().toString(), 24.0) - 30 < 460 * fcPercent
         if (over) fc = true
 
@@ -434,44 +444,26 @@ object E7Component {
 
         val isPerfect = (percentType == "SS" && Numbers.jsRound(percent * 100) > 100 - 1e-7) ||
             (Numbers.jsRound(perfectPp) - Numbers.jsRound(pp)) < 1e-4
-        val referenceText = if (isPerfect) {
-            " / PERFECT"
-        } else {
-            " / ${Numbers.jsRound(referencePp).toLong()} $percentType [${Numbers.jsRound(percent * 100).toLong()}%]"
+        val roundedReference = Numbers.jsRound(referencePp).toLong()
+        val percentLabel = "[${Numbers.jsRound(percent * 100).toLong()}%]"
+        val referenceLabel = "$roundedReference $percentType"
+        val referenceText = if (isPerfect) "PERFECT" else "$referenceLabel $percentLabel"
+        val fcPp = Fonts.poppinsBold.textPath(fcPpText, x(460.0), 128.0, 24.0, end, "#fff")
+        val referenceWidth = Fonts.poppinsBold.width(" / $referenceText", 24.0)
+        fun fits(value: NumberParts) = Fonts.poppinsBold.width(value.integer, 84.0) +
+            Fonts.poppinsBold.width(value.decimal + " PP", 48.0) + referenceWidth <= 465
+        val ppParts = NumberParts(Numbers.jsRound(pp).toLong().toString(), "").takeIf(::fits) ?: Numbers.roundParts(pp, -4)
+        val reference = when {
+            !fits(ppParts) -> "${Numbers.round(roundedReference, 2, -1)} $percentType"
+            mirrored && !isPerfect -> "$percentLabel $referenceLabel"
+            else -> referenceText
         }
-        val fcPp = Fonts.poppinsBold.textPath(fcPpText, 460.0, 128.0, 24.0, "right baseline", "#fff")
-        val ppText = Numbers.jsRound(pp).toLong().toString()
-        val maxWidth = Fonts.poppinsBold.width(ppText, 84.0) +
-            Fonts.poppinsBold.width(" PP", 48.0) +
-            Fonts.poppinsBold.width(referenceText, 24.0)
-        val textParts: List<TextPart>
-        if (maxWidth <= 465) {
-            textParts = listOf(
-                TextPart(ppText, Fonts.poppinsBold, 84.0, "#fff"),
-                TextPart(" PP", Fonts.poppinsBold, 48.0, "#fff"),
-                TextPart(referenceText, Fonts.poppinsBold, 24.0, "#fff"),
-            )
-        } else {
-            val ppRound = Numbers.roundParts(pp, -4)
-            val midWidth = Fonts.poppinsBold.width(ppRound.integer, 84.0) +
-                Fonts.poppinsBold.width(ppRound.decimal + " PP", 48.0) +
-                Fonts.poppinsBold.width(referenceText, 24.0)
-            textParts = if (midWidth <= 465) {
-                listOf(
-                    TextPart(ppRound.integer, Fonts.poppinsBold, 84.0, "#fff"),
-                    TextPart(ppRound.decimal + " PP", Fonts.poppinsBold, 48.0, "#fff"),
-                    TextPart(referenceText, Fonts.poppinsBold, 24.0, "#fff"),
-                )
-            } else {
-                listOf(
-                    TextPart(ppRound.integer, Fonts.poppinsBold, 84.0, "#fff"),
-                    TextPart(ppRound.decimal + " PP", Fonts.poppinsBold, 48.0, "#fff"),
-                    TextPart(" / ${Numbers.round(Numbers.jsRound(referencePp).toLong(), 2, -1)} $percentType", Fonts.poppinsBold, 24.0, "#fff"),
-                )
-            }
-        }
-        val texts = Typography.multipleTextPath(textParts, 20.0, 88.0, "left baseline")
-        val title = Fonts.poppinsBold.textPath("Performance Points", 475.0, 28.0, 18.0, "right baseline", "#fff")
+        val value = listOf(TextPart(ppParts.integer, Fonts.poppinsBold, 84.0), TextPart(ppParts.decimal + " PP", Fonts.poppinsBold, 48.0))
+        val parts = if (mirrored) {
+            listOf(TextPart(reference, Fonts.poppinsBold), TextPart(" / ", Fonts.poppinsBold)) + value
+        } else value + TextPart(" / $reference", Fonts.poppinsBold)
+        val texts = Typography.multipleTextPath(parts, x(20.0), 88.0, if (mirrored) "right baseline" else "left baseline")
+        val title = Fonts.poppinsBold.textPath("Performance Points", x(475.0), 28.0, 18.0, end, "#fff")
         svg = Svg.setTexts(svg, listOf(texts, title, fcPp), MARK_TEXT)
 
         val skills: List<Triple<String, String, String>>
@@ -508,35 +500,31 @@ object E7Component {
                 if (value.isNaN() || value < 1e-4) continue
                 val width = childPpWidth(value, sum, pp, referencePp)
                 accumulated += width
-                svg = Svg.setText(svg, PanelDraw.rect(15.0, 105.0, accumulated, 30.0, 15.0, gradient, 1.0), clip)
-                skillTexts += childPpPath(Numbers.jsRound(value).toLong().toString(), 15.0, 128.0, 24.0, accumulated, width, 10.0)
+                svg = Svg.setText(svg, PanelDraw.rect(barX(accumulated), 105.0, accumulated, 30.0, 15.0, gradient, 1.0), clip)
+                skillTexts += childPpPath(Numbers.jsRound(value).toLong().toString(), accumulated, width, mirrored)
             }
             svg = Svg.setTexts(svg, skillTexts, MARK_TEXT)
         }
 
         val ppWidth = if (referencePp > 0) (pp / referencePp) * 460 else 460.0
-        svg = Svg.setText(svg, PanelDraw.rect(15.0, 105.0, ppWidth, 30.0, 15.0, "url(#grad-OE7-16)", 1.0), MARK_CLIP6)
-        return svg
+        svg = Svg.setText(svg, PanelDraw.rect(barX(ppWidth), 105.0, ppWidth, 30.0, 15.0, "url(#grad-OE7-16)", 1.0), MARK_CLIP6)
+        return if (mirrored) svg.replace("x1=\"0%\"", "x1=\"100%\"").replace("x2=\"100%\"", "x2=\"0%\"") else svg
     }
 
     private fun childPpWidth(childPp: Double, childSum: Double, pp: Double, referencePp: Double): Double {
-        if (childPp <= 0) return 0.0
-        val totalWidth = if (referencePp > 0) (pp / referencePp) * 460 else 460.0
-        val childWidth = if (childSum > 0) (childPp / childSum) * totalWidth else 0.0
+        if (childPp <= 0 || childSum <= 0 || referencePp <= 0) return 0.0
+        val totalWidth = (pp / referencePp) * 460
+        val childWidth = (childPp / childSum) * totalWidth
         return max(30.0, childWidth)
     }
 
-    private fun childPpPath(text: String, x: Double, y: Double, size: Double, offset: Double, width: Double, interval: Double): String {
-        val textWidth = Fonts.poppinsBold.width(text, size)
-        val shown = Texts.isNotBlank(text) && width > 0 && width - 2 * interval >= textWidth
-        val slight = Texts.isNotBlank(text) && width > 0 && width + interval / 2 >= textWidth
-        return if (shown) {
-            Fonts.poppinsBold.textPath(text, x + min(offset, 460.0) - interval, y, size, "right baseline", "#382c32")
-        } else if (slight) {
-            Fonts.poppinsBold.textPath(text, x + min(offset, 460.0) - width / 2, y, size, "center baseline", "#382c32")
-        } else {
-            ""
-        }
+    private fun childPpPath(text: String, offset: Double, width: Double, mirrored: Boolean): String {
+        val textWidth = Fonts.poppinsBold.width(text, 24.0)
+        if (width <= 0 || width + 5 < textWidth) return ""
+        val center = width - 20 < textWidth
+        val x = 15.0 + min(offset, 460.0) - if (center) width / 2 else 10.0
+        val anchor = if (center) "center baseline" else if (mirrored) "left baseline" else "right baseline"
+        return Fonts.poppinsBold.textPath(text, if (mirrored) 490.0 - x else x, 128.0, 24.0, anchor, "#382c32")
     }
 }
 
@@ -545,22 +533,25 @@ object E8Component {
     private const val MARK_MODS = "<g id=\"Mods_OE8\">"
     private const val MARK_TEXT = "<g id=\"Text_OE8\">"
 
-    fun render(score: LazerScore, isLazer: Boolean, assets: ImageAssets): String {
+    fun render(score: LazerScore, isLazer: Boolean, assets: ImageAssets, mirrored: Boolean = false): String {
         var svg = "<g id=\"Base_OE8\"></g><g id=\"Mods_OE8\"></g><g id=\"Text_OE8\"></g>"
         val total = if (isLazer) score.score else score.legacyScore ?: 0
         val scoreData = Numbers.floorParts(total, -4, if (score.mods.size <= 4) 1 else 0)
         val scoreWidth = Fonts.poppinsBold.width(scoreData.integer, 56.0) + Fonts.poppinsBold.width(scoreData.decimal, 36.0)
         val mods = Mods.drawLazerMods(
-            score.mods, 480.0, 4.0, 70.0, 450.0 - scoreWidth, "right", 6.0, true, true, assets,
+            score.mods, if (mirrored) 10.0 else 480.0, 4.0, 70.0, 450.0 - scoreWidth,
+            if (mirrored) "left" else "right", 6.0, true, true, assets,
         ).svg
         val scorePath = Typography.multipleTextPath(
             listOf(
                 TextPart(scoreData.integer, Fonts.poppinsBold, 56.0, "#fff"),
                 TextPart(scoreData.decimal, Fonts.poppinsBold, 36.0, "#fff"),
             ),
-            20.0, 62.0, "left baseline",
+            if (mirrored) 470.0 else 20.0, 62.0, if (mirrored) "right baseline" else "left baseline",
         )
-        val title = if (score.mods.isEmpty()) Fonts.poppinsBold.textPath("Score", 475.0, 28.0, 18.0, "right baseline", "#fff") else ""
+        val title = if (score.mods.isEmpty()) Fonts.poppinsBold.textPath(
+            "Score", if (mirrored) 15.0 else 475.0, 28.0, 18.0, if (mirrored) "left baseline" else "right baseline", "#fff",
+        ) else ""
         val rect = PanelDraw.rect(0.0, 0.0, 490.0, 80.0, 20.0, "#382e32", 1.0)
         svg = Svg.setText(svg, mods, MARK_MODS)
         svg = Svg.setTexts(svg, listOf(title, scorePath), MARK_TEXT)
@@ -573,29 +564,33 @@ object E9Component {
     private const val MARK_BASE = "<g id=\"Base_OE9\">"
     private const val MARK_TEXT = "<g id=\"Text_OE9\">"
 
-    fun render(score: LazerScore): String {
+    fun render(score: LazerScore, beatmap: Beatmap = score.beatmap, mirrored: Boolean = false): String {
         var svg = "<g id=\"Base_OE9\"></g><g id=\"Text_OE9\"></g>"
-        val title = Fonts.poppinsBold.textPath("Accuracy", 15.0, 28.0, 18.0, "left baseline", "#fff")
-        val title2 = Fonts.poppinsBold.textPath("Combo", 15.0, 98.0, 18.0, "left baseline", "#fff")
+        val titleX = if (mirrored) 475.0 else 15.0
+        val valueX = if (mirrored) 20.0 else 470.0
+        val start = if (mirrored) "right baseline" else "left baseline"
+        val end = if (mirrored) "left baseline" else "right baseline"
+        val title = Fonts.poppinsBold.textPath("Accuracy", titleX, 28.0, 18.0, start, "#fff")
+        val title2 = Fonts.poppinsBold.textPath("Combo", titleX, 98.0, 18.0, start, "#fff")
         val accuracy = Numbers.floorParts(score.accuracy * 100, 2)
         val accuracyPath = Typography.multipleTextPath(
             listOf(
                 TextPart(accuracy.integer, Fonts.poppinsBold, 60.0, "#fff"),
                 TextPart(accuracy.decimal + " %", Fonts.poppinsBold, 36.0, "#fff"),
             ),
-            470.0, 62.0, "right baseline",
+            valueX, 62.0, end,
         )
         val maxCombo = when {
             score.ruleset.toInt() == 3 -> score.maximumStatistics.perfect + score.maximumStatistics.legacyComboIncrease
-            score.beatmap.convert == true && score.ruleset.toInt() == 2 -> (score.beatmap.maxCombo ?: 0) - (score.beatmap.spinners ?: 0)
-            else -> score.beatmap.maxCombo ?: 0
+            beatmap.convert == true && score.ruleset.toInt() == 2 -> (beatmap.maxCombo ?: 0) - (beatmap.spinners ?: 0)
+            else -> beatmap.maxCombo ?: 0
         }
         val comboPath = Typography.multipleTextPath(
             listOf(
                 TextPart(score.maxCombo.toString(), Fonts.poppinsBold, 60.0, "#fff"),
                 TextPart(" / $maxCombo", Fonts.poppinsBold, 36.0, "#fff"),
             ),
-            470.0, 132.0, "right baseline",
+            valueX, 132.0, end,
         )
         val rect = PanelDraw.rect(0.0, 0.0, 490.0, 150.0, 20.0, "#382e32", 1.0)
         svg = Svg.setTexts(svg, listOf(title, title2, accuracyPath, comboPath), MARK_TEXT)
@@ -667,7 +662,7 @@ object E10Component {
             val y = 45.0 + index * (20.0 + 16.0)
             val textY = y + 16.0
             builder.append(Fonts.poppinsBold.textPath(slot.index, 54.0, textY, 18.0, "right baseline", "#fff"))
-            builder.append(Fonts.poppinsBold.textPath(slot.stat.toString(), 414.0 + (if (slot.stat < 10000) 10 else 5), textY, 18.0, "left baseline", "#fff"))
+            builder.append(Fonts.poppinsBold.textPath(slot.stat.toString(), 424.0 + (if (slot.stat < 10000) 10 else 5), textY, 18.0, "left baseline", "#fff"))
             if (slot.stat > 0) builder.append(bar(64.0, y, 360.0, 20.0, slot, maxValue, 1.0))
             val fullValue = full.getOrNull(index)
             val fullWidth = if (fullValue != null && maxValue > 0 && fullValue.isFinite()) min(360.0 * fullValue / maxValue, 360.0) else 360.0
@@ -712,10 +707,10 @@ object E10Component {
 
     private fun slot(index: String, stat: Int, colors: List<String>): JudgementSlot = JudgementSlot(index, stat, colors)
 
-    private fun statisticsSlots(score: LazerScore, lazer: Boolean): List<JudgementSlot?> {
+    internal fun statisticsSlots(score: LazerScore, lazer: Boolean, mode: Int = score.ruleset.toInt()): List<JudgementSlot?> {
         val s = score.statistics
         val slots = mutableListOf<JudgementSlot?>()
-        when (score.ruleset.toInt()) {
+        when (mode) {
             0 -> if (lazer) {
                 slots += slot("300", s.great, ColorArray.cyan)
                 slots += slot("100", s.ok, ColorArray.lightGreen)
@@ -777,10 +772,10 @@ object E10Component {
         return slots
     }
 
-    private fun statisticsMax(score: LazerScore, lazer: Boolean): List<Double?> {
+    internal fun statisticsMax(score: LazerScore, lazer: Boolean, mode: Int = score.ruleset.toInt()): List<Double> {
         val m = score.maximumStatistics
         val s = score.statistics
-        return when (score.ruleset.toInt()) {
+        return when (mode) {
             0 -> if (lazer) {
                 val max = m.great.toDouble()
                 listOf(
@@ -843,9 +838,9 @@ object E10PComponent {
         return svg
     }
 
-    private fun rankKey(score: LazerScore, progress: Double): String {
+    internal fun rankKey(score: LazerScore, progress: Double, beatmap: Beatmap = score.beatmap): String {
         val statistics = score.statistics
-        val similarCombo = max(score.beatmap.maxCombo ?: 1, 1)
+        val similarCombo = max(beatmap.maxCombo ?: 1, 1)
         val comboRate = Numbers.clamp(score.maxCombo.toDouble() / similarCombo, 1.0, 0.0)
         val rainbowRating = if (score.type == "sb_score" || !score.isLazer) {
             (250000 * comboRate + 750000 * score.lazerAccuracy.pow(3.6) + statistics.largeBonus * 300) / 1000000
@@ -873,7 +868,7 @@ object E10PComponent {
         }
     }
 
-    private fun crownKey(score: LazerScore): String {
+    internal fun crownKey(score: LazerScore): String {
         val statistics = score.statistics
         return when {
             !score.passed || score.rank == "F" -> "object-score-don-failed.png"
@@ -887,9 +882,3 @@ object E10PComponent {
 private fun Float.legacyFloat(): Double = toString().toDouble()
 
 private fun Double.legacyFloat(): Double = this
-
-private fun PerformanceValues.isFc(score: LazerScore): Boolean {
-    val beatmapCombo = score.beatmap.maxCombo ?: 0
-    return (score.maxCombo > 0 && beatmapCombo > 0 && score.maxCombo.toDouble() / beatmapCombo > 0.98) ||
-        score.ruleset.toInt() == 1 || score.ruleset.toInt() == 3
-}

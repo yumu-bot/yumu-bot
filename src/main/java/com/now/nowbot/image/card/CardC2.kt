@@ -6,6 +6,7 @@ import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.TimeFormat
 import com.now.nowbot.model.osu.OsuUser
+import java.time.ZoneOffset
 import java.util.Locale
 
 data class CardC2Data(
@@ -113,16 +114,22 @@ object CardC2 {
         return svg
     }
 
+    internal fun badgeImage(badge: OsuUser.UserBadge) = badge.image2xUrl.ifBlank { badge.imageUrl }
+
     fun fromBadge(badge: OsuUser.UserBadge, index: Int, assets: ImageAssets): CardC2Data {
         val title = badge.description
-        val image = badge.image2xUrl.takeIf { it.isNotBlank() } ?: badge.imageUrl
+        val image = badgeImage(badge).takeIf { it.isNotEmpty() }?.let {
+            assets.resolveRef(it) ?: assets.local("beatmap-DLfailBG.webp")
+        }
 
         val titleCut = Fonts.torus.cutStringTail(title, 36.0, 610.0, false)
         val titleExceed = if (titleCut.length < title.length) title.substring(titleCut.length) else ""
 
         val indexText = if (index > 0) "#$index" else ""
-        val left2 = indexText + " // award at: " + TimeFormat.formatted(badge.awardAt) +
-            " (" + TimeFormat.difference(badge.awardAt, 1) + ")"
+        // JS 的 Z 格式先按时区转换, 再应用通用时间偏移.
+        val awardAt = badge.awardAt.withOffsetSameInstant(ZoneOffset.ofHours(8))
+        val left2 = indexText + " // award at: " + TimeFormat.formatted(awardAt) +
+            " (" + TimeFormat.difference(awardAt, 1) + ")"
 
         return CardC2Data(
             background = image,

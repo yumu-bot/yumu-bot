@@ -14,7 +14,9 @@ object EpsilonAnimator {
         if (!WebPCodec.isAvailable()) {
             throw IllegalStateException("当前平台没有可用的 libwebp native 库")
         }
-        val background = WebPCodec.decodeImage(backgroundWebp)
+        // sharp(background).toBuffer() 会在合成前按默认质量重新编码一次.
+        val screenshot = WebPCodec.decodeImage(backgroundWebp)
+        val background = WebPCodec.decodeImage(WebPCodec.encodeImage(screenshot, 80f, false, false))
         val avatar = AnimatedImageReader.read(avatarBytes)
         val frames = ArrayList<WebpFrameData>(avatar.frames.size)
         var hasAlpha = false

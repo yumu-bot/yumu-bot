@@ -2,6 +2,8 @@ package com.now.nowbot.browser
 
 import com.microsoft.playwright.options.ScreenshotType
 
+enum class ViewportFit { FIXED, BODY, BODY_HEIGHT }
+
 data class ScreenshotOptions(
     val width: Int = 1920,
     val height: Int = 1080,
@@ -10,6 +12,7 @@ data class ScreenshotOptions(
     val jpegQuality: Int = 80,
     val omitBackground: Boolean = false,
     val allowedResourceUrls: Set<String> = emptySet(),
+    val viewportFit: ViewportFit = ViewportFit.FIXED,
 ) {
     init {
         require(width in 1..16_384) { "width 必须在 1..16384 之间: $width" }

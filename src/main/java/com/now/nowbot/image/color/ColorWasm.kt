@@ -32,7 +32,6 @@ object ColorWasm {
     private const val MAX_MEMORY_PAGES = 4096
     private const val MAX_INSTANCES = 2
     private const val TIMEOUT_MILLIS = 8_000L
-    private const val MAX_CACHE_WEIGHT = 16L * 1024 * 1024
     private const val MAX_CACHE_ENTRIES = 512L
     private const val TABLE_INDEX = 1
     private const val UNDEFINED_TOKEN = -2
@@ -66,8 +65,6 @@ object ColorWasm {
 
     private val cache: Cache<String, String> = Caffeine.newBuilder()
         .maximumSize(MAX_CACHE_ENTRIES)
-        .maximumWeight(MAX_CACHE_WEIGHT)
-        .weigher<String, String> { key, value -> key.length + value.length }
         .expireAfterAccess(1, TimeUnit.HOURS)
         .build()
 
@@ -80,7 +77,7 @@ object ColorWasm {
         require(imageBytes.isNotEmpty()) { "图片数据为空" }
         require(imageBytes.size <= MAX_INPUT_BYTES) { "图片数据超过 ${MAX_INPUT_BYTES} 字节" }
 
-        val key = sha256(imageBytes)
+        val key = "$count:${sha256(imageBytes)}"
         cache.getIfPresent(key)?.let { return it }
         val hex = withInstance { entry -> extract(entry, imageBytes, count) }
         cache.put(key, hex)

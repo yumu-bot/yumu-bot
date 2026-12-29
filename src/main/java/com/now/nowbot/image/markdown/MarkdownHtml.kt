@@ -13,8 +13,6 @@ internal object MarkdownHtml {
 
     fun build(
         markdown: String,
-        width: Int,
-        height: Int,
         fontUrl: (String) -> String,
     ): String {
         val shell = MarkdownAssets.shell()
@@ -26,7 +24,7 @@ internal object MarkdownHtml {
             .replace(SCRIPT_TAG, "<script type=\"module\">${MarkdownAssets.bundle()}</script>")
             .replace(LINK_TAG, "<style>$style</style>")
             .replace("</head>", "$WHITE_STYLE</head>")
-            .replace("</body>", "${bootstrap(markdown, width, height)}</body>")
+            .replace("</body>", "${bootstrap(markdown)}</body>")
         return page
     }
 
@@ -39,23 +37,15 @@ internal object MarkdownHtml {
         return rendered
     }
 
-    private fun bootstrap(markdown: String, width: Int, height: Int): String {
+    private fun bootstrap(markdown: String): String {
         val json = JacksonUtil.mapper.writeValueAsString(markdown)
-            .replace("</", "<\\/")
+            .replace("<", "\\u003c")
             .replace("\u2028", "\\u2028")
             .replace("\u2029", "\\u2029")
         return """
 <script>
 (function () {
   var markdown = $json;
-  var fallbackWidth = $width;
-  var fallbackHeight = $height;
-
-  function clamp(value, fallback) {
-    var number = Number(value);
-    if (!isFinite(number) || number <= 0) return fallback;
-    return Math.max(1, Math.min(16384, Math.round(number)));
-  }
 
   function waitFor(check, timeout, message) {
     return new Promise(function (resolve, reject) {
@@ -86,43 +76,6 @@ internal object MarkdownHtml {
     await waitFor(function () {
       return !!document.querySelector('article');
     }, 15000, 'Markdown article 渲染超时');
-
-    if (document.fonts && document.fonts.ready) {
-      await document.fonts.ready;
-    }
-
-    var images = Array.from(document.images);
-    await Promise.all(images.map(function (image) {
-      if (image.complete) return Promise.resolve();
-      return new Promise(function (resolve) {
-        image.addEventListener('load', resolve, { once: true });
-        image.addEventListener('error', resolve, { once: true });
-      });
-    }));
-
-    await new Promise(function (resolve) {
-      requestAnimationFrame(function () {
-        requestAnimationFrame(resolve);
-      });
-    });
-
-    var rect = document.body.getBoundingClientRect();
-    var boundedWidth = clamp(rect.width, fallbackWidth);
-    var boundedHeight = clamp(rect.height, fallbackHeight);
-
-    function applyHeight(element) {
-      if (!element) return;
-      element.style.setProperty('height', boundedHeight + 'px', 'important');
-      element.style.setProperty('max-height', boundedHeight + 'px', 'important');
-      element.style.setProperty('min-height', '0', 'important');
-      element.style.setProperty('overflow', 'hidden', 'important');
-    }
-
-    applyHeight(document.documentElement);
-    applyHeight(document.body);
-    document.querySelectorAll('#app, #root, article, main').forEach(applyHeight);
-
-    return { width: boundedWidth, height: boundedHeight };
   })();
 })();
 </script>

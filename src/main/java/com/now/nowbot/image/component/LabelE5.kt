@@ -115,7 +115,7 @@ object LabelE5 {
         }
 
         val iconPath = data.icon?.let { Svg.image(0.0, 0.0, 50.0, 50.0, it) }.orEmpty()
-        return iconPath + iconTitle + number + remark + barMin + barMid + barMax + barBase + bar
+        return iconPath + bar + barBase + barMax + barMid + barMin + remark + number + iconTitle
     }
 
     fun icon(assets: ImageAssets, spec: LabelSpec): String? = assets.local(spec.iconFile)

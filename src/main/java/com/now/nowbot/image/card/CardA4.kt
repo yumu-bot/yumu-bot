@@ -164,7 +164,7 @@ object CardA4 {
         return svg
     }
 
-    private fun statArray(score: LazerScore): List<Int> {
+    internal fun statArray(score: LazerScore): List<Int> {
         val s = score.statistics
         return when (score.ruleset.toInt()) {
             1 -> listOf(s.great, s.ok, s.miss)
@@ -174,7 +174,7 @@ object CardA4 {
         }
     }
 
-    private fun statColors(mode: Int): List<List<String>> {
+    internal fun statColors(mode: Int): List<List<String>> {
         return when (mode) {
             1 -> listOf(ColorArray.cyan, ColorArray.green, ColorArray.pink)
             2 -> listOf(ColorArray.cyan, ColorArray.green, ColorArray.yellow, ColorArray.pink, ColorArray.gray)
@@ -183,7 +183,7 @@ object CardA4 {
         }
     }
 
-    private fun statWidthArray(
+    internal fun statWidthArray(
         statSum: Double,
         passed: Boolean,
         statArr: List<Int>,

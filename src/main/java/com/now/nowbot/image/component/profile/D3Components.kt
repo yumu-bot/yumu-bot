@@ -10,25 +10,20 @@ import com.now.nowbot.image.util.ColorArray
 import com.now.nowbot.image.util.GameModes
 import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.image.util.PanelColor
+import com.now.nowbot.image.util.TimeFormat
+import com.now.nowbot.model.osu.OsuUser
+import com.now.nowbot.service.messageServiceImpl.InfoService
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
-data class D3RankInterval(val end: Int, val improvement: Double)
-
-data class D3RankChartData(
-    val ranking: List<Long> = emptyList(),
-    val top: Long = 0,
-    val bottom: Long = 0,
-    val improvement: Double = 0.0,
-    val intervals: List<D3RankInterval> = emptyList(),
-)
-
-object D3Components {
-    fun rankChart(data: D3RankChartData, hue: Int): String {
+internal object D3Components {
+    fun rankChart(data: InfoService.Companion.RankingArray?, hue: Int, assets: ImageAssets): String {
         var svg = "<g></g>"
-        val top = if (data.top != 0L) data.top.toDouble() else (data.ranking.minOrNull() ?: 0).toDouble()
-        val bottom = if (data.bottom != 0L) data.bottom.toDouble() else (data.ranking.maxOrNull() ?: 0).toDouble()
-        val arr = data.ranking.map { it.toDouble() }
+        val stat = data?.statistics
+        val top = stat?.top?.toDouble() ?: 0.0
+        val bottom = stat?.bottom?.toDouble() ?: 0.0
+        val arr = data?.ranking.orEmpty().map { it.toDouble() }
         val axis = Fonts.poppinsBold.textPath(Numbers.floor(top, 1, -1), 25.0, 48.0, 14.0, "center baseline", "#fc2") +
             Fonts.poppinsBold.textPath(Numbers.floor((top + bottom) / 2, 1, -1), 25.0, 88.0, 14.0, "center baseline", "#fc2") +
             Fonts.poppinsBold.textPath(Numbers.floor(bottom, 1, -1), 25.0, 128.0, 14.0, "center baseline", "#fc2")
@@ -39,9 +34,9 @@ object D3Components {
             val x = 1375.0 - 1330.0 * index / 9.0
             Fonts.poppinsBold.textPath("-${index * 10}$suffix", x, 144.0, 16.0, anchor, "#aaa")
         }
-        val improvement = Fonts.poppinsBold.textPath("Improvement In 90 days: +${Numbers.floor(data.improvement, 1, -1)}", 1375.0, 25.0, 18.0, "right baseline", "#fff")
-        val intervalTexts = data.intervals.mapNotNull { interval ->
-            val end = interval.end.coerceIn(0, 90)
+        val improvement = Fonts.poppinsBold.textPath("Improvement In 90 days: +${stat?.improvement ?: 0}", 1375.0, 25.0, 18.0, "right baseline", "#fff")
+        val intervalTexts = stat?.intervals.orEmpty().mapNotNull { interval ->
+            val end = interval.end
             val now = arr.getOrNull(end) ?: return@mapNotNull null
             val percent = if (bottom != top) (now - top) / (bottom - top) else 0.0
             var delta = -5.0
@@ -52,7 +47,8 @@ object D3Components {
         }.joinToString("")
         val title = Fonts.poppinsBold.textPath("Ranking", 45.0, 25.0, 18.0, "left baseline", "#fff")
         val rrect = PanelDraw.rect(0.0, 0.0, 1390.0, 150.0, 20.0, PanelColor.middle(hue))
-        svg = Svg.setTexts(svg, listOf(improvement, intervalTexts, chart, xAxis, axis, title, rrect), "<g>")
+        val icon = assets.local("Icons/changelog-a.png")?.let { Svg.image(10.0, 4.0, 30.0, 30.0, it) }
+        svg = Svg.setTexts(svg, listOf(intervalTexts, improvement, chart, xAxis, axis, title, icon, rrect), "<g>")
         return svg
     }
 
@@ -70,28 +66,25 @@ object D3Components {
         return Svg.setTexts(svg, listOf(hexagon, levelText, currentText, bar, base, title, icon, rrect), "<g>")
     }
 
-    fun bests(cards: List<String>, bestPp: Double, bonusPp: Double, hue: Int): String {
+    fun bests(cards: List<String>, bestPp: Double, bonusPp: Double, hue: Int, assets: ImageAssets): String {
         val body = cards.mapIndexed { index, card -> Svg.group(10.0 + (index % 3) * 160.0, 35.0 + (index / 3) * 130.0, card) }.joinToString("")
         val ppText = Fonts.poppinsBold.textPath("${Numbers.jsRound(bestPp).toLong()} PP [${Numbers.round(bonusPp, 3)} Bonus PP]", 480.0, 25.0, 18.0, "right baseline", "#aaa")
         val title = Fonts.poppinsBold.textPath("Bests", 45.0, 25.0, 18.0, "left baseline", "#fff")
         val rrect = PanelDraw.rect(0.0, 0.0, 490.0, 295.0, 20.0, PanelColor.middle(hue))
-        var svg = "<g></g>"
-        return Svg.setTexts(svg, listOf(ppText, body, title, rrect), "<g>")
+        val icon = assets.local("Icons/thumbs-up.png")?.let { Svg.image(10.0, 4.0, 30.0, 30.0, it) }
+        return Svg.setTexts("<g></g>", listOf(ppText, body, title, icon, rrect), "<g>")
     }
 
-    fun rankCounts(counts: List<Int>, deltas: List<Long>, sum: Int, topPercent: Double, hue: Int, assets: ImageAssets): String {
+    fun rankCounts(counts: List<Int>, topPercent: Double, hue: Int, assets: ImageAssets): String {
         val ranks = listOf("XH", "X", "SH", "S", "A")
-        val colors = listOf(ColorArray.white, ColorArray.lightYellow, ColorArray.gray, ColorArray.amber, ColorArray.green)
+        val colors = listOf(ColorArray.white, ColorArray.yellow, ColorArray.gray, ColorArray.amber, ColorArray.green)
+        val sum = max(1, counts.sum())
         var svg = "<g></g>"
         var length = 0.0
         val bars = mutableListOf<String>()
         counts.take(5).forEachIndexed { index, count ->
-            val delta = deltas.getOrElse(index) { 0L }
-            val text = if (count < 1000) " $count" else if (count >= 100000) Numbers.floor(count, 2) else count.toString()
-            val label = ProfileLabels.d3(
-                ProfileLabelData(assets.local("object-score-${ranks[index]}-small.png"), dataMain = text),
-                deltaText(delta), deltaColor(delta),
-            )
+            // D3 只读取历史对象顶层的等级计数, OsuUser 的计数仅在 statistics 中.
+            val label = ProfileLabels.rank(assets.local("object-score-${ranks[index]}-small.png"), ranks[index], count)
             svg = Svg.setText(svg, Svg.group(15.0 + index * 90.0, 25.0, label), "<g>")
             val value = count * 460.0 / sum
             if (value > 0) {
@@ -103,61 +96,55 @@ object D3Components {
         val top = Fonts.poppinsBold.textPath("Top ${Numbers.round(100 - topPercent * 100, 2)}%", 480.0, 22.0, 18.0, "right baseline", "#aaa")
         val title = Fonts.poppinsBold.textPath("Rank Count", 45.0, 25.0, 18.0, "left baseline", "#fff")
         val rrect = PanelDraw.rect(0.0, 0.0, 490.0, 105.0, 20.0, PanelColor.middle(hue))
-        return Svg.setTexts(svg, bars + listOf(top, base, title, rrect), "<g>")
+        val icon = assets.local("Icons/crown.png")?.let { Svg.image(10.0, 4.0, 30.0, 30.0, it) }
+        return Svg.setTexts(svg, bars + listOf(top, base, title, icon, rrect), "<g>")
     }
 
-    fun matrix(
-        x: Double, y: Double, width: Double, height: Double,
-        cellWidth: Double, cellHeight: Double, rows: Int, columns: Int,
-        values: List<Int>, hue: Double, saturation: Double, radius: Double, gap: Double,
-    ): String {
-        val max = values.maxOrNull()?.toDouble()?.takeIf { it > 0 } ?: 1.0
-        val builder = StringBuilder()
-        values.take(rows * columns).forEachIndexed { index, value ->
-            val row = index % rows
-            val column = index / rows
-            val lightness = 0.2 + 0.6 * (value / max)
-            val color = PanelColor.hsl2hex(hue, saturation, lightness)
-            val cx = x + column * (cellWidth + gap)
-            val cy = y + row * (cellHeight + gap)
-            builder.append(PanelDraw.rect(cx, cy, cellWidth, cellHeight, radius, color))
+    private fun matrix(values: List<Int>, rows: Int, cellHeight: Double, hue: Int, saturation: Int): String = buildString {
+        val peak = max(5, values.maxOrNull() ?: 0).toDouble()
+        val stepY = (94.0 - cellHeight) / (rows - 1)
+        repeat(13 * rows) { index ->
+            val value = values.getOrNull(min(index, values.lastIndex)) ?: 0
+            val lightness = 20.0 + 60.0 * (value / peak).pow(0.75)
+            val color = "hsl($hue,$saturation%,${Svg.number(lightness)}%)"
+            append(PanelDraw.rect(16.0 + index / rows * 14.0, 33.0 + index % rows * stepY, 10.0, cellHeight, 0.0, color))
         }
-        return builder.toString()
     }
 
-    fun bestMatrix(values: List<Int>, week0: String, week4: String, week8: String, maxValue: Int, time: String, hue: Int): String {
-        val matrix = matrix(16.0, 33.0, 178.0, 94.0, 10.0, 10.0, 7, 13, values, 207.0, 0.77, 5.0, 1.0)
-        val xAxis = Fonts.poppinsBold.textPath(week0, 194.0, 144.0, 16.0, "right baseline", "#aaa") +
-            Fonts.poppinsBold.textPath(week4, 138.0, 144.0, 16.0, "right baseline", "#aaa") +
-            Fonts.poppinsBold.textPath(week8, 82.0, 144.0, 16.0, "right baseline", "#aaa")
-        val max = Fonts.poppinsBold.textPath("MAX: +$maxValue", 194.0, 15.0, 12.0, "right baseline", "#aaa") +
-            Fonts.poppinsBold.textPath(time, 194.0, 28.0, 12.0, "right baseline", "#aaa")
+    fun bestMatrix(data: InfoService.Companion.BestsArray?, hue: Int): String {
+        val matrix = matrix(data?.count.orEmpty().toList(), 7, 10.0, 207, 77)
+        val xAxis = Fonts.poppinsBold.textPath(data?.week0.orEmpty(), 194.0, 144.0, 16.0, "right baseline", "#aaa") +
+            Fonts.poppinsBold.textPath(data?.week4.orEmpty(), 138.0, 144.0, 16.0, "right baseline", "#aaa") +
+            Fonts.poppinsBold.textPath(data?.week8.orEmpty(), 82.0, 144.0, 16.0, "right baseline", "#aaa")
+        val max = Fonts.poppinsBold.textPath("MAX: +${data?.max ?: 0}", 194.0, 15.0, 12.0, "right baseline", "#aaa") +
+            Fonts.poppinsBold.textPath(data?.time ?: "-", 194.0, 28.0, 12.0, "right baseline", "#aaa")
         val title = Fonts.poppinsBold.textPath("BP", 15.0, 25.0, 18.0, "left baseline", "#fff")
         val rrect = PanelDraw.rect(0.0, 0.0, 210.0, 150.0, 20.0, PanelColor.middle(hue))
         return Svg.setTexts("<g></g>", listOf(xAxis, max, matrix, title, rrect), "<g>")
     }
 
-    fun pcMatrix(values: List<Int>, years: List<String>, maxValue: Int, time: String, hue: Int): String {
-        val matrix = matrix(16.0, 33.0, 178.0, 94.0, 10.0, 28.0, 3, 13, values, 90.0, 0.4, 5.0, 1.0)
-        val xAxis = years.mapIndexed { index, year ->
-            Fonts.poppinsBold.textPath(year, 10.0 + index * 56.0, 144.0, 16.0, "left baseline", "#aaa")
-        }.joinToString("")
-        val max = Fonts.poppinsBold.textPath("MAX: $maxValue", 194.0, 15.0, 12.0, "right baseline", "#aaa") +
-            Fonts.poppinsBold.textPath(time, 194.0, 28.0, 12.0, "right baseline", "#aaa")
+    fun pcMatrix(data: InfoService.Companion.PlaycountsArray?, hue: Int): String {
+        val matrix = matrix(data?.count.orEmpty().toList(), 3, 28.0, 90, 40)
+        val offset = ((data?.quarter ?: 1) - 1) * 14.0
+        val xAxis = Fonts.poppinsBold.textPath(data?.year0.orEmpty(), min(184.0 - offset, 175.0), 144.0, 16.0, "left baseline", "#aaa") +
+            Fonts.poppinsBold.textPath(data?.year1.orEmpty(), 128.0 - offset, 144.0, 16.0, "left baseline", "#aaa") +
+            Fonts.poppinsBold.textPath(data?.year2.orEmpty(), 72.0 - offset, 144.0, 16.0, "left baseline", "#aaa") +
+            if (offset == 0.0) Fonts.poppinsBold.textPath(data?.year3.orEmpty(), 15.0, 144.0, 16.0, "left baseline", "#aaa") else ""
+        val max = Fonts.poppinsBold.textPath("MAX: ${data?.max ?: 0}", 194.0, 15.0, 12.0, "right baseline", "#aaa") +
+            Fonts.poppinsBold.textPath(data?.time ?: "-", 194.0, 28.0, 12.0, "right baseline", "#aaa")
         val title = Fonts.poppinsBold.textPath("PC", 15.0, 25.0, 18.0, "left baseline", "#fff")
         val rrect = PanelDraw.rect(0.0, 0.0, 210.0, 150.0, 20.0, PanelColor.middle(hue))
         return Svg.setTexts("<g></g>", listOf(xAxis, max, matrix, title, rrect), "<g>")
     }
 
-    fun profileCard(user: com.now.nowbot.model.osu.OsuUser, history: com.now.nowbot.model.osu.OsuUser?, percentiles: Map<String, Double>, hue: Int, assets: ImageAssets): String {
+    fun profileCard(user: OsuUser, history: OsuUser?, highest: InfoService.Companion.HighestRanking?, percentiles: Map<String, Double>, hue: Int, assets: ImageAssets): String {
         val stats = user.statistics
         val old = history?.statistics
         val mode = GameModes.getGameMode(user.mode.shortName, -1)
         val modeIcon = Fonts.extra.textPath(mode, 140.0, 138.0, 40.0, "left baseline", "#fff")
-        val highest = user.highestRank
         val highestValue = if (highest != null && highest.rank > 0) highest.rank.toString() else "0"
         val highestTime = if (highest != null && highest.rank > 0) {
-            com.now.nowbot.image.util.TimeFormat.difference(highest.updatedAt, 2)
+            TimeFormat.difference(highest.time, 2)
         } else "?"
         val highestRank = Typography.multipleTextPath(
             listOf(
@@ -169,8 +156,8 @@ object D3Components {
         )
         val highestIcon = assets.local("Icons/ranking.png")?.let { Svg.image(25.0, 55.0, 100.0, 100.0, it) }.orEmpty()
         val highestTitle = Fonts.poppinsBold.textPath("Highest Rank", 140.0, 84.0, 24.0, "left baseline", "#ccc")
+        val mascotName = Fonts.poppinsBold.textPath(MascotAssets.name(user.mode.shortName), 1315.0, 62.0, 18.0, "right baseline", "#fff")
         val mascot = MascotAssets.banner(user.mode.shortName, 140.0, assets)
-        val mascotName = Fonts.poppinsBold.textPath(mascot.name, 1315.0, 62.0, 18.0, "right baseline", "#fff")
         val mascotImage = if (mascot.image != null) {
             """
             <defs>
@@ -191,20 +178,20 @@ object D3Components {
         val overlay = PanelColor.overlay(hue)
         val topColor = PanelColor.top(hue)
         val middle = PanelColor.middle(hue)
-        val pc = Numbers.floorParts(stats?.playCount ?: 0, -4)
-        val tth = Numbers.floorParts(stats?.totalHits ?: 0, -4)
-        val rks = Numbers.floorParts(stats?.rankedScore ?: 0, -4)
-        val tts = Numbers.floorParts(stats?.totalScore ?: 0, -4)
-        val bpc = Numbers.floorParts(user.beatmapPlaycount.toLong(), -4)
-        val rwc = Numbers.floorParts((stats?.replaysWatchedByOthers ?: 0).toLong(), -4)
-        val mxc = Numbers.floorParts((stats?.maxCombo ?: 0).toLong(), -4)
+        val pc = Numbers.roundParts(stats?.playCount ?: 0, -4)
+        val tth = Numbers.roundParts(stats?.totalHits ?: 0, -4)
+        val rks = Numbers.roundParts(stats?.rankedScore ?: 0, -4)
+        val tts = Numbers.roundParts(stats?.totalScore ?: 0, -4)
+        val bpc = Numbers.roundParts(user.beatmapPlaycount, -4)
+        val rwc = Numbers.roundParts(stats?.replaysWatchedByOthers ?: 0, -4)
+        val mxc = Numbers.roundParts(stats?.maxCombo ?: 0, -4)
         val statsData = listOf(
             D3ProfileStat(assets.local("Icons/play.png"), "Play Count", percentiles["play_count"] ?: 0.0, pc.integer, pc.decimal, stats?.playCount ?: 0, 1000.0, old?.playCount ?: 0, ColorArray.cyan, overlay, topColor),
             D3ProfileStat(assets.local("Icons/gameplay-c.png"), "Total Hits", percentiles["total_hits"] ?: 0.0, tth.integer, tth.decimal, stats?.totalHits ?: 0, 1000.0, old?.totalHits ?: 0, ColorArray.lightYellow, overlay, topColor),
             D3ProfileStat(assets.local("Icons/calendar.png"), "Play Time", percentiles["play_time"] ?: 0.0, ProfileTime.full((stats?.playTime ?: 0).toDouble(), true), "", stats?.playTime ?: 0, 3600.0, old?.playTime ?: 0, ColorArray.lightGreen, overlay, topColor),
             D3ProfileStat(assets.local("Icons/online.png"), "Ranked Score", percentiles["ranked_score"] ?: 0.0, rks.integer, rks.decimal, stats?.rankedScore ?: 0, 1_000_000.0, old?.rankedScore ?: 0, ColorArray.purple, topColor, middle),
             D3ProfileStat(assets.local("Icons/global.png"), "Total Score", percentiles["total_score"] ?: 0.0, tts.integer, tts.decimal, stats?.totalScore ?: 0, 1_000_000.0, old?.totalScore ?: 0, ColorArray.pink, topColor, middle),
-            D3ProfileStat(assets.local("Icons/crown.png"), "Medals", percentiles["achievements_count"] ?: 0.0, user.userAchievementsCount.toString(), "", user.userAchievementsCount.toLong(), 1.0, history?.userAchievementsCount?.toLong() ?: 0, ColorArray.gray, topColor, middle),
+            D3ProfileStat(assets.local("Icons/crown.png"), "Medals", percentiles["achievements_count"] ?: 0.0, user.userAchievementsCount.toString(), "", user.userAchievementsCount.toLong(), 1.0, 0, ColorArray.gray, topColor, middle),
             D3ProfileStat(assets.local("Icons/input.png"), "Beatmap Play Count", percentiles["beatmap_playcount"] ?: 0.0, bpc.integer, bpc.decimal, user.beatmapPlaycount.toLong(), 1.0, history?.beatmapPlaycount?.toLong() ?: 0, ColorArray.green, topColor, middle),
             D3ProfileStat(assets.local("Icons/graphics.png"), "Replays Watched", percentiles["replays_watched"] ?: 0.0, rwc.integer, rwc.decimal, (stats?.replaysWatchedByOthers ?: 0).toLong(), 1.0, (old?.replaysWatchedByOthers ?: 0).toLong(), ColorArray.magenta, topColor, middle),
             D3ProfileStat(assets.local("Icons/cross-circle.png"), "Maximum Combo", percentiles["maximum_combo"] ?: 0.0, mxc.integer, mxc.decimal, (stats?.maxCombo ?: 0).toLong(), 1.0, (old?.maxCombo ?: 0).toLong(), ColorArray.blue, topColor, middle),
@@ -301,7 +288,7 @@ object D3Components {
     private fun profileDeltaText(value: Long): String {
         val sign = if (value > 0) "+" else if (value < 0) "-" else ""
         val abs = kotlin.math.abs(value)
-        return if (abs >= 100000) sign + Numbers.floor(abs, 2) else sign + abs
+        return if (value >= 100000) sign + Numbers.floor(abs, 2) else sign + abs
     }
 
     private fun profileDeltaColor(value: Long): String = when {
@@ -310,6 +297,4 @@ object D3Components {
         else -> "none"
     }
 
-    private fun deltaText(value: Long): String = if (value == 0L) "" else (if (value > 0) "+" else "-") + kotlin.math.abs(value)
-    private fun deltaColor(value: Long): String = when { value > 0 -> "#c2e5c3"; value < 0 -> "#ffcdd2"; else -> "none" }
 }

@@ -76,6 +76,7 @@ internal class RenderSlot(
             }
             awaitReady(activePage, deadline)
             task.requireHealthy()
+            if (options.viewportFit != ViewportFit.FIXED) fitViewport(activePage, options, deadline)
             result = capture(activePage, options, deadline)
             task.requireHealthy()
         } catch (t: Throwable) {
@@ -184,6 +185,25 @@ internal class RenderSlot(
         } catch (e: PlaywrightException) {
             throw RenderException("等待页面就绪失败: ${e.message}", e)
         }
+    }
+
+    private fun fitViewport(page: Page, options: ScreenshotOptions, deadline: RenderDeadline) {
+        val size = page.evaluate("""() => {
+            const rect = document.body.getBoundingClientRect();
+            return [Math.ceil(rect.width), Math.ceil(rect.height)];
+        }""") as List<*>
+        val width = (size[0] as Number).toInt()
+        val height = (size[1] as Number).toInt()
+        if (options.viewportFit == ViewportFit.BODY_HEIGHT) {
+            require(height in 1..16384) { "页面高度超出限制: $height" }
+            page.setViewportSize(options.width, height)
+        } else {
+            page.setViewportSize(width.coerceIn(1, 16384), height.coerceIn(1, 16384))
+        }
+        page.evaluate("""timeout => new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('布局刷新超时')), timeout);
+            requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(true); }));
+        })""", deadline.timeout("等待布局刷新"))
     }
 
     private fun capture(page: Page, options: ScreenshotOptions, deadline: RenderDeadline): ByteArray {

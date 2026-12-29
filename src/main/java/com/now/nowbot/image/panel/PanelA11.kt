@@ -4,6 +4,7 @@ import com.now.nowbot.image.card.CardA1
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderReport
+import com.now.nowbot.image.draw.avatarRef
 import com.now.nowbot.image.draw.randomBanner
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.resource.RenderResourceLease
@@ -24,9 +25,6 @@ object PanelA11 {
         val guests = param.guests
         val panelHeight = PanelBatchSupport.panelHeight(guests.size, 210.0, 4, 290.0, 40.0, 40.0)
         val cardHeight = panelHeight - 290.0
-
-        // 源端 user.banner 在现有类型上取不到值时会落到下载失败兜底图；这里回退到随机横幅。
-        val banner = assets.resolveRef(param.banner) ?: assets.randomBanner(index = param.bannerIndex)
 
         var svg = """
     <?xml version="1.0" encoding="UTF-8"?>
@@ -72,8 +70,12 @@ object PanelA11 {
         )
         svg = Svg.setText(svg, page, MARK_BODY)
 
+        assets.prefetch(buildMap {
+            user.coverUrl.takeIf { it.isNotEmpty() }?.let { put(it, true) }
+            for (guest in guests) avatarRef(null, guest.user.userID)?.let { put(it, false) }
+        })
         val mainCard = CardA1.render(
-            UserListCards.mapper(user, assets, param.profile?.card),
+            UserListCards.mapper(user, assets, user.coverUrl.takeIf { it.isNotEmpty() } ?: param.profile?.card),
             assets,
         )
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, mainCard), MARK_MAIN)
@@ -84,6 +86,7 @@ object PanelA11 {
         }
         svg = Svg.setText(svg, guestCards.joinToString("\n"), MARK_BODY)
 
+        val banner = assets.resolveRef(param.banner) ?: assets.randomBanner(index = param.bannerIndex)
         return Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
     }
 

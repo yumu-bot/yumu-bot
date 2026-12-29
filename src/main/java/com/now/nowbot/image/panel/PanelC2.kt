@@ -3,7 +3,6 @@ package com.now.nowbot.image.panel
 import com.now.nowbot.image.card.CardA2
 import com.now.nowbot.image.card.CardC
 import com.now.nowbot.image.draw.ImageAssets
-import com.now.nowbot.image.draw.mapBackground
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.resource.RenderResourceLease
@@ -18,25 +17,21 @@ import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.TimeFormat
 import com.now.nowbot.model.match.MatchRating
 import com.now.nowbot.model.match.SeriesRating
-import com.now.nowbot.model.osu.Beatmapset
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.floor
 
 object PanelC2 {
     val outputFormat: ScoreListOutputFormat = ScoreListFormat.fixedAdvanced()
-    private val ZONE = ZoneOffset.ofHours(8)
     private val DATE_TIME = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
 
     fun toSvg(series: SeriesRating, assets: ImageAssets): String {
         val statistics = series.statistics
-        val start = statistics.startTime.atZoneSameInstant(ZONE).format(DATE_TIME)
-        val end = statistics.endTime?.atZoneSameInstant(ZONE)?.format(DATE_TIME).orEmpty()
+        val start = statistics.startTime.plusHours(8).format(DATE_TIME)
+        val end = statistics.endTime?.plusHours(8)?.format(DATE_TIME) ?: "Invalid date"
         val requestTime = "series duration: $start - $end // request time: ${TimeFormat.nowTimestamp()}"
 
-        val firstSet = firstBeatmapset(series)
-        val background = assets.mapBackground(firstSet, "list@2x")
-        val seriesA2 = CardA2.render(ScoreListGenerate.seriesRating2CardA2(series, assets, background), assets)
+        val avatars = ScoreListGenerate.ratingAvatars(series.playerDataList.map { it.player }, assets)
+        val seriesA2 = CardA2.render(ScoreListGenerate.seriesRating2CardA2(series, assets), assets)
 
         val arr = series.playerDataList.toMutableList()
         val noneRow = floor(arr.size.toDouble() / 2).toInt() + 1
@@ -45,19 +40,20 @@ object PanelC2 {
         var index = 0
         while (index < arr.size) {
             for (column in 0..1) {
-                cards += playerCard(arr[index + column], assets, index / 2 + 1, column + 1, 2)
+                cards += playerCard(arr[index + column], assets, avatars, index / 2 + 1, column + 1, 2)
             }
             index += 2
         }
         if (luckyDog != null) {
-            cards += playerCard(luckyDog, assets, noneRow, 1, 1)
+            cards += playerCard(luckyDog, assets, avatars, noneRow, 1, 1)
         }
 
+        // JS 按弹出末位选手后的数组计算高度, 奇数时不额外加行.
         val panelHeight = ScoreListLayout.panelHeight(arr.size, 110, 2, interval = 40, spacing = 40)
         var svg = ScoreListLayout.panelC(panelHeight, panelHeight - 290)
         svg = Svg.setText(
             svg,
-            ScoreListLayout.panelName("Yumu Series Rating v3.5 (!ymsa)", "SA", requestTime),
+            ScoreListLayout.panelName("Yumu Series Rating v4.0 (!ymsa)", "SA", requestTime),
             ScoreListLayout.MARK_INDEX,
         )
         svg = Svg.setText(
@@ -66,7 +62,7 @@ object PanelC2 {
             ScoreListLayout.MARK_BANNER_C,
         )
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, seriesA2), ScoreListLayout.MARK_MAIN)
-        svg = Svg.setText(svg, cards.joinToString("\n"), ScoreListLayout.MARK_MAIN)
+        svg = Svg.setTexts(svg, cards, ScoreListLayout.MARK_MAIN)
         return svg
     }
 
@@ -82,6 +78,7 @@ object PanelC2 {
     private fun playerCard(
         player: MatchRating.PlayerData,
         assets: ImageAssets,
+        avatars: Map<Long, String?>,
         row: Int,
         column: Int,
         maxColumn: Int,
@@ -95,16 +92,8 @@ object PanelC2 {
             assets = assets,
             useTeamColor = false,
             showAssociatedRound = true,
+            avatar = avatars[player.player.userID],
         )
         return Svg.group(x, y, CardC.render(card, assets))
-    }
-
-    private fun firstBeatmapset(series: SeriesRating): Beatmapset? {
-        return series.matches.firstOrNull()
-            ?.events
-            ?.mapNotNull { it.round }
-            ?.firstOrNull { it.beatmapID != 0L }
-            ?.beatmap
-            ?.beatmapset
     }
 }

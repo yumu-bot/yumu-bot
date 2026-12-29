@@ -6,6 +6,7 @@ import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.font.TextPart
 import com.now.nowbot.image.font.Typography
 import com.now.nowbot.image.svg.Svg
+import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.image.util.Texts
 
 data class ProfileLabelData(
@@ -26,7 +27,7 @@ object ProfileLabels {
         val abbr = Fonts.torus.textPath(data.abbr, 180.0, 110.0, 36.0, "center baseline", "#fff")
         val number = Fonts.torus.get2SizeTextPath(data.dataMain, data.dataMid, 48.0, 36.0, 177.5, 154.88, "center baseline", "#fff")
         if (data.remark.isNotEmpty()) {
-            svg = Svg.setText(svg, Fonts.torus.textPath(data.remark, 210.0, 68.88, 18.0, "left baseline", data.colorRemark), "<g id=\"Text_LD1\">")
+            svg = Svg.setText(svg, Fonts.puHuiTi.textPath(data.remark, 210.0, 68.88, 18.0, "left baseline", data.colorRemark), "<g id=\"Text_LD1\">")
         }
         svg = Svg.setTexts(svg, listOf(abbr, iconTitle, number), "<g id=\"Text_LD1\">")
         svg = Svg.setText(svg, data.icon?.let { Svg.image(142.5, 0.0, 74.0, 74.0, it) }, "<g id=\"Icon_LD1\">")
@@ -40,18 +41,20 @@ object ProfileLabels {
         val number = Fonts.torus.get2SizeTextPath(data.dataMain, data.dataMid, 36.0, 24.0, 56.0, 44.75, "left baseline", "#fff")
         svg = Svg.setTexts(svg, listOf(abbr, iconTitle, number), "<g id=\"Text_LD2\">")
         if (data.remark.isNotEmpty()) {
-            svg = Svg.setText(svg, Fonts.torus.textPath(data.remark, 420.0, 14.88, 18.0, "right baseline", data.colorRemark), "<g id=\"Text_LD2\">")
+            svg = Svg.setText(svg, Fonts.puHuiTi.textPath(data.remark, 420.0, 14.88, 18.0, "right baseline", data.colorRemark), "<g id=\"Text_LD2\">")
         }
         svg = Svg.setText(svg, data.icon?.let { Svg.image(0.0, 0.0, 50.0, 50.0, it) }, "<g id=\"Icon_LD2\">")
         return svg
     }
 
-    fun d3(data: ProfileLabelData, delta: String = "", deltaColor: String = "none"): String {
+    fun rank(icon: String?, rank: String, count: Int, delta: String = "", deltaColor: String = "none"): String {
+        val pad = (if (rank == "S" || rank == "SH") "" else " ") + if (count < 1000) " " else ""
+        val countText = pad + if (count >= 100000) Numbers.floor(count, 2) else count.toString()
         var svg = "<g id=\"Icon_LD3\"></g><g id=\"Text_LD3\"></g>"
-        val text = Fonts.poppinsBold.textPath(data.dataMain, 42.0, 32.0, 18.0, "left baseline", "#fff")
-        val deltaPath = Fonts.poppinsBold.textPath(delta, 42.0, 14.0, 14.0, "left baseline", deltaColor)
+        val text = Fonts.poppinsBold.textPath(countText, 42.0, 32.0, 18.0, "left baseline", "#fff")
+        val deltaPath = Fonts.poppinsBold.textPath(pad + delta, 42.0, 14.0, 14.0, "left baseline", deltaColor)
         svg = Svg.setTexts(svg, listOf(text, deltaPath), "<g id=\"Text_LD3\">")
-        svg = Svg.setText(svg, data.icon?.let { Svg.image(5.0, 5.0, 40.0, 40.0, it) }, "<g id=\"Icon_LD3\">")
+        svg = Svg.setText(svg, icon?.let { Svg.image(5.0, 5.0, 40.0, 40.0, it) }, "<g id=\"Icon_LD3\">")
         return svg
     }
 
@@ -102,7 +105,7 @@ object ProfileLabels {
         val number = Fonts.torus.get2SizeTextPath(data.dataMain, data.dataMid, 36.0, 24.0, 56.0, 46.0, "left baseline", "#fff")
         svg = Svg.setTexts(svg, listOf(iconTitle, number), "<g id=\"Text_LE\">")
         if (data.remark.isNotEmpty()) {
-            svg = Svg.setText(svg, Fonts.torus.textPath(data.remark, 200.0, 14.88, 18.0, "right baseline", data.colorRemark), "<g id=\"Text_LE\">")
+            svg = Svg.setText(svg, Fonts.puHuiTi.textPath(data.remark, 200.0, 14.88, 18.0, "right baseline", data.colorRemark), "<g id=\"Text_LE\">")
         }
         svg = Svg.setText(svg, data.icon?.let { Svg.image(0.0, 0.0, 50.0, 50.0, it) }, "<g id=\"Icon_LE\">")
         return svg

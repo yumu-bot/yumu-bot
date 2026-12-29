@@ -43,9 +43,9 @@ object D1NComponent {
         val tth = Numbers.floorParts(data.totalHits, -4)
         val pt = ProfileTime.parts(data.playTime.toDouble(), false)
         val labels = listOf(
-            ProfileLabels.d1(ProfileLabelData(assets.local("object-score-combo.png"), "Play Count", "PC", pc.integer, pc.decimal)),
-            ProfileLabels.d1(ProfileLabelData(assets.local("object-score-overalldifficulty.png"), "Total Hits", "TTH", tth.integer, tth.decimal)),
-            ProfileLabels.d1(ProfileLabelData(assets.local("object-score-length.png"), "Play Time", "PT", pt.large, pt.small)),
+            ProfileLabels.d1(ProfileLabelData(assets.local("object-score-combo.png"), "Play Count", "PC", pc.integer, pc.decimal, "游玩次数", "#ccc")),
+            ProfileLabels.d1(ProfileLabelData(assets.local("object-score-overalldifficulty.png"), "Total Hits", "TTH", tth.integer, tth.decimal, "击打次数", "#ccc")),
+            ProfileLabels.d1(ProfileLabelData(assets.local("object-score-length.png"), "Play Time", "PT", pt.large, pt.small, "游玩时间", "#ccc")),
         )
         labels.forEachIndexed { index, label ->
             svg = Svg.setText(svg, Svg.group(0.0, 20.0 + 240.0 * index, label), "<g id=\"Text_CF1\">")

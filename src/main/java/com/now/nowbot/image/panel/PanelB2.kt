@@ -27,6 +27,7 @@ data class PanelB2Data(
     val mapMinus: Skill6? = null,
     val type: String = "",
     val typePercent: Double = 0.0,
+    val isV7: Boolean = false,
 ) {
     companion object {
         fun fromMap(map: Map<*, *>): PanelB2Data {
@@ -35,6 +36,11 @@ data class PanelB2Data(
                 mapMinus = map["map_minus"] as? Skill6,
                 type = map["type"] as? String ?: "",
                 typePercent = (map["type_percent"] as? Number)?.toDouble() ?: 0.0,
+                isV7 = when (val version = map["version"]) {
+                    "v7", "v7.0" -> true
+                    is Number -> version.toDouble() == 7.0
+                    else -> false
+                },
             )
         }
     }
@@ -81,7 +87,12 @@ object PanelB2 {
             MARK_BANNER,
         )
 
-        val panelName = bPanelName("Map Minus v6.1 - Entering 'Firmament Castle \"Velier\"' ~ 0.6x \"Perfect Snap\" (!ymmm)", "MM")
+        val version = if (data.isV7) "v7.0" else "v6.1"
+        val panelName = bPanelName(
+            "Map Minus $version - Entering 'Firmament Castle \"Velier\"' ~ 0.6x \"Perfect Snap\" (!ymmm)",
+            "MM",
+            version = version.takeIf { data.isV7 },
+        )
         val total = mapMinus?.rating ?: 0.0
         val totalNumber = Numbers.floorParts(total, 2)
         val totalPath = Fonts.poppinsBold.get2SizeTextPath(
@@ -167,18 +178,14 @@ object PanelB2 {
         svg = Svg.setText(svg, centerCards[0], MARK_CENTER)
         svg = Svg.setText(svg, centerCards[1], MARK_CENTER)
 
-        val graphs = mapMinus?.graphs ?: emptyList()
-        val charts = CHART_CAPTIONS.indices.map { index ->
-            drawChart(
-                series = graphs.map { it.getOrElse(index) { 0.0 } },
-                base = bases.getOrNull(index),
-                x = CHART_X[index],
-                y = CHART_Y[index],
-                color = CHART_COLORS[index],
-                caption = CHART_CAPTIONS[index],
+        // Skill6.graphs 不参与序列化, JS 收不到各分项的曲线序列.
+        val captions = CHART_CAPTIONS.mapIndexed { index, caption ->
+            Fonts.poppinsBold.textPath(
+                "$caption: ${Numbers.floor(bases.getOrElse(index) { 0.0 }, 1)}",
+                1445.0 + CHART_X[index], 410.0 + CHART_Y[index], 24.0, "center baseline", "#fff",
             )
         }
-        svg = Svg.setTexts(svg, charts, MARK_RIGHT)
+        svg = Svg.setTexts(svg, captions, MARK_RIGHT)
 
         svg = Svg.setText(
             svg,
@@ -191,23 +198,4 @@ object PanelB2 {
     private val CHART_CAPTIONS = listOf("S", "B", "J", "F", "T", "U", "R", "E", "V", "H", "O", "G", "Y")
     private val CHART_X = listOf(0.0, 170.0, 340.0, 0.0, 0.0, 170.0, 0.0, 170.0, 340.0, 0.0, 170.0, 0.0, 170.0)
     private val CHART_Y = listOf(0.0, 0.0, 0.0, 115.0, 230.0, 230.0, 345.0, 345.0, 345.0, 460.0, 460.0, 575.0, 575.0)
-    private val CHART_COLORS = listOf(
-        "#39B449", "#8DC73D", "#C2D92F", "#920783", "#D32F2F", "#EB6877", "#00A8EC",
-        "#0071BC", "#0054A6", "#FFF100", "#EFC72A", "#FF9800", "#EB6100",
-    )
-
-    private fun drawChart(
-        series: List<Double>,
-        base: Double?,
-        x: Double,
-        y: Double,
-        color: String,
-        caption: String,
-    ): String {
-        return PanelDraw.lineChart(
-            series, 0.0, 0.0, 1370.0 + x, 445.0 + y, 150.0, 95.0, color, 0.7, 0.2, 3.0,
-        ) + Fonts.poppinsBold.textPath(
-            caption + ": " + Numbers.floor(base, 1), 75.0 + 1370.0 + x, -35.0 + 445.0 + y, 24.0, "center baseline", "#fff",
-        )
-    }
 }

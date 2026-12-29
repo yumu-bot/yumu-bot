@@ -93,7 +93,7 @@ object D6NComponent {
 
     private fun deltaText(value: Long): String {
         val sign = if (value > 0) "+" else if (value < 0) "-" else ""
-        return sign + Numbers.floor(kotlin.math.abs(value), -4, 2)
+        return if (value == 0L) "" else sign + Numbers.floor(value, -4, 2)
     }
 
     private fun padFront(values: List<Double>, length: Int): List<Double> {

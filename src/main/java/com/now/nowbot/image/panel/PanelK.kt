@@ -31,7 +31,6 @@ data class PanelKData(
     val dan: Map<String, Any> = emptyMap(),
     val vsUser: OsuUser? = null,
     val vsSkill: List<Double> = emptyList(),
-    val vsAbbreviates: List<String>? = null,
     val vsTotal: Double = 0.0,
     val vsDan: Map<String, Any> = emptyMap(),
     val panel: String = "KV",
@@ -47,10 +46,9 @@ data class PanelKData(
                 dan = anyMap(map["dan"]),
                 vsUser = map["vs_user"] as? OsuUser,
                 vsSkill = numbers(map["vs_skill"]),
-                vsAbbreviates = strings(map["vs_abbreviates"]),
                 vsTotal = (map["vs_total"] as? Number)?.toDouble() ?: 0.0,
                 vsDan = anyMap(map["vs_dan"]),
-                panel = map["panel"] as? String ?: "KV",
+                panel = map["panel"] as? String ?: "K",
             )
         }
 
@@ -149,9 +147,9 @@ object PanelK {
         svg = Svg.setText(svg, assets.randomBanner()?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
 
         val panelName = if (isVs) {
-            bPanelName("Skill VS v6.1 (!ymkv)", "KV")
+            bPanelName("Skill VS v7 (!ymkv)", "KV")
         } else {
-            bPanelName("Skill v6.1 (!ymk)", "K")
+            bPanelName("Skill v7 (!ymk)", "K")
         }
         svg = Svg.setTexts(svg, listOf(panelName, middlePath), MARK_INDEX)
 
@@ -175,10 +173,9 @@ object PanelK {
             }.joinToString("\n")
         }
 
-        val vsAbbrList = data.vsAbbreviates ?: DEFAULT_ABBR
         val vsValueMap = HashMap<String, Double>()
         val vsSkillList = data.vsSkill
-        vsAbbrList.forEachIndexed { index, key -> vsValueMap[key] = vsSkillList.getOrNull(index) ?: 0.0 }
+        abbrList.forEachIndexed { index, key -> vsValueMap[key] = vsSkillList.getOrNull(index) ?: 0.0 }
 
         val vsHexagonValues = HEXAGON_ORDER.map { (vsValueMap[it] ?: 0.0) / 10 }
         val vsValues = LABEL_ORDER.map { vsValueMap[it] ?: 0.0 }
@@ -314,7 +311,7 @@ object PanelK {
 
     private fun highestDan(dan: Map<String, Any>): DanResult? {
         return dan.values.filterIsInstance<DanResult>().fold(null as DanResult?) { max, current ->
-            if (current.level > (max?.level ?: -1.0)) current else max
+            if (current.level > (max?.level ?: 0.0)) current else max
         }
     }
 }

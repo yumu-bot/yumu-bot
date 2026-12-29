@@ -8,13 +8,13 @@ import com.now.nowbot.image.match.MatchCardSupport
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.Colors
 import com.now.nowbot.image.util.Numbers
-import com.now.nowbot.image.util.Texts
+import com.now.nowbot.model.osu.LazerMod
 
 data class MatchPlayerScore(
     val name: String = "Unknown",
     val avatar: String? = null,
     val score: Long = 0,
-    val mods: List<String> = emptyList(),
+    val mods: List<LazerMod> = emptyList(),
     val rank: Int = 0,
 )
 
@@ -56,35 +56,38 @@ object CardF {
             }
             val rawX = (data.redScore.toDouble() / data.totalScore) * 1330.0
             val midX = Numbers.clampToInteger(rawX, 930.0, 400.0) + 25.0
-            val redFont = if (data.redWin) Fonts.torusBold else Fonts.torusRegular
-            val blueFont = if (data.blueWin) Fonts.torusBold else Fonts.torusRegular
+            val redFont = if (data.blueWin) Fonts.torusRegular else Fonts.torusBold
+            val blueFont = if (data.redWin) Fonts.torusRegular else Fonts.torusBold
             if (data.redWin) {
                 svg = Svg.setText(svg, PanelDraw.linearGradientRect(0.0, 0.0, 1380.0, 210.0, 20.0, listOf("#CB3554", "#382E32"), listOf(20, 100), listOf(0, 0), 0.6), MARK_BACK_COLOR)
+                val point = PanelDraw.rect(0.0, 0.0, 12.0, 24.0, 6.0, "#D56E74")
+                svg = Svg.setText(svg, Svg.group(30.0 + 16.0 * maxOf(data.redWinsBefore - 1, 0), 176.0, point), MARK_PLUS_POINT)
             } else if (data.blueWin) {
                 svg = Svg.setText(svg, PanelDraw.linearGradientRect(0.0, 0.0, 1380.0, 210.0, 20.0, listOf("#382E32", "#008FE3"), listOf(0, 80), listOf(0, 0), 0.6), MARK_BACK_COLOR)
+                val point = PanelDraw.rect(0.0, 0.0, 12.0, 24.0, 6.0, "#55B1EF")
+                svg = Svg.setText(svg, Svg.group(1338.0 - 16.0 * maxOf(data.blueWinsBefore - 1, 0), 176.0, point), MARK_PLUS_POINT)
             } else {
-                svg = Svg.setText(svg, PanelDraw.rect(0.0, 0.0, 1380.0, 210.0, 20.0, "#382e32"), MARK_BACK_COLOR)
+                svg = Svg.setText(svg, "#382e32", MARK_BACK_COLOR)
             }
             val redText = if (data.redScore != 0L) redFont.textPath(data.redScore.toString(), midX - 5.0, 196.836, 24.0, "right baseline", "#fff") else ""
             val blueText = if (data.blueScore != 0L) blueFont.textPath(data.blueScore.toString(), midX + 5.0, 196.836, 24.0, "left baseline", "#fff") else ""
             val deltaText = if (delta != 0L) Fonts.torus.textPath(delta.toString(), midX, 132.877, 18.0, "center baseline", "#fff") else ""
             svg = Svg.setTexts(svg, listOf(redText, blueText, deltaText), MARK_TEXT)
         } else {
-            val none = data.none.ifEmpty { listOf(MatchPlayerScore(score = 0)) }
-            val first = none.maxByOrNull { it.score } ?: none.first()
+            val first = data.none.asReversed().maxByOrNull { it.score } ?: return ""
             val noneText = if (data.totalScore != 0L) Fonts.torus.textPath(data.totalScore.toString(), 670.0, 196.836, 24.0, "center baseline", "#fff") else ""
             svg = Svg.setText(svg, "#382e32", MARK_BACK_COLOR)
             svg = Svg.setText(svg, noneText, MARK_TEXT)
             svg = Svg.setText(svg, first.avatar?.let { Svg.image(0.0, 0.0, 1380.0, 210.0, it, 0.2) }, MARK_H2H_AVATAR)
         }
 
-        val redWidth = if (data.isTeamVs && data.red.isNotEmpty()) widths(data, "red", true) else if (!data.isTeamVs) widths(data, "none", true) else emptyList()
-        val blueWidth = if (data.isTeamVs && data.blue.isNotEmpty()) widths(data, "blue", true) else emptyList()
         if (data.isTeamVs) {
-            svg = implant(svg, data, "red", delta, data.red, redWidth, true, assets)
-            svg = implant(svg, data, "blue", delta, data.blue, blueWidth, true, assets)
+            val regular = data.red.size + data.blue.size <= 8
+            svg = implant(svg, data, "red", delta, data.red, widths(data, "red", regular), regular, assets)
+            svg = implant(svg, data, "blue", delta, data.blue, widths(data, "blue", regular), regular, assets)
         } else {
-            svg = implant(svg, data, "none", 0L, data.none, redWidth, true, assets)
+            val regular = data.none.size <= 8
+            svg = implant(svg, data, "none", 0L, data.none, widths(data, "none", regular), regular, assets)
         }
         return svg
     }
@@ -102,12 +105,12 @@ object CardF {
         }
         val minTeam = if (data.isTeamVs) if (less4) 400.0 else 20.0 else 0.0
         val minPlayer = if (data.isTeamVs) if (less4) 100.0 else 20.0 else if (less4 && list.size > 2) 100.0 else 0.0
-        val raw = (teamScore.toDouble() / data.totalScore.coerceAtLeast(1)) * 1330.0
+        val raw = (teamScore.toDouble() / data.totalScore) * 1330.0
         var widthCalc = Numbers.clampToInteger(raw, 1330.0 - minTeam, minTeam)
         var scoreCalc = teamScore
         val result = mutableListOf<Double>()
         list.asReversed().forEach { player ->
-            var width = widthCalc * player.score / scoreCalc
+            val width = widthCalc * player.score / scoreCalc
             if (width < minPlayer) {
                 result.add(0, minPlayer)
                 widthCalc -= minPlayer
@@ -128,21 +131,29 @@ object CardF {
         val colorList = if (team == "red") RED_COLORS else if (team == "blue") BLUE_COLORS else NONE_COLORS
         val isWin = if (team == "red") data.redWin else if (team == "blue") data.blueWin else true
         val scoreTextColor = if (team == "none") "#1C1719" else "#fff"
-        val less = widthArr.count { it < 100.0 }
+        val less = if (less4) 0 else widthArr.count { it < 100.0 }
+        if (less > 12) return out
         var calculateX = startX
+        for (i in 0 until less) {
+            val x = if (reverse) startX - 30 - 34 * (i / 4) else startX + 34 * (i / 4)
+            val y = 105.0 - 34 * (i % 4)
+            // JS label_C3 passes {avatar, isWin} to getAvatar, which expects avatar_url and leaves only the base circle.
+            out = Svg.setText(out, Svg.group(x, y, PanelDraw.circle(15.0, 15.0, 15.0, "#46393f")), MARK_BODY)
+            calculateX += widthArr[list.size - less + i] * direction
+        }
+        for (j in list.lastIndex - less downTo 0) {
+            val width = widthArr[j]
+            val deltaWidth = if (less == 0 && j == 0 && data.isTeamVs) Fonts.torus.width(delta.toString(), 18.0) else 0.0
+            out = implantLabel(out, list[j], calculateX + (width * direction / 2 - 50.0), 10.0, maxOf(100.0, width - deltaWidth), isWin, scoreTextColor, assets)
+            calculateX += width * direction
+        }
+        calculateX = startX
         var rectSum = 0.0
-        if (less4 || less == 0) {
-            for (i in widthArr.indices) {
-                val j = list.size - 1 - i
-                val width = widthArr[j]
-                val deltaWidth = if (j == 0 && data.isTeamVs) Fonts.torus.width(delta.toString(), 18.0) else 0.0
-                out = implantLabel(out, list[j], calculateX + width * direction / 2 - 50.0, 10.0, maxOf(100.0, width - deltaWidth), isWin, scoreTextColor, assets)
-                rectSum += width
-                out = Svg.setText(out, PanelDraw.rect(if (!reverse) startX else calculateX - width, 140.0, rectSum, 30.0, 15.0, colorList.getOrElse(j) { "#fff" }), MARK_SCORE_BAR)
-                calculateX += width * direction
-            }
-        } else {
-            out = implantLabel(out, list.first(), startX, 10.0, widthArr.first(), isWin, scoreTextColor, assets)
+        for (j in widthArr.indices.reversed()) {
+            val width = widthArr[j]
+            rectSum += width
+            out = Svg.setText(out, PanelDraw.rect(if (!reverse) startX else calculateX - width, 140.0, rectSum, 30.0, 15.0, colorList.getOrElse(j) { "#fff" }), MARK_SCORE_BAR)
+            calculateX += width * direction
         }
         return out
     }
@@ -159,8 +170,9 @@ object CardF {
             <g id="Mods_LC1"></g><g id="Label_LC1"></g><g id="Text_LC1"></g>
         """.trimIndent()
         player.mods.forEachIndexed { index, mod ->
+            if (mod.acronym.isEmpty() || mod.acronym == "NF") return@forEachIndexed
             val offset = 100.0 - player.mods.size * 10.0
-            svg = Svg.setText(svg, PanelDraw.circle(offset + index * 10.0, 90.0, 10.0, Colors.getModColor(mod)), "<g id=\"Mods_LC1\">")
+            svg = Svg.setText(svg, PanelDraw.circle(offset + index * 10.0, 90.0, 10.0, Colors.getModColor(mod.acronym, mod.color)), "<g id=\"Mods_LC1\">")
         }
         val name = Fonts.torusBold.textPath(Fonts.torusBold.cutStringTail(player.name, 18.0, maxWidth), 50.0, 118.877, 18.0, "center baseline", "#fff")
         val score = Numbers.floorParts(player.score, -4)
@@ -173,7 +185,13 @@ object CardF {
         return Svg.setText(svg, avatar?.let { Svg.image(0.0, 0.0, 100.0, 100.0, it, if (isWin) 1.0 else 0.3) }, "<g style=\"clip-path: url(#clippath-LC1-1);\">")
     }
 
-    private val RED_COLORS = listOf("#D56E74", "#CB3554", "#801D34", "#601025", "#61003F", "#811554", "#CA2C82", "#D46DA1")
-    private val BLUE_COLORS = listOf("#55B1EF", "#009DEA", "#006899", "#004E74", "#002D59", "#0D3F75", "#1B62B2", "#587EC2")
-    private val NONE_COLORS = listOf("#fff", "#aaa", "#ccc", "#888", "#eee", "#999", "#bbb", "#777")
+    private val RED_COLORS = listOf(
+        "#D56E74", "#CB3554", "#801D34", "#601025", "#61003F", "#811554", "#CA2C82", "#D46DA1",
+        "#925C9F", "#792984", "#4F1056", "#3B0041", "#110043", "#1D105A", "#302787", "#59509E",
+    )
+    private val BLUE_COLORS = listOf(
+        "#55B1EF", "#009DEA", "#006899", "#004E74", "#002D59", "#0D3F75", "#1B62B2", "#587EC2",
+        "#5867AF", "#28479B", "#182B66", "#0B1C4D", "#110043", "#1D105A", "#302787", "#59509E",
+    )
+    private val NONE_COLORS = listOf("#fff", "#aaa", "#ccc", "#888", "#eee", "#999", "#bbb", "#777").let { it + it }
 }

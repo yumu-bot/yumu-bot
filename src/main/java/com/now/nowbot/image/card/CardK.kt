@@ -120,7 +120,7 @@ object CardK {
             skillColor = "#fff",
             hexagonColor = "#bbb",
             mods = score.mods,
-            rank = score.rank,
+            rank = score.lazerRank,
         )
     }
 

@@ -3,15 +3,13 @@ package com.now.nowbot.image.component.e7
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.Mods
 import com.now.nowbot.image.draw.PanelDraw
-import com.now.nowbot.image.draw.mapBackground
+import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.font.TextPart
 import com.now.nowbot.image.font.Typography
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.Colors
-import com.now.nowbot.image.util.GameModes
 import com.now.nowbot.image.util.Numbers
-import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.LazerMod
 import com.now.nowbot.model.osu.MicroUser
@@ -43,13 +41,13 @@ object E7Components {
         val rfMax = rf.maxOrNull() ?: 0.0
         val color = Colors.getRankColor(data.rank)
         return PanelDraw.rect(0.0, 0.0, 490.0, 250.0, 20.0, "#382e32") +
-            Fonts.poppinsBold.textPath("Density", 15.0, 28.0, 18.0, "left baseline", "#fff") +
-            Fonts.poppinsBold.textPath("Retry & Fail", 15.0, 138.0, 18.0, "left baseline", "#fff") +
-            Fonts.poppinsBold.textPath(Numbers.floor(beatmap.beatmapset?.rating ?: 0.0, 1) + " / 10", 475.0, 28.0, 18.0, "right baseline", "#fff") +
-            Fonts.poppinsBold.textPath("$pass / $play [$passPercent%]", 475.0, 138.0, 18.0, "right baseline", "#fff") +
             PanelDraw.lineChart(density, densityMax, 0.0, 15.0, 115.0, 460.0, 80.0, color, 1.0, 0.4, 3.0) +
             PanelDraw.barChart(rf, rfMax, 0.0, 15.0, 235.0, 460.0, 80.0, 2.0, 0.0, "#f6d659") +
-            PanelDraw.barChart(fails.map { it.toDouble() }, rfMax, 0.0, 15.0, 235.0, 460.0, 80.0, 2.0, 0.0, "#ed6c9e")
+            PanelDraw.barChart(fails.map { it.toDouble() }, rfMax, 0.0, 15.0, 235.0, 460.0, 80.0, 2.0, 0.0, "#ed6c9e") +
+            Fonts.poppinsBold.textPath("Density", 15.0, 28.0, 18.0, "left baseline", "#fff") +
+            Fonts.poppinsBold.textPath("Retry & Fail", 15.0, 138.0, 18.0, "left baseline", "#fff") +
+            Fonts.poppinsBold.textPath(Numbers.floor(beatmap.beatmapset?.rating?.toString()?.toDouble() ?: 0.0, 1) + " / 10", 475.0, 28.0, 18.0, "right baseline", "#fff") +
+            Fonts.poppinsBold.textPath("$pass / $play [$passPercent%]", 475.0, 138.0, 18.0, "right baseline", "#fff")
     }
 
     fun e5(data: E5Data, assets: ImageAssets): String {
@@ -74,7 +72,7 @@ object E7Components {
         var svg = "<defs><clipPath id=\"clippath-OE11-1\"><polygon points=\"410 80 220 190 220 410 410 520 600 410 600 190 410 80\" style=\"fill: none;\"/></clipPath></defs>" +
             "<g id=\"Base_OE11\"></g><g id=\"Background_OE11\" style=\"clip-path: url(#clippath-OE11-1);\"></g><g id=\"Overlay_OE11\"></g>"
         svg = Svg.setText(svg, assets.local("object-beatmap-hexagon.png")?.let { Svg.image(200.0, 75.0, 420.0, 450.0, it) }, "<g id=\"Overlay_OE11\">")
-        svg = Svg.setText(svg, data.background?.let { Svg.image(220.0, 95.0, 380.0, 410.0, it) }, "<g style=\"clip-path: url(#clippath-OE11-1);\">")
+        svg = Svg.setText(svg, data.background?.let { Svg.image(220.0, 95.0, 380.0, 410.0, it) }, "<g id=\"Background_OE11\" style=\"clip-path: url(#clippath-OE11-1);\">")
         return Svg.setText(svg, assets.local("object-beatmap-mask.png")?.let { Svg.image(200.0, 75.0, 420.0, 450.0, it) }, "<g id=\"Base_OE11\">")
     }
 
@@ -87,13 +85,24 @@ object E7Components {
         val texts = Typography.multipleTextPath(textArray, 20.0, 88.0, "left baseline")
         val title = Fonts.poppinsBold.textPath("Scoring Type", 475.0, 28.0, 18.0, "right baseline", "#fff")
         val width = maxOf((data.playerCount / 16.0) * 460.0, 30.0)
-        val playerRect = PanelDraw.linearGradientRect(15.0, 105.0, width, 30.0, 15.0, listOf("#4FACFE", "#00F2FE"), listOf(0, 100), listOf(0, 0), 1.0)
+        val defs = """
+            <defs>
+                <clipPath id="clippath-OE12-6"><rect x="15" y="105" width="460" height="30" rx="15" ry="15"/></clipPath>
+                <linearGradient id="grad-OE12-16" x1="0%" y1="50%" x2="100%" y2="50%">
+                    <stop offset="0%" stop-color="#4FACFE"/><stop offset="100%" stop-color="#00F2FE"/>
+                </linearGradient>
+            </defs>
+        """.trimIndent()
+        val track = PanelDraw.rect(15.0, 105.0, 460.0, 30.0, 15.0, "url(#grad-OE12-16)", 0.2)
+        val playerRect = PanelDraw.rect(15.0, 105.0, width, 30.0, 15.0, "url(#grad-OE12-16)")
         val playerText = Fonts.poppinsBold.textPath(data.playerCount.toString(), 15.0 + width - 10.0, 128.0, 24.0, "right baseline", "#fff")
-        return PanelDraw.rect(0.0, 0.0, 490.0, 150.0, 20.0, "#382e32", 1.0) + texts + title + playerRect + playerText
+        return defs + PanelDraw.rect(0.0, 0.0, 490.0, 150.0, 20.0, "#382e32", 1.0) + track +
+            "<g clip-path=\"url(#clippath-OE12-6)\">$playerRect</g>" + playerText + title + texts
     }
 
     fun cardE7(player: MicroUser, showName: Boolean, assets: ImageAssets): String {
-        val avatar = assets.remote(player.avatarUrl) ?: assets.remote("https://a.ppy.sh/${player.userID}") ?: return ""
+        if (player.avatarUrl.isNullOrBlank()) return ""
+        val avatar = assets.avatar(player.avatarUrl) ?: return ""
         var svg = "<defs><clipPath id=\"clippath-CE7-1\"><circle cx=\"50\" cy=\"40\" r=\"40\" style=\"fill: none;\"/></clipPath></defs>" +
             "<g id=\"Base_CE7\"></g><g id=\"Background_CE7\" style=\"clip-path: url(#clippath-CE7-1);\"></g><g id=\"Text_CE7\"></g>"
         svg = Svg.setText(svg, Svg.image(10.0, 0.0, 80.0, 80.0, avatar), "<g id=\"Background_CE7\" style=\"clip-path: url(#clippath-CE7-1);\">")
@@ -104,24 +113,12 @@ object E7Components {
     fun e13(data: E13Data, assets: ImageAssets): String {
         var svg = "<g id=\"Base_OE13\"></g><g id=\"Avatar_OE13\"></g><g id=\"Text_OE13\"></g>"
         val title = Fonts.poppinsBold.textPath("Lobby", 15.0, 28.0, 18.0, "left baseline", "#fff")
-        val length = data.players.size
-        if (length <= 12) {
-            for (i in 0..2) for (j in 0..3) {
-                val k = i * 4 + j
-                if (k >= length) return@e13 finish(svg, title)
-                svg = Svg.setText(svg, Svg.group(j * 118.0 + 18.0, i * 135.0 + 40.0, cardE7(data.players[k], true, assets)), "<g id=\"Avatar_OE13\">")
-            }
-        } else {
-            for (i in 0..3) for (j in 0..3) {
-                val k = i * 4 + j
-                if (k >= length) return@e13 finish(svg, title)
-                svg = Svg.setText(svg, Svg.group(j * 118.0 + 18.0, i * 100.0 + 40.0, cardE7(data.players[k], false, assets)), "<g id=\"Avatar_OE13\">")
-            }
+        val showName = data.players.size <= 12
+        val spacing = if (showName) 135.0 else 100.0
+        val players = data.players.take(16).mapIndexed { index, player ->
+            Svg.group(index % 4 * 118.0 + 18.0, index / 4 * spacing + 40.0, cardE7(player, showName, assets))
         }
-        return finish(svg, title)
-    }
-
-    private fun finish(svg: String, title: String): String {
+        svg = Svg.setTexts(svg, players, "<g id=\"Avatar_OE13\">")
         val withTitle = Svg.setText(svg, title, "<g id=\"Text_OE13\">")
         return Svg.setText(withTitle, PanelDraw.rect(0.0, 0.0, 490.0, 440.0, 20.0, "#382e32", 1.0), "<g id=\"Base_OE13\">")
     }

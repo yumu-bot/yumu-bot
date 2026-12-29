@@ -10,6 +10,8 @@ import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
 import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.draw.Templates
+import com.now.nowbot.image.draw.VERSION_QUERY
+import com.now.nowbot.image.draw.avatarRef
 import com.now.nowbot.image.draw.randomBanner
 import com.now.nowbot.image.markdown.MarkdownRenderer
 import com.now.nowbot.image.resource.RenderResourceLease
@@ -20,7 +22,6 @@ import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.image.util.TimeFormat
 import com.now.nowbot.model.osu.MicroUser
 import java.time.OffsetDateTime
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 object PanelA9 {
@@ -33,7 +34,6 @@ object PanelA9 {
 
     private val HTML_TAG = Regex("""</?[\s\S]*?/?>""")
     private val BBCODE_TAG = Regex("""\[/?[^\]]+]""")
-    private val ZONE: ZoneOffset = ZoneOffset.ofHours(8)
     private val MONTH_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM")
     private val LAST_VISIT_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
@@ -50,6 +50,7 @@ object PanelA9 {
             remote,
             report = RenderReport(),
         )
+        val title = PanelBatchSupport.panelName("Team (!ymtm)", "TM")
         val description = descriptionImage(team, lease, markdownRenderer)
         return toSvg(
             team = team,
@@ -58,6 +59,7 @@ object PanelA9 {
             assets = assets,
             descriptionUrl = description?.first,
             descriptionHeight = description?.second ?: 0,
+            title = title,
         )
     }
 
@@ -70,7 +72,7 @@ object PanelA9 {
         val team = payload["team"] as? Team
             ?: throw IllegalArgumentException("A9 参数缺少 Team")
         val page = (payload["page"] as? Number)?.toInt() ?: 1
-        val maxPage = (payload["max_page"] as? Number)?.toInt() ?: 1
+        val maxPage = (payload["max_page"] as? Number)?.toInt() ?: 0
         return toSvg(team, page, maxPage, lease, markdownRenderer, remote)
     }
 
@@ -81,12 +83,9 @@ object PanelA9 {
         assets: ImageAssets,
         descriptionUrl: String? = null,
         descriptionHeight: Int = 0,
+        title: String = PanelBatchSupport.panelName("Team (!ymtm)", "TM"),
     ): String {
-        val totalPages = maxPage.coerceAtLeast(1)
-        val currentPage = page.coerceIn(1, totalPages)
-        val members = team.members
-            .drop((currentPage - 1) * PAGE_SIZE)
-            .take(PAGE_SIZE)
+        val members = if (page > 0) team.members.drop((page - 1) * PAGE_SIZE).take(PAGE_SIZE) else emptyList()
 
         val panelHeight = PanelBatchSupport.panelHeight(
             members.size,
@@ -102,9 +101,15 @@ object PanelA9 {
         svg = PanelBatchSupport.applyHeights(svg, panelHeight, cardHeight)
 
         val mainCard = CardA2.render(teamCardData(team, assets), assets)
-        val banner = assets.resolveRef(team.coverUrl)
-            ?: assets.local("beatmap-DLfailBG.webp")
-            ?: assets.randomBanner()
+        val banner = if (team.coverUrl.isNullOrEmpty()) assets.randomBanner() else
+            assets.resolveRef(team.coverUrl) ?: assets.local("beatmap-DLfailBG.webp")
+
+        assets.prefetch(buildMap {
+            for (member in listOfNotNull(team.leader) + members) {
+                avatarRef(member.avatarUrl, member.userID)?.let { put(it, VERSION_QUERY.containsMatchIn(it)) }
+                (member.coverUrl ?: member.cover?.url)?.let { put(it, true) }
+            }
+        })
 
         val leaderGroup = team.leader?.let { leader ->
             Svg.group(40.0, 330.0, CardA1.render(memberCardData(leader, true, assets), assets))
@@ -136,10 +141,10 @@ object PanelA9 {
             }
             gold?.let { append(it).append('\n') }
             leaderGroup?.let { append(it).append('\n') }
-            append(PanelBatchSupport.page(currentPage, totalPages, panelHeight))
+            append(PanelBatchSupport.page(page, maxPage, panelHeight))
         }
 
-        svg = Svg.setText(svg, PanelBatchSupport.panelName("Team (!ymtm)", "TM"), MARK_INDEX)
+        svg = Svg.setText(svg, title, MARK_INDEX)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, mainCard), MARK_MAIN)
         svg = Svg.setText(
             svg,
@@ -198,13 +203,13 @@ object PanelA9 {
             " // " + isOpen +
             " // " + (team.emptySlots ?: 0) + " Slots"
         val month = team.createdAt
-            ?.atZoneSameInstant(ZONE)
+            ?.plusHours(8)
             ?.format(MONTH_FORMAT)
-            ?: TimeFormat.nowTimestamp().take(7)
+            ?: "Invalid date"
         return CardA2Data(
             background = assets.resolveRef(team.flagUrl),
             mapStatus = "",
-            title1 = team.name ?: "Team",
+            title1 = team.name?.takeIf { it.isNotEmpty() } ?: "Team",
             title2 = title2,
             left1 = "RKS: " + Numbers.round(stats?.rankedScore ?: 0L, -4, 0),
             left2 = "PC: " + Numbers.jsRound((stats?.playCount ?: 0L).toDouble()).toLong(),
@@ -222,10 +227,10 @@ object PanelA9 {
             background = UserListCards.banner(user, assets),
             avatar = UserListCards.avatarOf(user.userID, user.avatarUrl, assets),
             subIcon1 = if (user.isSupporter) assets.local("object-card-supporter.png") else null,
-            country = user.countryCode.ifBlank { user.country?.code.orEmpty() }.ifBlank { "CN" },
+            country = user.countryCode.ifEmpty { "CN" },
             teamUrl = user.team?.flag,
             top1 = user.username,
-            left1 = "[" + (user.team?.shortName ?: "?") + "]",
+            left1 = "[" + user.team?.shortName.orEmpty().ifEmpty { "?" } + "]",
             left2 = if (leader) "leader" else "member",
             right1 = "(" + (if (secret) "?" else TimeFormat.difference(user.lastVisitString)) + ")",
             right2 = "last visit: " + (if (secret) "?" else formatLastVisit(user.lastVisitString)),
@@ -239,6 +244,6 @@ object PanelA9 {
         if (value.isBlank()) return "Invalid date"
         val time = runCatching { OffsetDateTime.parse(value) }.getOrNull()
             ?: return "Invalid date"
-        return time.atZoneSameInstant(ZONE).format(LAST_VISIT_FORMAT)
+        return time.plusHours(8).format(LAST_VISIT_FORMAT)
     }
 }

@@ -55,6 +55,12 @@ class SafeRemoteImageSource internal constructor(
         return fetch(if (useCache) target.toString() else null) { load(target) }
     }
 
+    override fun readUncached(url: String, maxBytes: Long, timeoutMillis: Long): ByteArray? {
+        val target = urlPolicy.parse(url) ?: return null
+        val deadline = nanoTime() + TimeUnit.MILLISECONDS.toNanos(minOf(config.callTimeoutMillis, timeoutMillis))
+        return fetch(null) { load(target, deadline, minOf(config.maxImageBytes, maxBytes)) }
+    }
+
     override fun readDiffBackground(bid: Long): ByteArray? {
         if (bid <= 0) return null
         return fetch("diff-bg:$bid") { loadDiffBackground(bid) }
@@ -143,8 +149,11 @@ class SafeRemoteImageSource internal constructor(
         }
     }
 
-    private fun load(start: HttpUrl): ByteArray? {
-        val deadline = nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.callTimeoutMillis)
+    private fun load(
+        start: HttpUrl,
+        deadline: Long = nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.callTimeoutMillis),
+        maxBytes: Long = config.maxImageBytes,
+    ): ByteArray? {
         var current = start
         var redirects = 0
 
@@ -176,7 +185,7 @@ class SafeRemoteImageSource internal constructor(
 
             return try {
                 response.use { image ->
-                    if (image.statusCode in 200..299) readImage(image) else null
+                    if (image.statusCode in 200..299) readImage(image, maxBytes) else null
                 }
             } catch (e: IOException) {
                 logFailure(current, e)
@@ -185,18 +194,18 @@ class SafeRemoteImageSource internal constructor(
         }
     }
 
-    private fun readImage(response: RemoteImageResponse): ByteArray? {
+    private fun readImage(response: RemoteImageResponse, maxBytes: Long): ByteArray? {
         if (!isAllowedContentType(response.contentType)) return null
-        val bytes = readBody(response) ?: return null
+        val bytes = readBody(response, maxBytes) ?: return null
         val mediaType = RenderResourceMediaTypes.detect(bytes) ?: return null
         if (mediaType.subtype.equals("svg+xml", ignoreCase = true)) return null
         return bytes
     }
 
-    private fun readBody(response: RemoteImageResponse): ByteArray? {
-        if (response.contentLength > config.maxImageBytes) return null
+    private fun readBody(response: RemoteImageResponse, maxBytes: Long = config.maxImageBytes): ByteArray? {
+        if (response.contentLength > maxBytes) return null
         val body = response.body ?: return null
-        return readLimited(body, config.maxImageBytes)?.takeIf { it.isNotEmpty() }
+        return readLimited(body, maxBytes)?.takeIf { it.isNotEmpty() }
     }
 
     private fun readLimited(body: InputStream, limit: Long): ByteArray? {

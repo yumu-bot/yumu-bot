@@ -34,6 +34,7 @@ import com.now.nowbot.image.panel.PanelB3Data
 import com.now.nowbot.image.panel.PanelB4
 import com.now.nowbot.image.panel.PanelC
 import com.now.nowbot.image.panel.PanelC2
+import com.now.nowbot.image.panel.PanelChart
 import com.now.nowbot.image.panel.PanelD
 import com.now.nowbot.image.panel.PanelD2
 import com.now.nowbot.image.panel.PanelD2Param
@@ -62,6 +63,8 @@ import com.now.nowbot.image.panel.PanelT
 import com.now.nowbot.image.panel.PanelU
 import com.now.nowbot.image.panel.PanelV
 import com.now.nowbot.image.panel.PanelV2
+import com.now.nowbot.image.panel.PanelW
+import com.now.nowbot.image.panel.PanelYear
 import com.now.nowbot.image.panel.PanelAlpha
 import com.now.nowbot.image.panel.PanelDelta
 import com.now.nowbot.image.panel.PanelDeltaParam
@@ -82,6 +85,7 @@ import com.now.nowbot.image.view.ViewSource
 import com.now.nowbot.image.scorelist.ScoreListOutputFormat
 import com.now.nowbot.image.util.Colors
 import com.now.nowbot.image.userlist.UserListMapParams
+import com.now.nowbot.model.YearSummary
 import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.Beatmapset
 import com.now.nowbot.model.osu.BeatmapsetSearch
@@ -114,6 +118,7 @@ import com.now.nowbot.service.messageServiceImpl.OsuAvatarCardService.UserAvatar
 import com.now.nowbot.service.messageServiceImpl.PopularService.PanelTData
 import com.now.nowbot.service.messageServiceImpl.ViewService.ViewParam
 import com.now.nowbot.service.messageServiceImpl.ScorePRService.PanelE5Param
+import com.now.nowbot.service.messageServiceImpl.ScoreVSService.ScoreVSData
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import org.springframework.stereotype.Component
@@ -285,6 +290,11 @@ class PanelRenderDispatcher(
                 renderWith(policy.advancedFormat) { assets -> PanelC2.toSvg(series, assets) }
             }
 
+            "CHART" -> {
+                val charts = collection(payloadMap(payload, key), "charts", key)
+                context.renderBytes { PanelChart.render(charts, htmlRenderer) }
+            }
+
             "D" -> {
                 val body = payloadMap(payload, key)
                 val param = dParam(body)
@@ -311,7 +321,8 @@ class PanelRenderDispatcher(
 
             "E5" -> {
                 val param = e5Param(payload, key)
-                renderWith(policy.defaultFormat) { assets -> PanelE5.render(param, assets) }
+                val matchId = ((payload as? Map<*, *>)?.get("match") as? Number)?.toLong()
+                renderWith(policy.defaultFormat) { assets -> PanelE5.render(param, assets, matchId) }
             }
 
             "E7" -> {
@@ -335,23 +346,20 @@ class PanelRenderDispatcher(
                 } else {
                     val body = payloadMap(payload, key)
                     rating = requireTyped(body, "match", key)
-                    quickplay = optionalString(body, "panel", key) == "RP"
+                    quickplay = optionalString(body, "panel", key)?.contains("RP") == true
                 }
                 renderWith(policy.defaultFormat) { assets -> PanelF.render(rating, quickplay, assets) }
             }
 
-            "F3" -> {
+            "F3", "F4" -> {
                 val body = payloadMap(payload, key)
                 val rating = requireTyped<MatchRating>(body, "match", key)
                 val round = requireTyped<MatchRound>(body, "round", key)
                 val roundResult = optionalString(body, "panel", key) == "RR"
-                renderWith(policy.defaultFormat) { assets -> PanelF3.render(rating, round, roundResult, assets) }
-            }
-
-            "F4" -> {
-                val body = payloadMap(payload, key)
-                val round = requireTyped<MatchRound>(body, "round", key)
-                renderWith(policy.defaultFormat) { assets -> PanelF4.render(round, assets) }
+                renderWith(policy.defaultFormat) { assets ->
+                    if (key == "F4") PanelF4.render(rating, round, roundResult, assets)
+                    else PanelF3.render(rating, round, roundResult, assets)
+                }
             }
 
             "H" -> {
@@ -460,6 +468,23 @@ class PanelRenderDispatcher(
                     ?: throw IllegalStateException("V2 无法获取 .osu 原文: beatmapID=${param.beatmap.beatmapID}")
                 val source = ViewSource.fromText(text, param.mode)
                 renderWith(policy.advancedFormat) { assets -> PanelV2.toSvg(param, source, assets) }
+            }
+
+            "W" -> {
+                val body = payloadMap(payload, key)
+                val my = requireTyped<LazerScore>(body, "my", key)
+                val param = ScoreVSData(
+                    me = requireTyped(body, "me", key),
+                    my = my,
+                    other = requireTyped(body, "other", key),
+                    others = requireTyped(body, "others", key),
+                    beatmap = optionalTyped<Beatmap>(body, "beatmap", key) ?: my.beatmap,
+                    myProgress = optionalTyped<Number>(body, "my_progress", key)?.toDouble() ?: 1.0,
+                    othersProgress = optionalTyped<Number>(body, "others_progress", key)?.toDouble() ?: 1.0,
+                    myAttributes = optionalTyped(body, "my_attributes", key),
+                    othersAttributes = optionalTyped(body, "others_attributes", key),
+                )
+                renderWith(policy.defaultFormat) { assets -> PanelW.render(param, assets) }
             }
 
             "ALPHA" -> {
@@ -595,6 +620,18 @@ class PanelRenderDispatcher(
             }
 
             else -> throw UnsupportedOperationException("面板未接入: $name")
+        }
+    }
+
+    fun renderYear(summary: YearSummary): List<ByteArray> {
+        var panel: PanelYear? = null
+        return summary.modes.map { mode ->
+            contextFactory.withContext { context ->
+                context.renderSvg(ScreenshotType.PNG) { assets ->
+                    val year = panel ?: PanelYear(summary, context.remoteImageSource, assets).also { panel = it }
+                    year.toSvg(mode, context.lease)
+                }
+            }
         }
     }
 
@@ -762,7 +799,8 @@ class PanelRenderDispatcher(
     }
 
     private fun e5Param(payload: Any?, name: String): PanelE5Param {
-        if (payload is PanelE5Param) return payload
+        // 直传 DTO 只有 history, 仅 toMap() 会提供 JS 读取的 history_user.
+        if (payload is PanelE5Param) return payload.copy(history = null)
         val map = payloadMap(payload, name)
         val user = requireTyped<OsuUser>(map, "user", name)
         val score = requireTyped<LazerScore>(map, "score", name)
@@ -804,7 +842,7 @@ class PanelRenderDispatcher(
             mode = modeString(map["mode"], "D"),
             bpTimes = intArray(map, "bp-times", "D") ?: IntArray(0),
             bonusPp = (map["bonus_pp"] as? Number)?.toDouble() ?: 0.0,
-            day = (map["day"] as? Number)?.toLong() ?: 1L,
+            day = (map["day"] as? Number)?.toLong(),
         )
     }
 
@@ -816,7 +854,7 @@ class PanelRenderDispatcher(
             scores = listTyped<LazerScore>(map, "scores", "D2"),
             bestTime = intArray(map, "best_time", "D2") ?: IntArray(0),
             mode = modeString(map["mode"], "D2"),
-            historyDay = (map["history_day"] as? Number)?.toLong() ?: 1L,
+            historyDay = (map["history_day"] as? Number)?.toLong(),
         )
     }
 
@@ -836,7 +874,11 @@ class PanelRenderDispatcher(
             historyUser = optionalTyped<OsuUser>(map, "history_user", "D3"),
             percentiles = percentiles,
             bonusPp = (map["bonus_pp"] as? Number)?.toDouble() ?: 0.0,
-            historyDay = (map["history_day"] as? Number)?.toLong() ?: 1L,
+            historyDay = (map["history_day"] as? Number)?.toLong(),
+            bestArray = optionalTyped(map, "best_arr", "D3"),
+            playcountsArray = optionalTyped(map, "playcount_arr", "D3"),
+            rankingArray = optionalTyped(map, "ranking_arr", "D3"),
+            highestRanking = optionalTyped(map, "highest_rank", "D3"),
         )
     }
 

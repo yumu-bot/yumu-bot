@@ -1,8 +1,10 @@
 package com.now.nowbot.image.component.e10
 
+import com.now.nowbot.image.card.CardA1
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.Mods
 import com.now.nowbot.image.draw.PanelDraw
+import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.font.TextPart
 import com.now.nowbot.image.font.Typography
@@ -12,7 +14,6 @@ import com.now.nowbot.image.util.Colors
 import com.now.nowbot.image.util.GameModes
 import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.image.util.Texts
-import com.now.nowbot.model.calculate.CalculatePerformance
 import com.now.nowbot.model.calculate.FullCalculatePerformance
 import com.now.nowbot.model.calculate.RosuPerformance
 import com.now.nowbot.model.osu.LazerScore
@@ -92,12 +93,9 @@ object E10UserCard {
         } else {
             "AFK"
         }
-        val country = user.country?.code?.ifBlank { user.countryCode } ?: user.countryCode.ifBlank { "CN" }
-        val background = profileCard
-            ?: user.coverUrl.takeIf { it.isNotBlank() }
-            ?: user.cover?.url?.takeIf { it.isNotBlank() }
-            ?: assets.localBanner(bannerIndex)
-        val avatar = user.avatarUrl.takeIf { it.isNotBlank() } ?: "avatar-guest.png"
+        val country = user.country?.code.orEmpty().ifBlank { "CN" }
+        val background = CardA1.background(user, assets, profileCard, bannerIndex)
+        val avatar = assets.avatar(user.avatarUrl, user.userID)
         val teamUrl = user.team?.flag
 
         val top1Path = Fonts.poppinsBold.textPath(
@@ -111,12 +109,12 @@ object E10UserCard {
         svg = Svg.setTexts(svg, listOf(top1Path, top2Path, leftPath, rightPath), "<g id=\"Text\">")
         svg = Svg.setText(
             svg,
-            assets.resolveRef(background)?.let { Svg.image(0.0, 0.0, 500.0, 230.0, it, 0.6) },
+            background?.let { Svg.image(0.0, 0.0, 500.0, 230.0, it, 0.6) },
             "<g style=\"clip-path: url(#clippath-CO1-1);\">",
         )
         svg = Svg.setText(
             svg,
-            assets.resolveRef(avatar)?.let { Svg.image(25.0, 25.0, 140.0, 140.0, it) },
+            avatar?.let { Svg.image(25.0, 25.0, 140.0, 140.0, it) },
             "<g style=\"clip-path: url(#clippath-CO1-2);\">",
         )
         svg = Svg.setText(
@@ -163,7 +161,7 @@ object E10Status {
     fun render(score: LazerScore, assets: ImageAssets): String {
         var svg = "<g id=\"Text_OE3\"></g><g id=\"Image_OE3\"></g>"
         val rrect = PanelDraw.rect(0.0, 0.0, 315.0, 80.0, 40.0, "#382E32", 1.0)
-        val status = score.beatmap.status.ifBlank { "graveyard" }
+        val status = score.beatmap.status
         val statusText = Fonts.poppinsBold.textPath(
             Fonts.poppinsBold.cutStringTail(status.uppercase(), 30.0, 315.0 - 15 - 85),
             85.0, 35.0, 30.0, "left baseline",
@@ -332,7 +330,8 @@ object E10Center {
         } else if (isFc) {
             top = "FC"
             bottom = "FULLCOMBO"
-        } else if (stat.miss <= 20 || (stat.miss.toDouble() / (score.totalHit.takeIf { it != 0 } ?: 1)) <= 0.1) {
+        } else if (stat.miss <= 20) {
+            // The source checks total_hits, but LazerScore exports total_hit, so its ratio branch never matches.
             top = "${stat.miss}x"
             bottom = "MISS"
         } else if (score.rank != "F") {
@@ -416,10 +415,9 @@ object E10Performance {
             </g>
         """.trimIndent()
 
-        val performance = attributes as? CalculatePerformance
         val full = attributes as? FullCalculatePerformance
         val rosu = attributes as? RosuPerformance
-        val pp = performance?.pp ?: 0.0
+        val pp = score.pp
         val fullPp = full?.fullPP ?: 0.0
         val perfectPp = full?.perfectPP ?: 0.0
         val aimPp = rosu?.ppAim ?: 0.0
@@ -486,7 +484,7 @@ object E10Performance {
         svg = Svg.setTexts(svg, listOf(ppText, indexText), "<g id=\"Text_OE7\">")
         val ppWidth = if (referencePp > 0) (pp / referencePp) * 470 else 470.0
         svg = Svg.setText(svg, PanelDraw.rect(15.0, 125.0, ppWidth, 30.0, 15.0, "url(#grad-OE7-16)", 1.0), "<g id=\"Clip_OE7-6\" style=\"clip-path: url(#clippath-OE7-6);\">")
-        val background = assets.local(GameModes.rankBackgroundFile(score.rank, score.passed))
+        val background = assets.local(GameModes.rankBackgroundFile(score.rank, true))
         svg = Svg.setText(
             svg,
             background?.let { Svg.image(0.0, 0.0, 500.0, 230.0, it, 0.4) },

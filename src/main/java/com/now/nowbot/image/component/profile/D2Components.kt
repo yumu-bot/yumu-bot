@@ -31,7 +31,7 @@ object D2Components {
         var svg = "<g id=\"Component_D1\"></g>"
         val pc = Numbers.floorParts(data.playCount, -4)
         val tth = Numbers.floorParts(data.totalHits, -4)
-        val pt = ProfileTime.parts(data.playTime.toDouble(), false)
+        val pt = ProfileTime.parts(data.playTime.toDouble(), true)
         val showDelta = data.deltaPlayTime > 0
         val labels = listOf(
             ProfileLabels.d4(ProfileLabelData(assets.local("object-score-combo.png"), "Play Count", "PC", pc.integer, pc.decimal, "游玩次数", "#ccc", "#00B7EE"), if (showDelta) deltaText(data.deltaPlayCount) else "", deltaColor(data.deltaPlayCount)),
@@ -68,12 +68,8 @@ object D2Components {
         data.counts.take(5).forEachIndexed { index, count ->
             val delta = data.deltas.getOrElse(index) { 0L }
             val x = 15.0 + index * 90.0
-            var text = deltaText(delta)
-            if (ranks[index] == "S" || ranks[index] == "SH") text = " $text" else text = " $text"
-            if (count < 1000) text = " $count" + " $text" else text = Numbers.floor(count, 2) + " $text"
-            val label = ProfileLabels.d3(
-                ProfileLabelData(assets.local("object-score-${ranks[index]}-small.png"), dataMain = text),
-                "", deltaColor(delta),
+            val label = ProfileLabels.rank(
+                assets.local("object-score-${ranks[index]}-small.png"), ranks[index], count, deltaText(delta), deltaColor(delta),
             )
             svg = Svg.setText(svg, Svg.group(x, 25.0, label), "<g id=\"Component_D3\">")
             val barLength = count * 460.0 / data.sum
@@ -116,7 +112,8 @@ object D2Components {
             Fonts.poppinsBold.textPath("-45d", 257.5, 170.0, 14.0, "center baseline", "#fc2") +
             Fonts.poppinsBold.textPath("-0d", 480.0, 170.0, 14.0, "right baseline", "#fc2")
         val chart = PanelDraw.lineChart(nonZero, min, max, 50.0, 155.0, 415.0, 115.0, "#fc2", 1.0, 0.0, 4.0, true)
-        val maxText = Fonts.poppinsBold.textPath("Max: #${if (data.highestRank > 0) data.highestRank else Numbers.floor(min, 1, -1)} [${data.highestDifference}]", 475.0, 27.0, 18.0, "right baseline", "#fff")
+        val difference = data.highestDifference.ifEmpty { "${nonZero.lastIndexOf(min) - 90}d" }
+        val maxText = Fonts.poppinsBold.textPath("Max: #${if (data.highestRank > 0) data.highestRank else min.toLong()} [$difference]", 475.0, 27.0, 18.0, "right baseline", "#fff")
         val title = Fonts.poppinsBold.textPath("Rank History", 15.0, 27.0, 18.0, "left baseline", "#fff")
         val rrect = PanelDraw.rect(0.0, 0.0, 490.0, 180.0, 20.0, PanelColor.middle(hue))
         svg = Svg.setTexts(svg, listOf(maxText, chart, axis, days, title, rrect), "<g id=\"Component_D5\">")
@@ -133,7 +130,7 @@ object D2Components {
             Fonts.poppinsBold.textPath("-45d", 257.5, 90.0, 14.0, "center baseline", "#CCE199") +
             Fonts.poppinsBold.textPath("-0d", 480.0, 90.0, 14.0, "right baseline", "#CCE199")
         val chart = PanelDraw.lineChart(arr, max, 0.0, 50.0, 75.0, 415.0, 40.0, "#CCE199", 1.0, 0.0, 4.0, false)
-        val maxText = Fonts.poppinsBold.textPath("Max: +${Numbers.jsRound(max).toLong()} [${data.maxText}]", 475.0, 22.0, 18.0, "right baseline", "#fff")
+        val maxText = Fonts.poppinsBold.textPath("Max: +${Numbers.jsRound(max).toLong()} [${arr.lastIndexOf(max) - 90}d]", 475.0, 22.0, 18.0, "right baseline", "#fff")
         val title = Fonts.poppinsBold.textPath("Bests History", 15.0, 22.0, 18.0, "left baseline", "#fff")
         val rrect = PanelDraw.rect(0.0, 0.0, 490.0, 100.0, 20.0, PanelColor.middle(hue))
         svg = Svg.setTexts(svg, listOf(maxText, chart, axis, days, title, rrect), "<g id=\"Component_D6\">")
@@ -182,7 +179,7 @@ object D2Components {
             ProfileLabels.d5(ProfileLabelData(assets.local("object-score-aimpp.png"), "Total Score", "TTS", tts.integer, tts.decimal, "总分", "#aaa", "#F06EA9"), if (deltaTotal > 0) deltaText(deltaTotal) else "", deltaColor(deltaTotal)),
             ProfileLabels.d5(ProfileLabelData(assets.local("object-score-approachrate.png"), "Played Map", "MPC", mpc.integer, mpc.decimal, "玩过", "#aaa", "#5eb0ab")),
             ProfileLabels.d5(ProfileLabelData(assets.local("object-score-rice.png"), "Medal", "MED", med.integer, med.decimal, "奖章", "#aaa", "#FFF467")),
-            ProfileLabels.d5(ProfileLabelData(assets.local("object-score-combo.png"), "Max Combo", "MXC", mxc.integer, mxc.decimal, "最大连击", "#aaa", null), deltaText(deltaCombo), deltaColor(deltaCombo)),
+            ProfileLabels.d5(ProfileLabelData(assets.local("object-score-combo.png"), "Max Combo", "MXC", mxc.integer, mxc.decimal, "最大连击", "#aaa", "#587ec2"), if (deltaCombo > 0) deltaText(deltaCombo) else "", deltaColor(deltaCombo)),
             ProfileLabels.d5(ProfileLabelData(assets.local("object-score-healthpoint.png"), "Follower", "FAN", fan.integer, fan.decimal, "粉丝", "#aaa", "#de96bb")),
         )
         val positions = listOf(20.0 to 50.0, 250.0 to 50.0, 20.0 to 125.0, 250.0 to 125.0, 20.0 to 200.0, 250.0 to 200.0)
@@ -195,6 +192,7 @@ object D2Components {
 
     private fun deltaText(value: Long): String {
         if (value == 0L) return ""
+        if (value >= 100000) return "+" + Numbers.floor(value, 2)
         return (if (value > 0) "+" else "-") + kotlin.math.abs(value)
     }
 

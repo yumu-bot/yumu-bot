@@ -4,11 +4,14 @@ import com.microsoft.playwright.options.ScreenshotType
 import com.now.nowbot.browser.HtmlRenderer
 import com.now.nowbot.browser.ScreenshotOptions
 import com.now.nowbot.image.draw.ImageAssets
+import com.now.nowbot.image.draw.PanelDraw
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
 import com.now.nowbot.image.draw.RenderReport
+import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.font.FontFace
 import com.now.nowbot.image.font.Fonts
+import com.now.nowbot.image.render.SvgDocument
 import com.now.nowbot.image.resource.RenderResourceLease
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.GameModes
@@ -29,9 +32,13 @@ object PanelEpsilon2 {
     ): String = toSvg(user, assets(lease, remote))
 
     fun toSvg(user: OsuUser, assets: ImageAssets): String {
-        val avatar = assets.resolveRef(user.avatarUrl) ?: assets.local("avatar-guest.png")
-        val background = assets.resolveRef(user.coverUrl) ?: assets.localBanner()
-        val nameText = user.username.ifBlank { "Unknown" }
+        val base = PanelDraw.linearGradientRect(
+            0.0, 0.0, 332.0, 87.0, 0.0, listOf("#3A3F57", "#0C0E1A"), positionY = listOf(0, 100),
+        )
+        val avatar = user.avatarUrl.takeIf { it.isNotEmpty() }?.let { assets.avatar(it) }
+        val background = assets.resolveRef(user.coverUrl)
+            ?: if (user.coverUrl.startsWith("http")) assets.localBanner() else null
+        val nameText = user.username
         val ascii = Texts.isAscii(nameText)
         val nameFont = if (ascii) Fonts.tahomaRegular else Fonts.puHuiTi
         val nameSize = if (ascii) 20.0 else 18.0
@@ -54,7 +61,7 @@ object PanelEpsilon2 {
         val levelText = "Lv" + user.levelCurrent
         val level = shadowPath(Fonts.tahomaRegular, levelText, 89.0, 72.0, 14.0)
         val levelProgress = 195.0 * (user.levelProgress.toDouble() / 100.0)
-        val rankColor = if (user.globalRank <= 1000) "#ffff00" else "#fff"
+        val rankColor = if ((user.statistics?.globalRank ?: 1001L) <= 1000) "#ffff00" else "#fff"
         val rank = Fonts.tahomaRegular.textPath(
             "#" + user.globalRank,
             324.0,
@@ -64,41 +71,41 @@ object PanelEpsilon2 {
             rankColor,
             0.3,
         )
-        val mode = assets.local(modeFile(user))?.let {
+        val mode = modeFile(user)?.let(assets::local)?.let {
             Svg.image(291.0, 9.0, 33.0, 33.0, it, 0.3)
         }
 
-        var svg = buildString {
+        val svg = buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
             append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$WIDTH\" height=\"$HEIGHT\" ")
             append("xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 $WIDTH $HEIGHT\">")
             append("<defs>")
             append("<clipPath id=\"clippath-avatar\"><rect x=\"5\" y=\"6\" width=\"75\" height=\"75\" style=\"fill: none;\"/></clipPath>")
-            append("<clipPath id=\"clippath-progress\"></clipPath>")
-            append("<linearGradient id=\"base-gradient\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"100%\">")
-            append("<stop offset=\"10%\" stop-color=\"#3A3F57\"/><stop offset=\"90%\" stop-color=\"#0C0E1A\"/>")
-            append("</linearGradient>")
+            append("<clipPath id=\"clippath-progress\">")
+            append(PanelDraw.rect(127.0, 70.0, levelProgress, 7.0, 0.0, "#B0F1BB"))
+            append("</clipPath>")
             append("</defs>")
             append("<g id=\"Base\">")
-            append("<rect x=\"0\" y=\"0\" width=\"$WIDTH\" height=\"$HEIGHT\" fill=\"url(#base-gradient)\"/>")
             append("<rect x=\"5\" y=\"6\" width=\"75\" height=\"75\" fill=\"#B0F1BB\"/>")
+            append(base)
             append("</g>")
-            append("<g id=\"Background\"></g>")
+            append("<g id=\"Background\">")
+            if (background != null) append(Svg.image(0.0, 0.0, 332.0, 87.0, background, 0.5))
+            append("</g>")
             append("<g id=\"Progress\" style=\"clip-path: url(#clippath-progress);\">")
-            append("<rect x=\"127\" y=\"70\" width=\"$levelProgress\" height=\"7\" rx=\"3.5\" ry=\"3.5\" style=\"fill: #B0F1BB;\"/>")
+            append("<rect x=\"127\" y=\"70\" width=\"195\" height=\"7\" rx=\"3.5\" ry=\"3.5\" style=\"fill: #B0F1BB;\"/>")
             append("</g>")
-            append("<g id=\"Avatar\" style=\"clip-path: url(#clippath-avatar);\"></g>")
+            append("<g id=\"Avatar\" style=\"clip-path: url(#clippath-avatar);\">")
+            if (avatar != null) append(Svg.image(5.0, 6.0, 75.0, 75.0, avatar))
+            append("</g>")
             append("<g id=\"Text\"></g>")
             append("<g id=\"Overlay\">")
-            append("<rect x=\"4.5\" y=\"5.5\" width=\"76\" height=\"76\" rx=\"1\" ry=\"0\" fill=\"none\" stroke=\"#B0F1BB\" stroke-width=\"1\"/>")
             append("<rect x=\"126.5\" y=\"69.5\" width=\"196\" height=\"8\" rx=\"4.5\" ry=\"3.5\" fill=\"none\" stroke=\"#fff\" stroke-width=\"1\"/>")
+            append("<rect x=\"4.5\" y=\"5.5\" width=\"76\" height=\"76\" rx=\"1\" ry=\"0\" fill=\"none\" stroke=\"#B0F1BB\" stroke-width=\"1\"/>")
             append("</g>")
             append("</svg>")
         }
-        svg = Svg.setText(svg, background?.let { Svg.image(0.0, 0.0, 332.0, 87.0, it, 0.5) }, "<g id=\"Background\">")
-        svg = Svg.setText(svg, avatar?.let { Svg.image(5.0, 6.0, 75.0, 75.0, it, 1.0, "xMidYMid slice") }, "<g id=\"Avatar\">")
-        svg = Svg.setTexts(svg, listOf(name, ppScore, accuracy, level, mode, rank), "<g id=\"Text\">")
-        return svg
+        return Svg.setTexts(svg, listOf(name, ppScore, accuracy, level, mode, rank), "<g id=\"Text\">")
     }
 
     fun renderImage(
@@ -110,13 +117,12 @@ object PanelEpsilon2 {
     ): ByteArray {
         val svg = toSvg(user, lease, remote)
         return htmlRenderer.render(
-            html(svg),
+            SvgDocument.toHtml(svg, whiteBackground = outputFormat == ScreenshotType.JPEG),
             ScreenshotOptions(
                 width = WIDTH,
                 height = HEIGHT,
                 format = outputFormat,
                 jpegQuality = 90,
-                omitBackground = outputFormat != ScreenshotType.JPEG,
                 allowedResourceUrls = lease.resourceUrls(),
             ),
         )
@@ -132,20 +138,15 @@ object PanelEpsilon2 {
         font.textPath(text, x + 1.0, y + 1.0, size, "left baseline", "#000") +
             font.textPath(text, x, y, size, "left baseline", "#fff")
 
-    private fun modeFile(user: OsuUser): String =
-        when (GameModes.getGameMode(user.mode, 1)) {
+    private fun modeFile(user: OsuUser): String? =
+        when (GameModes.getGameMode(user.mode.shortName, 1)) {
             "o" -> "mode-osu-small.png"
             "t" -> "mode-taiko-small.png"
             "c" -> "mode-fruits-small.png"
             "m" -> "mode-mania-small.png"
-            else -> "mode-osu-small.png"
+            else -> null
         }
 
     private fun assets(lease: RenderResourceLease, remote: RemoteImageSource?): ImageAssets =
         ImageAssets(RenderAssetRegistry { bytes -> lease.registerImage(bytes).url }, remote, report = RenderReport())
-
-    private fun html(svg: String): String =
-        "<!doctype html><html><head><meta charset=\"utf-8\"><style>" +
-            "html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}" +
-            "svg{display:block}</style></head><body>$svg</body></html>"
 }

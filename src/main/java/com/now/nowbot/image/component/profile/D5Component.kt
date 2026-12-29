@@ -6,7 +6,6 @@ import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.Numbers
 import kotlin.math.max
-import kotlin.math.min
 
 data class D5Data(
     val mode: String = "osu",
@@ -38,7 +37,21 @@ object D5Component {
     }
 
     private fun bpChart(bpTimes: IntArray): String {
-        val arr = padFront(bpTimes.map { it.toDouble() }, 39)
+        val arr = if (bpTimes.size < 39) padFront(bpTimes.map { it.toDouble() }, 39) else buildList {
+            val step = bpTimes.lastIndex / 38.0
+            var boundary = step
+            var peak = 0
+            add(bpTimes.first().toDouble())
+            bpTimes.forEachIndexed { index, count ->
+                peak = max(peak, count)
+                if (index >= boundary) {
+                    add(peak.toDouble())
+                    peak = 0
+                    boundary += step
+                }
+            }
+            if (size < 39) add(bpTimes.last().toDouble())
+        }
         val maxValue = arr.maxOrNull() ?: 0.0
         val index = arr.indexOf(maxValue).coerceAtLeast(0)
         val text = Fonts.torus.textPath(

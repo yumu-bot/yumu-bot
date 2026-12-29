@@ -6,6 +6,8 @@ import com.now.nowbot.image.card.CardCSideColor
 import com.now.nowbot.image.card.CardI4Data
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.Mods
+import com.now.nowbot.image.draw.VERSION_QUERY
+import com.now.nowbot.image.draw.avatarRef
 import com.now.nowbot.image.font.FontFace
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.svg.Svg
@@ -21,6 +23,7 @@ import com.now.nowbot.model.match.SeriesRating
 import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.LazerScoreWithFcPP
+import com.now.nowbot.model.osu.MicroUser
 import kotlin.math.max
 
 object ScoreListGenerate {
@@ -274,12 +277,23 @@ object ScoreListGenerate {
         )
     }
 
+    internal fun ratingAvatars(users: List<MicroUser>, assets: ImageAssets): Map<Long, String?> {
+        val players = users.filter { it.userID != 0L }.distinctBy { it.userID }
+        assets.prefetch(buildMap {
+            for (player in players) {
+                avatarRef(player.avatarUrl, player.userID)?.let { put(it, VERSION_QUERY.containsMatchIn(it)) }
+            }
+        })
+        return players.associate { it.userID to ScoreListImages.avatar(it, assets) }
+    }
+
     fun matchPlayer2CardC(
         player: MatchRating.PlayerData,
         isTeamVs: Boolean,
         assets: ImageAssets,
         useTeamColor: Boolean = true,
         showAssociatedRound: Boolean = false,
+        avatar: String? = ScoreListImages.avatar(player.player, assets),
     ): CardCData {
         val user = player.player
         val playerClass = player.playerClass
@@ -309,13 +323,13 @@ object ScoreListGenerate {
         }
         val left2 = "#${player.ranking} (${Svg.number(rws)})$associated"
         val colorIndex = if (category == "BC") "#2A2226" else "#FFF"
-        val colors = playerClassColors(category)
-        val avatar = ScoreListImages.avatar(user, assets)
+        val classColor = CardCSideColor.of(playerClass?.colors)
+            ?: CardCSideColor.Solid(playerClass?.color?.takeIf { it.isNotBlank() } ?: "#999")
         val mra = Numbers.floorParts(player.mra, 2)
 
         return CardCData(
             background = playerBackground,
-            cover = avatar,
+            cover = avatar ?: assets.local("avatar-guest.png"),
             type = "",
             title = user.username,
             title2 = user.countryCode,
@@ -331,7 +345,7 @@ object ScoreListGenerate {
             label4 = playerClass?.chinese.orEmpty(),
             mods = emptyList(),
             colorTitle2 = "#aaa",
-            colorRight = CardCSideColor.Gradient(colors),
+            colorRight = classColor,
             colorLeft = CardCSideColor.Gradient(team.colors.asReversed()),
             colorIndex = colorIndex,
             colorLabel1 = "",
@@ -354,9 +368,8 @@ object ScoreListGenerate {
         val star = Numbers.floor(rating.averageStarRating, 2)
         val backgroundImage = background
             ?: rating.firstMapSID.takeIf { it > 0 }?.let {
-                assets.remote("https://assets.ppy.sh/beatmaps/$it/covers/list@2x.jpg")
+                assets.remote("https://assets.ppy.sh/beatmaps/$it/covers/list@2x.jpg", useCache = false)
             }
-            ?: assets.local("card-default.webp")
         val split = splitMatchName(stat.name)
         val title2 = if (split.team1.isNotEmpty()) "${split.team1} vs ${split.team2}" else ""
         val left1 = "Round: ${rating.roundCount}"
@@ -404,7 +417,6 @@ object ScoreListGenerate {
             ?: series.firstMapSID.takeIf { it > 0 }?.let {
                 assets.remote("https://assets.ppy.sh/beatmaps/$it/covers/list@2x.jpg")
             }
-            ?: assets.local("card-default.webp")
         val split = splitMatchName(series.statistics.name)
         val title2 = if (split.team1.isNotEmpty()) "${split.team1} vs ${split.team2}" else ""
         val left2 = "Match: ${series.matchCount} // Round: ${series.roundCount}"
@@ -476,41 +488,23 @@ object ScoreListGenerate {
         else -> TeamConfig(ColorArray.gray, "card-gray.webp")
     }
 
-    private fun playerClassColors(category: String): List<String> {
-        return (PLAYER_CLASS_COLORS[category] ?: ColorArray.deepGray).asReversed()
-    }
-
     private fun playerClassBackground(category: String, assets: ImageAssets): String? {
         val grade = PLAYER_CLASS_GRADES[category] ?: "F"
         return assets.local("object-score-backimage-$grade.webp")
     }
-
-    private val PLAYER_CLASS_COLORS = mapOf(
-        "BC" to ColorArray.lightYellow,
-        "CA" to ColorArray.amber,
-        "MF" to ColorArray.green,
-        "SP" to ColorArray.lightGreen,
-        "WF" to ColorArray.deepBlue,
-        "GE" to ColorArray.gray,
-        "GU" to ColorArray.blue,
-        "SU" to ColorArray.purple,
-        "SG" to ColorArray.magenta,
-        "NO" to ColorArray.pink,
-        "FU" to ColorArray.red,
-    )
 
     private val PLAYER_CLASS_GRADES = mapOf(
         "BC" to "X",
         "CA" to "S",
         "MF" to "A",
         "SP" to "A",
-        "WF" to "B",
-        "GE" to "XH",
-        "GU" to "B",
+        "WR" to "B",
+        "OR" to "XH",
+        "CO" to "B",
         "SU" to "C",
-        "SG" to "C",
+        "LI" to "SP",
         "NO" to "D",
-        "FU" to "D",
+        "EB" to "D",
     )
 
     data class MatchName(val name: String, val team1: String, val team2: String)

@@ -22,6 +22,9 @@ fun interface RemoteImageSource {
 
     fun readAsset(url: String, useCache: Boolean): ByteArray? = read(url)
 
+    fun readUncached(url: String, maxBytes: Long, timeoutMillis: Long): ByteArray? =
+        readAsset(url, false)?.takeIf { it.size <= maxBytes }
+
     fun readDiffBackground(bid: Long): ByteArray? = null
 }
 

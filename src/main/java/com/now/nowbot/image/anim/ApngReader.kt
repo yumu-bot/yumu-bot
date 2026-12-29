@@ -1,6 +1,5 @@
 package com.now.nowbot.image.anim
 
-import java.awt.AlphaComposite
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -135,50 +134,41 @@ object ApngReader {
             if (first.payload.isEmpty()) throw IllegalArgumentException("APNG 首帧 IDAT 缺少数据")
         }
 
-        val canvas = BufferedImage(canvasWidth, canvasHeight, BufferedImage.TYPE_INT_ARGB)
+        val canvas = IntArray(canvasWidth * canvasHeight)
         val frames = ArrayList<BufferedImage>(specs.size)
         val delays = ArrayList<Int>(specs.size)
         var hasAlpha = false
+        var previous: BufferedImage? = null
         for (spec in specs) {
             val frameImage = decodeFrame(spec, ihdr, bitDepth, colorType, ancillary)
-            val before = if (spec.dispose == 2) copyOf(canvas) else null
-            val graphics = canvas.createGraphics()
-            try {
-                graphics.composite = if (spec.blend == 0) {
-                    AlphaComposite.Src
-                } else {
-                    AlphaComposite.SrcOver
+            val offset = spec.y * canvasWidth + spec.x
+            if (spec.blend == 0 || frames.isEmpty()) {
+                frameImage.getRGB(0, 0, spec.width, spec.height, canvas, offset, canvasWidth)
+            } else {
+                val row = IntArray(spec.width)
+                for (y in 0 until spec.height) {
+                    frameImage.getRGB(0, y, spec.width, 1, row, 0, spec.width)
+                    val start = offset + y * canvasWidth
+                    for (x in row.indices) canvas[start + x] = blend(row[x], canvas[start + x])
                 }
-                graphics.drawImage(frameImage, spec.x, spec.y, null)
-            } finally {
-                graphics.dispose()
             }
-            val output = copyOf(canvas)
+            val output = BufferedImage(canvasWidth, canvasHeight, BufferedImage.TYPE_INT_ARGB)
+            output.setRGB(0, 0, canvasWidth, canvasHeight, canvas, 0, canvasWidth)
             frames += output
             delays += spec.delayMs
-            hasAlpha = hasAlpha || hasTransparentPixel(output)
+            hasAlpha = hasAlpha || canvas.any { (it ushr 24) != 0xFF }
+            // UPNG 恢复最近一张非 previous 的显示帧, 而非清除后的画布.
+            if (spec.dispose != 2) previous = output
             when (spec.dispose) {
-                0 -> Unit
                 1 -> {
-                    val graphicsClear = canvas.createGraphics()
-                    try {
-                        graphicsClear.composite = AlphaComposite.Clear
-                        graphicsClear.fillRect(spec.x, spec.y, spec.width, spec.height)
-                    } finally {
-                        graphicsClear.dispose()
+                    for (y in 0 until spec.height) {
+                        val start = offset + y * canvasWidth
+                        canvas.fill(0, start, start + spec.width)
                     }
                 }
                 2 -> {
-                    val restore = before ?: throw IllegalArgumentException("APNG dispose=2 缺少快照")
-                    val graphicsRestore = canvas.createGraphics()
-                    try {
-                        graphicsRestore.composite = AlphaComposite.Src
-                        graphicsRestore.drawImage(restore, 0, 0, null)
-                    } finally {
-                        graphicsRestore.dispose()
-                    }
+                    previous?.getRGB(0, 0, canvasWidth, canvasHeight, canvas, 0, canvasWidth) ?: canvas.fill(0)
                 }
-                else -> throw IllegalArgumentException("APNG dispose_op 非法: ${spec.dispose}")
             }
         }
         return AnimatedImage(
@@ -206,7 +196,7 @@ object ApngReader {
     private fun validateFrame(frame: MutableFrame, canvasWidth: Int, canvasHeight: Int) {
         if (frame.width <= 0 || frame.height <= 0) throw IllegalArgumentException("APNG 帧尺寸非法")
         if (frame.x < 0 || frame.y < 0) throw IllegalArgumentException("APNG 帧偏移非法")
-        if (frame.x + frame.width > canvasWidth || frame.y + frame.height > canvasHeight) {
+        if (frame.x > canvasWidth - frame.width || frame.y > canvasHeight - frame.height) {
             throw IllegalArgumentException("APNG 帧超出画布")
         }
         if (frame.dispose !in 0..2) throw IllegalArgumentException("APNG dispose_op 非法: ${frame.dispose}")
@@ -327,28 +317,22 @@ object ApngReader {
 
     private fun delay(num: Int, den: Int): Int {
         val denominator = if (den == 0) 100 else den
-        val ms = Math.round(1000.0 * num / denominator).toInt()
+        val ms = Math.round(num.toDouble() / denominator * 1000.0).toInt()
         return if (ms <= 0) 100 else ms
     }
 
-    private fun copyOf(image: BufferedImage): BufferedImage {
-        val copy = BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_ARGB)
-        val graphics = copy.createGraphics()
-        try {
-            graphics.composite = AlphaComposite.Src
-            graphics.drawImage(image, 0, 0, null)
-        } finally {
-            graphics.dispose()
+    // UPNG 使用双精度计算后写入 Uint8Array, 不做 Java2D 的预乘取整.
+    private fun blend(front: Int, back: Int): Int {
+        val fa = (front ushr 24) * (1.0 / 255)
+        val ba = (back ushr 24) * (1.0 / 255)
+        val alpha = fa + ba * (1 - fa)
+        if (alpha == 0.0) return 0
+        val inverse = 1.0 / alpha
+        fun channel(shift: Int): Int {
+            val fg = ((front ushr shift) and 255) * fa
+            val bg = ((back ushr shift) and 255) * ba
+            return ((fg + bg * (1 - fa)) * inverse).toInt() shl shift
         }
-        return copy
-    }
-
-    private fun hasTransparentPixel(image: BufferedImage): Boolean {
-        for (y in 0 until image.height) {
-            for (x in 0 until image.width) {
-                if ((image.getRGB(x, y) ushr 24) != 0xFF) return true
-            }
-        }
-        return false
+        return ((255 * alpha).toInt() shl 24) or channel(16) or channel(8) or channel(0)
     }
 }

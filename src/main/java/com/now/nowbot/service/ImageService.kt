@@ -39,8 +39,7 @@ class ImageService(
     }
 
     fun getPanelYear(summary: YearSummary): List<ByteArray> {
-        if (summary.modes.isEmpty()) return emptyList()
-        throw NetworkException.RenderModuleException("年度总结多图渲染尚未接入.")
+        return withRenderErrors("Year") { dispatcher.renderYear(summary) }.onEach { requireContent("Year", it) }
     }
 
     @Deprecated("Use getPanelA6")
@@ -117,7 +116,11 @@ class ImageService(
     }
 
     private inline fun dispatch(panel: String, block: () -> ByteArray): ByteArray {
-        val bytes = try {
+        return withRenderErrors(panel, block).also { requireContent(panel, it) }
+    }
+
+    private inline fun <T> withRenderErrors(panel: String, block: () -> T): T {
+        return try {
             block()
         } catch (e: CancellationException) {
             throw e
@@ -126,11 +129,13 @@ class ImageService(
         } catch (e: Throwable) {
             throw mapRenderFailure(panel, e)
         }
+    }
+
+    private fun requireContent(panel: String, bytes: ByteArray) {
         if (bytes.isEmpty()) {
             log.error("渲染模块：面板 {} 返回空数据", panel)
             throw NetworkException.RenderModuleException.NoContent()
         }
-        return bytes
     }
 
     private fun mapRenderFailure(panel: String, error: Throwable): NetworkException.RenderModuleException {

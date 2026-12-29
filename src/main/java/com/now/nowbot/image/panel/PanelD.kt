@@ -16,12 +16,12 @@ import com.now.nowbot.image.draw.RenderAssetRegistry
 import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.draw.Templates
 import com.now.nowbot.image.draw.randomBanner
-import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.resource.RenderResourceLease
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.GameModes
 import com.now.nowbot.image.util.TimeFormat
 import com.now.nowbot.model.osu.OsuUser
+import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -31,7 +31,7 @@ data class PanelDParam(
     val mode: String? = null,
     val bpTimes: IntArray = intArrayOf(),
     val bonusPp: Double = 0.0,
-    val day: Long = 1,
+    val day: Long? = null,
     val profileBanner: String? = null,
     val profileCard: String? = null,
 )
@@ -90,7 +90,7 @@ object PanelD {
         svg = Svg.setText(svg, Svg.group(980.0, 330.0, f5), MARK_CARD_F5)
         svg = Svg.setText(svg, Svg.group(980.0, 690.0, f6), MARK_CARD_F6)
         svg = Svg.setText(svg, f7, MARK_CARD_F7)
-        svg = Svg.setText(svg, panelName(param, mode), MARK_INDEX)
+        svg = Svg.setText(svg, profileTitle("(Legacy) Information v3 (!ymi)", "IL", param.day), MARK_INDEX)
 
         val banner = assets.resolveRef(param.profileBanner) ?: assets.randomBanner("default", bannerIndex)
         svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
@@ -102,13 +102,12 @@ object PanelD {
         return svg
     }
 
-    private fun panelName(param: PanelDParam, mode: String): String {
-        val dayText = if (param.day >= 2) "compare time: ${param.day} days ago // " else "compare time: ${param.day} day ago // "
-        val request = dayText + "request time: " + TimeFormat.nowTimestamp()
-        return Fonts.torus.textPath("powered by Yumubot v0.8.5 VS // (Legacy) Information v3 (!ymi)", 20.0, 26.84, 24.0, "left baseline", "#fff") +
-            Fonts.torus.textPath(request, 1900.0, 26.84, 24.0, "right baseline", "#fff") +
-            Fonts.torus.textPath("IL", 607.5, 83.67, 48.0, "center baseline", "#fff")
+    internal fun profileTitle(title: String, sign: String, day: Long?): String {
+        val compare = day?.let { "compare time: $it ${if (it >= 2) "days" else "day"} ago // " }.orEmpty()
+        return PanelBatchSupport.panelName(title, sign, compare + "request time: " + TimeFormat.nowTimestamp())
     }
+
+    internal fun delta(now: Long?, old: Long?): Long = if (now == null || old == null) 0 else now - old
 
     private fun d1n(user: OsuUser, history: OsuUser?, mode: String): D1NData {
         val stats = user.statistics
@@ -117,9 +116,9 @@ object PanelD {
             playCount = stats?.playCount ?: 0,
             playTime = stats?.playTime ?: 0,
             totalHits = stats?.totalHits ?: 0,
-            deltaPlayCount = (stats?.playCount ?: 0) - (old?.playCount ?: 0),
-            deltaPlayTime = (stats?.playTime ?: 0) - (old?.playTime ?: 0),
-            deltaTotalHits = (stats?.totalHits ?: 0) - (old?.totalHits ?: 0),
+            deltaPlayCount = delta(stats?.playCount, old?.playCount),
+            deltaPlayTime = delta(stats?.playTime, old?.playTime),
+            deltaTotalHits = delta(stats?.totalHits, old?.totalHits),
             mode = mode,
             levelCurrent = user.levelCurrent.toInt(),
             levelProgress = user.levelProgress.toInt(),
@@ -129,11 +128,13 @@ object PanelD {
     private fun d5(user: OsuUser, bpTimes: IntArray, mode: String): D5Data {
         val highest = user.highestRank
         val date = highest?.updatedAt?.let {
-            DateTimeFormatter.ofPattern("yyyy/MM/dd").format(it.atZoneSameInstant(ZoneOffset.ofHours(8)))
-        } ?: "?"
+            // moment(ISO, "X") 按 Unix 秒解析开头的年份.
+            val time = Instant.ofEpochSecond(it.year.toLong()).atOffset(ZoneOffset.ofHours(8))
+            DateTimeFormatter.ofPattern("yyyy/MM/dd").format(time)
+        } ?: "Invalid date"
         return D5Data(
             mode = mode,
-            country = user.country?.name ?: "China",
+            country = user.country?.name.orEmpty().ifEmpty { "China" },
             countryRank = user.countryRank,
             globalRank = user.globalRank,
             highestRank = highest?.rank ?: 0,
@@ -153,7 +154,7 @@ object PanelD {
         val counts = mutableListOf<Int>()
         var cursor = firstMonth
         while (cursor.isBefore(now)) {
-            val key = cursor.toString() + "-01"
+            val key = cursor.toString() + start.orEmpty().drop(7)
             counts += monthly[key] ?: 0
             cursor = cursor.plusMonths(1)
         }
@@ -166,16 +167,16 @@ object PanelD {
             playedMap = user.beatmapPlaycount.toLong(),
             replaysWatched = (stats?.replaysWatchedByOthers ?: 0).toLong(),
             follower = user.followerCount.toLong(),
-            medal = user.userAchievementsCount.toLong(),
-            deltaRankedScore = (stats?.rankedScore ?: 0) - (old?.rankedScore ?: 0),
-            deltaTotalScore = (stats?.totalScore ?: 0) - (old?.totalScore ?: 0),
+            medal = user.userAchievements.orEmpty().size.toLong(),
+            deltaRankedScore = delta(stats?.rankedScore, old?.rankedScore),
+            deltaTotalScore = delta(stats?.totalScore, old?.totalScore),
             bonusPp = bonusPp,
             playCounts = counts.toIntArray(),
-            lastYear = last.year.toString().takeLast(2),
+            lastYear = last.year.toString(),
             lastMonth = last.monthValue.toString().padStart(2, '0'),
-            firstYear = first.year.toString().takeLast(2),
+            firstYear = first.year.toString(),
             firstMonth = first.monthValue.toString().padStart(2, '0'),
-            midYear = mid.year.toString().takeLast(2),
+            midYear = mid.year.toString(),
             midMonth = mid.monthValue.toString().padStart(2, '0'),
             mode = mode,
         )
@@ -185,7 +186,7 @@ object PanelD {
         val stats = user.statistics
         return D7Data(
             mode = mode,
-            country = user.country?.code ?: "UN",
+            country = user.country?.code.orEmpty().ifEmpty { "UN" },
             pp4k = stats?.pp4K ?: 0.0,
             pp7k = stats?.pp7K ?: 0.0,
             global4k = (stats?.rank4K ?: 0).toLong(),

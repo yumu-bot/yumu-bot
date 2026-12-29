@@ -24,9 +24,6 @@ object PanelA10 {
         val panelHeight = PanelBatchSupport.panelHeight(badges.size, 110.0, 2, 290.0, 40.0, 40.0)
         val cardHeight = panelHeight - 290.0
 
-        // 源端未提供横幅时会取下载失败兜底图；这里按 setCustomBanner 的本意回退到随机横幅。
-        val banner = assets.resolveRef(param.banner) ?: assets.randomBanner(index = param.bannerIndex)
-
         var svg = """
     <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="${Svg.number(panelHeight)}" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1920 ${Svg.number(panelHeight)}">
@@ -66,12 +63,15 @@ object PanelA10 {
         )
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, mainCard), MARK_MAIN)
 
+        assets.prefetch(badges.associate { CardC2.badgeImage(it) to true })
         val badgeCards = badges.mapIndexed { index, badge ->
             val card = CardC2.render(CardC2.fromBadge(badge, index + 1, assets), assets)
             Svg.group(40.0 + 940.0 * (index % 2), 330.0 + 150.0 * (index / 2), card)
         }
         svg = Svg.setText(svg, badgeCards.joinToString("\n"), MARK_BODY)
 
+        val banner = if (param.banner.isNullOrEmpty()) assets.randomBanner(index = param.bannerIndex) else
+            assets.resolveRef(param.banner) ?: assets.local("beatmap-DLfailBG.webp")
         return Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
     }
 

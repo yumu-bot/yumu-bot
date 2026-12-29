@@ -8,7 +8,11 @@ import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
 import com.now.nowbot.image.draw.RenderReport
+import com.now.nowbot.image.draw.VERSION_QUERY
+import com.now.nowbot.image.draw.avatar
+import com.now.nowbot.image.draw.avatarRef
 import com.now.nowbot.image.font.Fonts
+import com.now.nowbot.image.render.SvgDocument
 import com.now.nowbot.image.resource.RenderResourceLease
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.Colors
@@ -31,12 +35,8 @@ object PanelEpsilon {
         val height = height(user)
         val background = assets.local("panel-oldavatar.png")
             ?: throw IllegalStateException("缺少素材: panel-oldavatar.png")
-        val avatar = if (includeAvatar) {
-            avatarUrl(user, assets)
-        } else {
-            null
-        }
-        val nameText = user.username.ifBlank { "Unknown" }
+        val avatar = if (includeAvatar) assets.avatar(user.avatarUrl) else null
+        val nameText = user.username
         val ascii = Texts.isAscii(nameText)
         val nameFont = if (ascii) Fonts.tahomaRegular else Fonts.puHuiTi
         var nameSize = if (ascii) 60.0 else 58.0
@@ -51,7 +51,7 @@ object PanelEpsilon {
         )
         val group = user.groups.firstOrNull()
         val groupColor = group?.color?.takeIf { it.isNotBlank() } ?: "#000"
-        val groupText = (user.title?.split(" / ")?.firstOrNull()?.trim() ?: group?.name.orEmpty())
+        val groupText = user.title?.substringBefore(" / ") ?: group?.name.orEmpty()
             .replace("(Probationary)", "(Prob)")
             .replace("Nominators", "Nominator")
         val groupNameText = Fonts.tahomaBold.cutStringTail(groupText, 28.0, WIDTH.toDouble())
@@ -75,19 +75,8 @@ object PanelEpsilon {
         } else {
             ""
         }
-        val country = assets.countryFlag(
-            user.countryCode.ifBlank { user.country?.code.orEmpty() },
-            if (user.isSupporter) 95.0 else 207.5,
-            (if (height(user) > 520) 510.0 else 465.0) - 3.0,
-            30.0,
-        )
-        val supporter = if (user.isSupporter) {
-            assets.local("object-user-supporter.png")?.let {
-                Svg.image(162.0, if (height(user) > 520) 510.0 else 465.0, 200.0, 30.0, it)
-            }
-        } else {
-            null
-        }
+        // JS 只读 supporter, 而 OsuUser 发送的是 is_supporter.
+        val country = assets.countryFlag(user.countryCode, 207.5, height - 53.0, 30.0)
 
         var svg = buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
@@ -105,7 +94,7 @@ object PanelEpsilon {
             avatar?.let { Svg.image(70.0, 40.0, 320.0, 320.0, it, 1.0, "xMidYMid slice") },
             "<g id=\"Avatar\">",
         )
-        svg = Svg.setTexts(svg, listOf(name, country, groupName, groupShadow, supporter), "<g id=\"Text\">")
+        svg = Svg.setTexts(svg, listOf(name, country, groupName, groupShadow), "<g id=\"Text\">")
         return svg
     }
 
@@ -121,9 +110,8 @@ object PanelEpsilon {
         val assets = assets(lease, remote)
         val svg = buildBackgroundSvg(user, assets)
         val height = height(user)
-        val backgroundHtml = html(svg)
         val background = htmlRenderer.render(
-            backgroundHtml,
+            SvgDocument.toHtml(svg),
             ScreenshotOptions(
                 width = WIDTH,
                 height = height,
@@ -150,21 +138,12 @@ object PanelEpsilon {
     private fun assets(lease: RenderResourceLease, remote: RemoteImageSource?): ImageAssets =
         ImageAssets(RenderAssetRegistry { bytes -> lease.registerImage(bytes).url }, remote, report = RenderReport())
 
-    private fun avatarUrl(user: OsuUser, assets: ImageAssets): String? {
-        return assets.resolveRef(user.avatarUrl) ?: assets.local("avatar-guest.png")
-    }
-
     private fun avatarBytes(user: OsuUser, assets: ImageAssets, remote: RemoteImageSource?): ByteArray? {
-        val value = user.avatarUrl.trim()
-        if (value.isNotEmpty()) {
+        val value = avatarRef(user.avatarUrl, null)
+        if (value != null) {
             assets.readLocal(value)?.let { return it }
-            remote?.read(value)?.let { return it }
+            remote?.readAsset(value, VERSION_QUERY.containsMatchIn(value))?.let { return it }
         }
         return assets.readLocal("avatar-guest.png")
     }
-
-    private fun html(svg: String): String =
-        "<!doctype html><html><head><meta charset=\"utf-8\"><style>" +
-            "html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}" +
-            "svg{display:block}</style></head><body>$svg</body></html>"
 }
