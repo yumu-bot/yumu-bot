@@ -3,10 +3,8 @@ package com.now.nowbot.image.render
 import com.microsoft.playwright.options.ScreenshotType
 import com.now.nowbot.entity.IDUser
 import com.now.nowbot.entity.UserProfileLite
-import com.now.nowbot.image.card.CardC3Data
 import com.now.nowbot.browser.HtmlRenderer
 import com.now.nowbot.image.draw.ImageAssets
-import com.now.nowbot.image.draw.mapBackground
 import com.now.nowbot.image.markdown.MarkdownRenderer
 import com.now.nowbot.image.panel.PanelA1
 import com.now.nowbot.image.panel.PanelA10
@@ -83,7 +81,6 @@ import com.now.nowbot.image.panel.PanelZeta
 import com.now.nowbot.image.scorelist.ScoreListMapParams
 import com.now.nowbot.image.view.ViewSource
 import com.now.nowbot.image.scorelist.ScoreListOutputFormat
-import com.now.nowbot.image.util.Colors
 import com.now.nowbot.image.userlist.UserListMapParams
 import com.now.nowbot.model.YearSummary
 import com.now.nowbot.model.osu.Beatmap
@@ -161,7 +158,7 @@ class PanelRenderDispatcher(
                 val body = payloadMap(payload, key)
                 val beatmap = requireTyped<Beatmap>(body, "beatmap", key)
                 val scores = listTyped<LazerScore>(body, "scores", key)
-                val start = intOr(body, "start", key, scores.firstOrNull()?.ranking ?: 1)
+                val start = intOr(body, "start", key, 1)
                 val legacy = booleanOr(body, "is_legacy", key, false)
                 val viewer = optionalTyped<IDUser>(body, "user", key)
                 val type = optionalString(body, "type", key).orEmpty()
@@ -207,7 +204,7 @@ class PanelRenderDispatcher(
                 val rawScores = collection(body, "scores", key)
                 val decrypted = collection(body, "decrypted", key)
                 renderWith(policy.defaultFormat) { assets ->
-                    PanelA8.render(user, a8Cards(rawScores, decrypted, assets), assets)
+                    PanelA8.render(user, a8Cards(rawScores, decrypted), assets)
                 }
             }
 
@@ -722,80 +719,40 @@ class PanelRenderDispatcher(
         return if (format == ScoreListOutputFormat.ADVANCED) policy.advancedFormat else policy.defaultFormat
     }
 
-    private fun a8Cards(rawScores: List<Any?>, decrypted: List<Any?>, assets: ImageAssets): List<CardC3Data> {
+    private fun a8Cards(rawScores: List<Any?>, decrypted: List<Any?>): List<PanelA8.Entry> {
         return rawScores.mapIndexed { index, raw ->
-            val decryptedValue = (decrypted.getOrNull(index) as? Number)?.toInt()
+            val revealed = ((decrypted.getOrNull(index) as? Number)?.toInt() ?: -1) < 0
             when (raw) {
-                is LazerScore -> {
-                    val revealed = decryptedValue?.let { it >= 0 } ?: false
-                    scoreA8Card(raw, index + 1, revealed, assets)
-                }
+                is LazerScore -> PanelA8.Entry(
+                    raw.beatmapset, raw.beatmap.beatmapID, raw.beatmap.difficultyName, raw.beatmap.starRating, revealed,
+                )
 
                 is Map<*, *> -> {
-                    val revealed = decryptedValue?.let { it >= 0 } ?: true
-                    mapA8Card(raw, index + 1, revealed, assets)
+                    val set = raw["beatmapset"] as? Map<*, *>
+                        ?: throw IllegalArgumentException("A8 scores[$index] 缺少 beatmapset")
+                    val beatmap = raw["beatmap"] as? Map<*, *>
+                        ?: throw IllegalArgumentException("A8 scores[$index] 缺少 beatmap")
+                    PanelA8.Entry(
+                        set = Beatmapset(
+                            beatmapsetID = (set["id"] as? Number)?.toLong() ?: 0L,
+                            covers = set["covers"] as? Covers ?: Covers(),
+                            title = set["title"]?.toString().orEmpty(),
+                            titleUnicode = set["title_unicode"]?.toString().orEmpty(),
+                            artist = set["artist"]?.toString().orEmpty(),
+                            creator = set["creator"]?.toString().orEmpty(),
+                        ),
+                        beatmapID = (beatmap["id"] as? Number)?.toLong() ?: 0L,
+                        version = beatmap["version"]?.toString().orEmpty(),
+                        star = (beatmap["difficulty_rating"] as? Number)?.toDouble() ?: 0.0,
+                        revealed = revealed,
+                    )
                 }
 
                 else -> throw IllegalArgumentException(
-                    "A8 scores[$index] 期望 LazerScore 或加密 Map，实际为 ${raw?.javaClass?.name ?: "null"}",
+                    "A8 scores[$index] 期望 LazerScore 或加密 Map, 实际为 ${raw?.javaClass?.name ?: "null"}",
                 )
             }
         }
-    }
-
-    private fun scoreA8Card(score: LazerScore, index: Int, revealed: Boolean, assets: ImageAssets): CardC3Data {
-        val star = score.beatmap.starRating
-        val color = Colors.getStarRatingColor(star)
-        val textColor = if (star < 4) "#1c1719" else "#fff"
-        return CardC3Data(
-            background = assets.mapBackground(score, "list@2x"),
-            cover = if (revealed) null else assets.mapBackground(score, "cover"),
-            title = score.beatmapset.title,
-            title2 = score.beatmapset.titleUnicode,
-            left1 = "${score.beatmapset.artist} // ${score.beatmapset.creator}",
-            left2 = "[${score.beatmap.difficultyName}]",
-            label1 = "#$index",
-            label2 = if (revealed) null else score.beatmap.beatmapID.toString(),
-            colorRrect = color,
-            colorTitleText = "#fff",
-            colorTitle2Text = "#bbb",
-            colorLabelRrect1 = color,
-            colorLabelRrect2 = if (revealed) "" else color,
-            colorLabelText = textColor,
-            colorLeft1Text = "#fff",
-            colorLeft2Text = "#bbb",
-            blur = if (revealed) 30.0 else 5.0,
-        )
-    }
-
-    private fun mapA8Card(raw: Map<*, *>, index: Int, revealed: Boolean, assets: ImageAssets): CardC3Data {
-        val set = raw["beatmapset"] as? Map<*, *>
-            ?: throw IllegalArgumentException("A8 scores[$index] 缺少 beatmapset")
-        val beatmap = raw["beatmap"] as? Map<*, *>
-            ?: throw IllegalArgumentException("A8 scores[$index] 缺少 beatmap")
-        val covers = set["covers"] as? Covers
-        val star = (beatmap["difficulty_rating"] as? Number)?.toDouble() ?: 0.0
-        val color = Colors.getStarRatingColor(star)
-        val textColor = if (star < 4) "#1c1719" else "#fff"
-        return CardC3Data(
-            background = covers?.list2x?.takeIf { it.isNotBlank() }?.let { assets.remote(it) },
-            cover = if (revealed) null else covers?.cover?.takeIf { it.isNotBlank() }?.let { assets.remote(it) },
-            title = set["title"]?.toString().orEmpty(),
-            title2 = set["title_unicode"]?.toString().orEmpty(),
-            left1 = "${set["artist"]?.toString().orEmpty()} // ${set["creator"]?.toString().orEmpty()}",
-            left2 = "[${beatmap["version"]?.toString().orEmpty()}]",
-            label1 = "#$index",
-            label2 = if (revealed) null else beatmap["id"]?.toString(),
-            colorRrect = color,
-            colorTitleText = "#fff",
-            colorTitle2Text = "#bbb",
-            colorLabelRrect1 = color,
-            colorLabelRrect2 = if (revealed) "" else color,
-            colorLabelText = textColor,
-            colorLeft1Text = "#fff",
-            colorLeft2Text = "#bbb",
-            blur = if (revealed) 30.0 else 5.0,
-        )
     }
 
     private fun e5Param(payload: Any?, name: String): PanelE5Param {

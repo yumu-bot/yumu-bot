@@ -3,6 +3,7 @@ package com.now.nowbot.image.card
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.Mods
 import com.now.nowbot.image.draw.PanelDraw
+import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.font.TextPart
 import com.now.nowbot.image.font.Typography
@@ -50,10 +51,9 @@ object CardA4 {
         val rankColors = Colors.getRankColors(rank)
 
         val user = score.user
-        val userID = user.userID
-        val avatar = assets.remote(user.avatarUrl) ?: assets.remote("https://a.ppy.sh/$userID") ?: assets.local("avatar-guest.png")
+        val avatar = assets.avatar(user.avatarUrl, user.userID)
         val cover = assets.local(GameModes.rankBackgroundFile(rank, score.passed))
-        val timeDifference = TimeFormat.difference(score.endedTime, 2)
+        val timeDifference = TimeFormat.difference(score.endedTime.withNano(0), 2)
 
         val name = Typography.multipleTextPath(
             listOf(
@@ -135,7 +135,7 @@ object CardA4 {
                 widthSum += statWidthArr[i] + 5.0
             }
         }
-        for (item in layoutStatTexts(statArr, statWidthArr, 360.0, 5.0, 14.0, 2.0)) {
+        for (item in layoutStatTexts(statArr, statWidthArr, 360.0, 5.0, 14.0, 3.0)) {
             statSvg += Fonts.torus.textPath(item.text, item.x, 46.0 - 5.0, 14.0, "center baseline", "#fff")
         }
 

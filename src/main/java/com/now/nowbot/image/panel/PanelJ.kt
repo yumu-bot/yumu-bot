@@ -1,8 +1,6 @@
 package com.now.nowbot.image.panel
 
-import com.now.nowbot.image.card.CardA1
 import com.now.nowbot.image.component.j.PanelJSupport
-import com.now.nowbot.image.component.j2.PanelJ2Components
 import com.now.nowbot.image.component.profile.MascotAssets
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.PanelDraw
@@ -13,6 +11,7 @@ import com.now.nowbot.image.draw.randomBanner
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.maimai.maiImageAssets
 import com.now.nowbot.image.resource.RenderResourceLease
+import com.now.nowbot.image.scorelist.ScoreListImages
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.Colors
 import com.now.nowbot.image.util.GameModes
@@ -70,7 +69,7 @@ object PanelJ {
         }
         val mappers = readList<BPAnalysisService.Companion.Mapper>(body, "favorite_mappers")
         val mapperCount = (body["favorite_mappers_count"] as? Number)?.toInt() ?: mappers.size
-        val ppRawArr = readList<Double>(body, "pp_raw_arr")
+        val ppRawArr = PanelJSupport.fixedLength(readList<Double>(body, "pp_raw_arr"), 100, 0.0)
         val rankArr = readList<String>(body, "rank_arr")
         val rankElect = readList<String>(body, "rank_elect_arr")
         val bpLengthArr = readList<Int>(body, "bp_length_arr")
@@ -96,8 +95,10 @@ object PanelJ {
             fixedTitles()
         svg = Svg.setText(svg, header, MARK_INDEX)
 
-        val cardA1 = CardA1.render(user, null, assets)
+        val cardA1 = ScoreListImages.userCard(user, null, assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_MAIN_CARD)
+        ScoreListImages.prefetchCovers((tops + lasts).map { it.beatmapset }, assets, compact = true)
+        assets.prefetch(mappers.take(6).associate { it.avatarUrl to false })
 
         svg = Svg.setText(
             svg,
@@ -111,20 +112,24 @@ object PanelJ {
         )
 
         val cards = listOf(
-            50.0 to PanelJSupport.componentK("Length", length, assets, ""),
-            355.0 to PanelJSupport.componentK("Combo", combo, assets, ""),
-            660.0 to PanelJSupport.componentK("Star Rating", star, assets, ""),
+            50.0 to PanelJSupport.componentK("Length", length, assets),
+            355.0 to PanelJSupport.componentK("Combo", combo, assets),
+            660.0 to PanelJSupport.componentK("Star Rating", star, assets),
         )
         svg = Svg.setText(svg, cards.joinToString("\n") { (x, body) -> Svg.group(x, 880.0, body) }, MARK_CARD_L)
 
         val modLabels = modsAttr.take(4).mapIndexed { index, attr ->
-            Svg.group(740.0, 570.0 + index * 70.0, PanelJSupport.labelJ1(attr.index, attr.index, attr.mapCount, attr.ppCount))
+            Svg.group(740.0, 570.0 + index * 70.0, PanelJSupport.labelJ1(attr.index.ifEmpty { "None" }, attr.mapCount, attr.ppCount))
         }.joinToString("\n")
         svg = Svg.setText(svg, modLabels, MARK_LABEL_J1)
+        if (modsAttr.isEmpty()) {
+            val sticker = assets.local("sticker_qiqi_secretly_observing.png")
+            svg = Svg.setText(svg, sticker?.let { Svg.image(750.0, 600.0, 185.0, 185.0, it) }, MARK_LABEL_J1)
+        }
 
         val mapperLabels = mappers.take(6).mapIndexed { index, mapper ->
-            val x = 992.0 + (index % 2) * 260.0
-            val y = 742.0 + (index / 2) * 95.0
+            val x = 992.0 + (index / 3) * 260.0
+            val y = 742.0 + (index % 3) * 95.0
             Svg.group(x, y, PanelJSupport.labelJ2(index + 1, mapper.avatarUrl, mapper.username, mapper.mapCount, mapper.ppCount, assets))
         }.joinToString("\n")
         svg = Svg.setText(svg, mapperLabels, MARK_LABEL_J2)
@@ -140,7 +145,7 @@ object PanelJ {
         val ppMax = ppRawArr.maxOrNull() ?: 1.0
         val ppMin = ppRawArr.minOrNull() ?: 0.0
         val ppMid = (ppMax + ppMin) / 2
-        svg = Svg.setText(svg, PanelJSupport.lineChart(ppRawArr.take(100), ppMax, ppMin, 1040.0, 400.0, 780.0, 215.0, "#FFCC22"), MARK_PP_GRAPH)
+        svg = Svg.setText(svg, PanelDraw.lineChart(ppRawArr, ppMax, ppMin, 1040.0, 610.0, 780.0, 215.0, "#FFCC22", strokeWidth = 4.0), MARK_PP_GRAPH)
         svg = Svg.setText(
             svg,
             Fonts.torus.textPath(Numbers.jsRound(ppMax).toLong().toString(), 1010.0, 402.836, 24.0, "center baseline", "#fc2") +
@@ -149,16 +154,16 @@ object PanelJ {
             MARK_PP_GRAPH,
         )
 
-        val paddedLength = List(100) { bpLengthArr.getOrElse(it) { 0 } }
-        val barLengths = List(39) { paddedLength[it * paddedLength.size / 39] }
+        val padding = (100 - bpLengthArr.size).coerceAtLeast(0)
+        val barLengths = lengthBuckets(bpLengthArr + List(padding) { 0 })
+        val barColors = rankColors(rankArr + List(padding) { "F" }, rankElect)
         val lengthMax = barLengths.maxOrNull() ?: 0
         val lengthMin = barLengths.minOrNull() ?: 0
-        val delta = (lengthMax - lengthMin).takeIf { it > 0 } ?: 1
+        val delta = Numbers.clamp(lengthMax - lengthMin, 360.0, 0.1)
         val barSvg = buildString {
             barLengths.forEachIndexed { index, value ->
                 val height = Numbers.clampToInteger((value - lengthMin).toDouble() / delta * 90.0, 90.0, 16.0)
-                val rank = rankElect.getOrElse(index * rankElect.size / 39) { rankArr.getOrElse(index) { "F" } }
-                append(PanelDraw.rect(1042.0 + 20.0 * index, 620.0 - height, 16.0, height, 8.0, Colors.getRankColor(rank)))
+                append(PanelDraw.rect(1042.0 + 20.0 * index, 620.0 - height, 16.0, height, 8.0, barColors[index]))
             }
             val maxIndex = barLengths.indexOf(lengthMax).coerceAtLeast(0)
             append(Fonts.torus.textPath(
@@ -170,28 +175,50 @@ object PanelJ {
         }
         svg = Svg.setText(svg, barSvg, MARK_RRECT)
 
-        svg = Svg.setText(svg, pie(modsAttr.map { it.index to it.percent }, 842.0, 470.0, 100.0, true, assets), MARK_MOD_PAN)
-        svg = Svg.setText(svg, pie(rankValues.filter { it.index != "FC" }.map { it.index to it.percent }, 1630.0, 815.0, 100.0, false, assets), MARK_RANK_PAN)
+        svg = Svg.setText(svg, PanelJSupport.pie(modsAttr, 842.0, 470.0, 100.0, 70.0, true, assets), MARK_MOD_PAN)
+        svg = Svg.setText(svg, PanelJSupport.pie(rankValues, 1630.0, 815.0, 100.0, 70.0, false, assets), MARK_RANK_PAN)
 
-        val banner = assets.resolveRef(user.profileBanners.firstOrNull()?.image) ?: assets.randomBanner()
+        val banner = assets.randomBanner()
         svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
         val background = MascotAssets.rankBackground(user, assets)
         svg = Svg.setText(svg, background?.let { Svg.image(0.0, 280.0, 1920.0, 1080.0, it, 0.6) }, MARK_BACKGROUND)
         return svg
     }
 
-    private fun pie(values: List<Pair<String, Double>>, cx: Double, cy: Double, radius: Double, mod: Boolean, assets: ImageAssets): String {
-        if (values.isEmpty()) return ""
-        val overlay = assets.local("object-piechart-overlay2.png")?.let { Svg.image(cx - radius, cy - radius, radius * 2, radius * 2, it) }.orEmpty()
-        var degrees = 0.0
-        val slices = values.joinToString("") { (index, percent) ->
-            val start = degrees
-            val end = (degrees + percent).coerceAtMost(1.0)
-            degrees = end
-            val color = if (mod) Colors.getModColor(index) else Colors.getRankColor(index)
-            PanelJ2Components.pie(cx, cy, radius, start, end, color)
+    private fun lengthBuckets(values: List<Int>): List<Int> {
+        val step = values.lastIndex / 38.0
+        val result = mutableListOf(values.first())
+        var boundary = step
+        var peak = 0
+        values.forEachIndexed { i, length ->
+            peak = max(peak, length)
+            if (i >= boundary) {
+                result.add(peak)
+                peak = 0
+                boundary += step
+            }
         }
-        return slices + overlay
+        if (result.size < 39) result.add(values.last())
+        return result
+    }
+
+    private fun rankColors(ranks: List<String>, priority: List<String>): List<String> {
+        val colors = MutableList(39) { "#616161" }
+        val step = ranks.lastIndex / 38.0
+        for (rank in priority) {
+            var boundary = step
+            var bucket = 0
+            ranks.forEachIndexed { i, value ->
+                if (i >= boundary) {
+                    boundary += step
+                    bucket++
+                } else if (rank.equals(value, ignoreCase = true)) {
+                    colors[bucket] = Colors.getRankColor(rank)
+                }
+            }
+        }
+        if (colors.last() == "#616161") colors[38] = Colors.getRankColor(ranks.lastOrNull())
+        return colors
     }
 
     private fun fixedTitles(): String {

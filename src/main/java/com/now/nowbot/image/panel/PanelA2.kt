@@ -4,7 +4,12 @@ import com.now.nowbot.image.card.CardA2
 import com.now.nowbot.image.card.CardA5
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.Templates
+import com.now.nowbot.image.draw.VERSION_QUERY
+import com.now.nowbot.image.draw.avatarRef
+import com.now.nowbot.image.draw.mapBackground
+import com.now.nowbot.image.scorelist.ScoreListImages
 import com.now.nowbot.image.svg.Svg
+import com.now.nowbot.model.osu.Beatmapset
 import com.now.nowbot.model.osu.BeatmapsetSearch
 import kotlin.math.min
 
@@ -24,10 +29,14 @@ object PanelA2 {
         svg = Svg.setText(svg, PanelBatchSupport.panelName("Qualified Map List (!ymq)", "Q"), MARK_INDEX)
         svg = Svg.setText(svg, PanelBatchSupport.randomBanner(assets)?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
 
+        ScoreListImages.prefetchCovers(sets, assets, compact = true)
+        if (!compact) prefetchMappers(sets, assets)
+        val first = sets.firstOrNull()
         val searchCard = CardA2.fromSearchResult(
-            search, count, search.rule ?: "Qualified", sets.firstOrNull(), sets.lastOrNull(), assets,
+            search, count, search.rule.orEmpty().ifEmpty { "Qualified" }, first, sets.lastOrNull(), assets,
+            first?.let { assets.mapBackground(it, "list@2x") },
         )
-        svg = Svg.setText(svg, CardA2.render(searchCard, assets), MARK_SEARCH)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, CardA2.render(searchCard, assets)), MARK_SEARCH)
 
         if (compact) {
             val cards = (0 until count).map { index ->
@@ -55,5 +64,17 @@ object PanelA2 {
         val cardHeight = panelHeight - 290.0
         svg = PanelBatchSupport.applyHeights(svg, panelHeight, cardHeight)
         return Svg.setText(svg, PanelBatchSupport.page(page, maxPage, panelHeight), MARK_CARD_A2)
+    }
+
+    private fun prefetchMappers(sets: List<Beatmapset>, assets: ImageAssets) {
+        assets.prefetch(buildMap {
+            for (set in sets) {
+                val maps = set.beatmaps.orEmpty()
+                for (map in maps.take(18)) {
+                    val avatar = if (maps.size > 18) map.user?.avatarUrl else null
+                    avatarRef(avatar, map.mapperID)?.let { put(it, VERSION_QUERY.containsMatchIn(it)) }
+                }
+            }
+        })
     }
 }

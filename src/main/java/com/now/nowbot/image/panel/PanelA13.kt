@@ -4,6 +4,7 @@ import com.now.nowbot.image.card.CardA1
 import com.now.nowbot.image.card.CardA3
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.Templates
+import com.now.nowbot.image.scorelist.ScoreListImages
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.model.osu.Beatmapset
 import com.now.nowbot.model.osu.OsuUser
@@ -17,17 +18,18 @@ object PanelA13 {
     fun render(user: OsuUser, beatmapsets: List<Beatmapset>, page: Int, maxPage: Int, assets: ImageAssets): String {
         var svg = Templates.read("Panel_A2.svg")
         svg = Svg.setText(svg, PanelBatchSupport.panelName("My Beatmapsets (!yme)", "E"), MARK_INDEX)
-        svg = Svg.setText(svg, PanelBatchSupport.randomBanner(assets)?.let {
-            Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7)
-        }, MARK_BANNER)
-        svg = Svg.setText(svg, CardA1.render(user, null, assets), MARK_SEARCH)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, CardA1.render(user, null, assets)), MARK_SEARCH)
 
+        ScoreListImages.prefetchCovers(beatmapsets, assets, compact = true)
         val cards = beatmapsets.mapIndexed { index, beatmapset ->
             val x = index % 3
             val y = index / 3
             Svg.group(40.0 + 620.0 * x, 330.0 + 230.0 * y, CardA3.render(beatmapset, assets))
         }
         svg = Svg.setText(svg, cards.joinToString("\n"), MARK_CARD)
+        svg = Svg.setText(svg, PanelBatchSupport.randomBanner(assets)?.let {
+            Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7)
+        }, MARK_BANNER)
 
         val panelHeight = PanelBatchSupport.panelHeight(beatmapsets.size, 210.0, 3, 290.0, 20.0)
         val cardHeight = panelHeight - 290.0

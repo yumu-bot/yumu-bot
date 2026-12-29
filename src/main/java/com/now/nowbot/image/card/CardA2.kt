@@ -141,20 +141,23 @@ object CardA2 {
         first: Beatmapset?,
         last: Beatmapset?,
         assets: ImageAssets,
+        prefetchedBackground: String? = null,
     ): CardA2Data {
-        val background = assets.remote(first?.covers?.list2x)
-            ?: assets.remote(last?.covers?.list2x)
+        val background = prefetchedBackground
+            ?: assets.remote(first?.covers?.list2x?.ifEmpty { null } ?: last?.covers?.list2x)
             ?: assets.local("beatmap-DLfailBG.webp")
-        val cursorDate = search.cursor?.approvedDate?.toLongOrNull()?.let {
-            Instant.ofEpochMilli(it).atZone(ZONE).format(SEARCH_CURSOR_FORMAT)
+        val cursorDate = search.cursor?.let { cursor ->
+            val millis = Regex("""^[+-]?\d+""").find(cursor.approvedDate.orEmpty().trimStart())?.value?.toLongOrNull()
+            millis?.takeIf { it in -8640000000000000L..8640000000000000L }
+                ?.let { Instant.ofEpochMilli(it).atZone(ZONE).format(SEARCH_CURSOR_FORMAT) } ?: "Invalid date"
         }
-        val left2 = cursorDate ?: first?.rankedDate?.let { formatRankedShort(it) } ?: "null"
-        val left3 = last?.rankedDate?.let { formatRankedShort(it) } ?: "null"
+        val left2 = cursorDate ?: first?.rankedDate?.withOffsetSameLocal(ZoneOffset.UTC)?.let(::formatRankedShort) ?: "null"
+        val left3 = last?.rankedDate?.withOffsetSameLocal(ZoneOffset.UTC)?.let(::formatRankedShort) ?: "null"
         return CardA2Data(
             background = background,
             mapStatus = rule,
             title1 = "Search:",
-            title2 = if (search.info != null) "Sort: ${search.info?.sort.orEmpty()}" else "Sort: Default",
+            title2 = search.info?.let { "Sort: ${it.sort ?: "undefined"}" } ?: "Sort: Default",
             title3 = "",
             left1 = "time duration:",
             left2 = left2,
@@ -174,16 +177,16 @@ object CardA2 {
         val isRanked = hasLeaderBoard && !isQualified
         val right3b: String
         val right3m: String
-        if (isQualified) {
+        val expected = beatmapset.rankedDate?.toLocalDateTime()?.withNano(0)?.toInstant(ZoneOffset.UTC)
+        if (isQualified && expected != null) {
             val now = Instant.now()
-            val expected = beatmapset.rankedDate
-            if (expected == null || expected.toInstant().isBefore(now)) {
+            if (expected.isBefore(now)) {
                 right3b = "..."
                 right3m = ""
             } else {
-                val days = ChronoUnit.DAYS.between(now, expected.toInstant())
-                val hours = ChronoUnit.HOURS.between(now, expected.toInstant()) % 24
-                val minutes = ChronoUnit.MINUTES.between(now, expected.toInstant()) % 60
+                val days = ChronoUnit.DAYS.between(now, expected)
+                val hours = ChronoUnit.HOURS.between(now, expected) % 24
+                val minutes = ChronoUnit.MINUTES.between(now, expected) % 60
                 when {
                     days > 0 -> {
                         right3b = days.toString()
@@ -210,15 +213,15 @@ object CardA2 {
         val date = if (isQualified || isRanked) beatmapset.rankedDate else beatmapset.submittedDate
         return CardA2Data(
             background = background,
-            mapStatus = beatmapset.status.ifBlank { "graveyard" },
-            title1 = beatmapset.titleUnicode.ifBlank { "Unknown Title" },
-            title2 = beatmapset.artistUnicode.ifBlank { "Unknown Artist" },
-            title3 = beatmapset.creator.ifBlank { "Unknown Mapper" },
+            mapStatus = beatmapset.status.ifEmpty { "graveyard" },
+            title1 = beatmapset.titleUnicode.ifEmpty { "Unknown Title" },
+            title2 = beatmapset.artistUnicode.ifEmpty { "Unknown Artist" },
+            title3 = beatmapset.creator.ifEmpty { "Unknown Mapper" },
             left1 = "",
             left2 = "#$rank",
             left3 = "s${beatmapset.beatmapsetID}",
             right1 = if (isQualified) "Expected:" else if (isRanked) "Ranked:" else "Submitted:",
-            right2 = formatCardDate(date, "Invalid date"),
+            right2 = formatCardDate(date?.withOffsetSameLocal(ZoneOffset.UTC), "Invalid date"),
             right3b = right3b,
             right3m = right3m,
         )
@@ -322,7 +325,7 @@ object CardA2 {
     private val ZONE = ZoneOffset.ofHours(8)
     private val SEARCH_CURSOR_FORMAT = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
     private val RANKED_SHORT_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-    private val CARD_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss '[+8]'")
+    private val CARD_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss '+8'")
 
     private fun titleFont(text: String) = if (Texts.isAscii(text)) Fonts.torus else Fonts.puHuiTi
 

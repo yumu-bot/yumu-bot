@@ -10,7 +10,6 @@ import com.now.nowbot.image.util.GameModes
 import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.Beatmapset
-import kotlin.math.abs
 import kotlin.math.max
 
 object CardA3 {
@@ -53,13 +52,13 @@ object CardA3 {
         val image = assets.mapBackground(beatmapset, "list@2x")
         val fav = labelA8(
             image = assets.local("object-beatmap-favorite.png"),
-            hasText = true,
+            hasText = null,
             text = Numbers.floor(beatmapset.favouriteCount, 1),
             color = "#1c1719",
         )
         val pc = labelA8(
             image = assets.local("object-beatmap-playcount.png"),
-            hasText = true,
+            hasText = null,
             text = Numbers.floor(beatmapset.playCount, 1),
             color = "#1c1719",
         )
@@ -102,10 +101,10 @@ object CardA3 {
         val halfLabels = beatmaps.map {
             labelA8(null, false, Numbers.floor(it.starRating, 2), Colors.getStarRatingColor(it.starRating))
         }
-        val rulesetArr = beatmaps.map { it.modeInt ?: 0 }
+        val rulesetArr = beatmaps.map { it.modeInt }
         val rulesetSet = rulesetArr.toSet()
         val rulesetCount = rulesetSet.size
-        var rulesetCurrent = -1
+        var rulesetCurrent: Int? = -1
         var x = 10.0
         val halfWidth = max(halfLabels.sumOf { it.width + 4.0 } - 4.0, 0.0)
         val fullWidth = max(fullLabels.sumOf { it.width + 4.0 } - 4.0, 0.0)
@@ -116,7 +115,7 @@ object CardA3 {
                 if (mode != rulesetCurrent) {
                     rulesetCurrent = mode
                     card += Fonts.extra.textPath(
-                        GameModes.getGameMode(mode, -1), x - 8.0, 32.0 - 4.0, 30.0, "left baseline", "#fff", 1.0,
+                        GameModes.getGameMode(mode, -1, ""), x - 8.0, 32.0 - 4.0, 30.0, "left baseline", "#fff", 1.0,
                     )
                     x += 28.0
                     val count = rulesetArr.count { it == rulesetCurrent }
@@ -125,53 +124,32 @@ object CardA3 {
                     x += 18.0 + countWidth
                 }
             }
-        } else if (fullWidth + rulesetCount * 40.0 > maxWidth) {
+        } else {
+            val compact = fullWidth + rulesetCount * 40.0 > maxWidth
             var currentFullWidth = halfWidth + rulesetCount * 40.0
-            val topDiffIndex = rulesetSet.map { ruleset -> rulesetArr.indexOfLast { abs(it - ruleset) < 1e-6 } }
+            val topDiffIndex = rulesetSet.map { ruleset -> rulesetArr.indexOfLast { it != null && it == ruleset } }
             var j = 0
             for ((i, mode) in rulesetArr.withIndex()) {
                 if (mode != rulesetCurrent) {
                     rulesetCurrent = mode
                     card += Fonts.extra.textPath(
-                        GameModes.getGameMode(mode, -1), x - 8.0, 32.0 - 4.0, 30.0, "left baseline", "#fff", 1.0,
+                        GameModes.getGameMode(mode, -1, ""), x - 8.0, 32.0 - 4.0, 30.0, "left baseline", "#fff", 1.0,
                     )
                     x += 28.0
                 }
-                if (j < topDiffIndex.size && topDiffIndex[j] - i < 1e-6) {
-                    if (currentFullWidth + fullLabels[i].width <= maxWidth) {
+                val isTop = j < topDiffIndex.size && topDiffIndex[j] <= i
+                val label = when {
+                    !compact -> fullLabels[i]
+                    isTop && currentFullWidth + fullLabels[i].width <= maxWidth -> {
                         currentFullWidth -= halfLabels[i].width
                         currentFullWidth += fullLabels[i].width
-                        card += Svg.group(x, 5.0, fullLabels[i].svg)
-                        x += fullLabels[i].width + 18.0
-                    } else {
-                        card += Svg.group(x, 5.0, halfLabels[i].svg)
-                        x += halfLabels[i].width + 18.0
+                        fullLabels[i]
                     }
-                    j++
-                } else {
-                    card += Svg.group(x, 5.0, halfLabels[i].svg)
-                    x += halfLabels[i].width + 4.0
+                    else -> halfLabels[i]
                 }
-            }
-        } else {
-            val topDiffIndex = rulesetSet.map { ruleset -> rulesetArr.indexOfLast { abs(it - ruleset) < 1e-6 } }
-            var j = 0
-            for ((i, mode) in rulesetArr.withIndex()) {
-                if (mode != rulesetCurrent) {
-                    rulesetCurrent = mode
-                    card += Fonts.extra.textPath(
-                        GameModes.getGameMode(mode, -1), x - 8.0, 32.0 - 4.0, 30.0, "left baseline", "#fff", 1.0,
-                    )
-                    x += 28.0
-                }
-                if (j < topDiffIndex.size && topDiffIndex[j] - i < 1e-6) {
-                    card += Svg.group(x, 5.0, fullLabels[i].svg)
-                    x += fullLabels[i].width + 18.0
-                    j++
-                } else {
-                    card += Svg.group(x, 5.0, fullLabels[i].svg)
-                    x += fullLabels[i].width + 4.0
-                }
+                card += Svg.group(x, 5.0, label.svg)
+                x += label.width + if (isTop) 18.0 else 4.0
+                if (isTop) j++
             }
         }
         return "<g id=\"Difficulty_A8\"> \n" + card.joinToString("\n") + "</g>"

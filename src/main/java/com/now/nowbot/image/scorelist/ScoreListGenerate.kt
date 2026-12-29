@@ -6,8 +6,6 @@ import com.now.nowbot.image.card.CardCSideColor
 import com.now.nowbot.image.card.CardI4Data
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.Mods
-import com.now.nowbot.image.draw.VERSION_QUERY
-import com.now.nowbot.image.draw.avatarRef
 import com.now.nowbot.image.font.FontFace
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.svg.Svg
@@ -44,7 +42,7 @@ object ScoreListGenerate {
         val star = beatmap.starRating
         val acc = Numbers.floor(score.accuracy * 100, 2) + "%"
         val combo = "${score.maxCombo}x"
-        val timeDiff = TimeFormat.difference(score.endedTime, 0)
+        val timeDiff = TimeFormat.difference(score.endedTime.withNano(0), 0)
         val modsWidth = Mods.lazerModsWidth(score.mods, 60.0, 160.0, 6.0, true, false)
         val difficultyName = if (beatmap.difficultyName.isNotEmpty()) {
             Fonts.torus.cutStringTail(
@@ -191,7 +189,7 @@ object ScoreListGenerate {
     ): CardCData {
         val card = score2CardC(score.score, rank, assets)
         val modsWidth = Mods.lazerModsWidth(score.score.mods, 60.0, 160.0, 6.0, true, false)
-        val timeDiff = TimeFormat.difference(score.score.endedTime, 0)
+        val timeDiff = TimeFormat.difference(score.score.endedTime.withNano(0), 0)
         val rankAfterText = " -> $rankAfter"
         val difficultyName = if (score.score.beatmap.difficultyName.isNotEmpty()) {
             Fonts.torus.cutStringTail(
@@ -221,7 +219,7 @@ object ScoreListGenerate {
     }
 
     fun mostPlayed2CardC(beatmap: Beatmap, identifier: Int, assets: ImageAssets): CardCData {
-        val beatmapset = beatmap.beatmapset
+        val beatmapset = beatmap.beatmapset ?: return CardCData()
         val list = ScoreListImages.mapBackground(beatmap, "list@2x", assets)
         val background = ScoreListImages.mapBackground(beatmap, "cover", assets)
         val difficultyName = if (beatmap.difficultyName.isNotEmpty()) {
@@ -229,10 +227,10 @@ object ScoreListGenerate {
         } else {
             ""
         }
-        val artist = Fonts.torus.cutStringTail(beatmapset?.artist.orEmpty(), 24.0, 490.0, true)
-        val aliases = beatmapset?.aliases.orEmpty()
+        val artist = Fonts.torus.cutStringTail(beatmapset.artist, 24.0, 490.0, true)
+        val aliases = beatmapset.aliases.orEmpty()
         val title2 = aliases.firstOrNull()
-            ?: if (beatmapset?.title == beatmapset?.titleUnicode) "" else beatmapset?.titleUnicode.orEmpty()
+            ?: if (beatmapset.title == beatmapset.titleUnicode) "" else beatmapset.titleUnicode
         val playCount = beatmap.currentPlayCount ?: 0
         val colorIndex = if (playCount > 1000) "#2A2226" else "#fff"
         val rank2Color = mostPlayedRankColor(playCount)
@@ -246,9 +244,9 @@ object ScoreListGenerate {
             background = background,
             cover = list,
             type = "",
-            title = beatmapset?.title.orEmpty(),
+            title = beatmapset.title,
             title2 = title2,
-            left1 = "$artist // ${beatmapset?.creator.orEmpty()}",
+            left1 = "$artist // ${beatmapset.creator}",
             left2 = "[$difficultyName]$mode",
             indexB = playCount.toString(),
             indexM = "",
@@ -279,11 +277,7 @@ object ScoreListGenerate {
 
     internal fun ratingAvatars(users: List<MicroUser>, assets: ImageAssets): Map<Long, String?> {
         val players = users.filter { it.userID != 0L }.distinctBy { it.userID }
-        assets.prefetch(buildMap {
-            for (player in players) {
-                avatarRef(player.avatarUrl, player.userID)?.let { put(it, VERSION_QUERY.containsMatchIn(it)) }
-            }
-        })
+        ScoreListImages.prefetchAvatars(players, assets)
         return players.associate { it.userID to ScoreListImages.avatar(it, assets) }
     }
 

@@ -62,7 +62,6 @@ object PanelB3 {
     private const val MARK_HEXAGON = "<g id=\"HexagonChart\">"
 
     private val ABBR = listOf("JUMP", "FLOW", "ACC", "STA", "SPD", "PRE")
-    private val ORDER = listOf("jumpAim", "flowAim", "accuracy", "stamina", "speed", "precision", "aim", "total")
     private val LV_BOUNDARY = listOf(11.0, 9.0, 7.0, 5.0, 3.0, 1.0, 0.75, 0.25)
     private val GRAPH_MAX = listOf(5800.0, 1400.0, 3200.0, 2800.0, 3800.0, 1200.0)
 
@@ -91,16 +90,16 @@ object PanelB3 {
             val banner = userBanner(assets, me)
             val levels = my?.advancedStats?.index ?: emptyList()
             val vsLevels = others?.advancedStats?.index ?: emptyList()
-            val values = ORDER.map { stat(my?.performance, it) }
-            val vsValues = ORDER.map { stat(others?.performance, it) }
+            val values = axes(my?.performance)
+            val vsValues = axes(if (isVs) others?.performance else others?.difficulty)
 
-            graphLeft = ORDER.mapIndexed { index, key ->
-                ((stat(my?.performance, key) ?: 0.0) / GRAPH_MAX[index]).pow(0.8)
+            graphLeft = values.mapIndexed { index, value ->
+                ((value ?: 0.0) / GRAPH_MAX[index]).pow(0.8)
             }
 
             if (isVs) {
-                graphRight = ORDER.mapIndexed { index, key ->
-                    ((stat(others?.performance, key) ?: 0.0) / GRAPH_MAX[index]).pow(0.8)
+                graphRight = vsValues.mapIndexed { index, value ->
+                    ((value ?: 0.0) / GRAPH_MAX[index]).pow(0.8)
                 }
                 type = "PX+"
                 panelName = bPanelName("PP Plus: User VS (!ympx)", "PX")
@@ -149,8 +148,7 @@ object PanelB3 {
                 }
                 panelName = bPanelName("PP Plus: User (!ympp)", "PP", requestTime)
 
-                val beforeValues = ORDER.map { stat(others?.difficulty, it) }
-                drawUserPlus(leftCards, values, beforeValues, levels, false, assets)
+                drawUserPlus(leftCards, values, vsValues, levels, false, assets)
                 svg = renderMain(svg, CardA1.render(me, null, assets), "")
 
                 val valueO1 = my?.performance?.aim ?: 11.4514
@@ -186,17 +184,13 @@ object PanelB3 {
                 MARK_BANNER,
             )
         } else {
-            graphLeft = ORDER.map { key ->
-                ((stat(my?.difficulty, key) ?: 0.0) / 5).pow(0.8)
-            }
-            val values = ORDER.map { stat(my?.difficulty, it) }
-            val vsValues = ORDER.map { stat(others?.difficulty, it) }
+            val values = axes(my?.difficulty)
+            val vsValues = axes(others?.difficulty)
+            graphLeft = values.map { ((it ?: 0.0) / 5).pow(0.8) }
             val banner = assets.mapBackground(data.meBeatmap, "list@2x")
 
             if (isVs) {
-                graphRight = ORDER.map { key ->
-                    ((stat(others?.difficulty, key) ?: 0.0) / 5).pow(0.8)
-                }
+                graphRight = vsValues.map { ((it ?: 0.0) / 5).pow(0.8) }
                 type = "PA+"
                 panelName = bPanelName("PP Plus: BeatMap (!ympa)", "PA")
                 drawMapPlus(leftCards, values, vsValues, false, assets)
@@ -220,14 +214,14 @@ object PanelB3 {
                     assets,
                     false,
                 )
-                val valueO2 = others?.difficulty?.total ?: 0.0
+                val valueO2 = others?.difficulty?.total
                 centerCards += CardB7.render(
                     CardB7Data(
                         label = LabelPPP.OVA,
-                        value = valueO2,
+                        value = valueO2 ?: 11.4514,
                         limit = 10.0,
                         max = 15.0,
-                        iconColors = Colors.getRankColors(Rankings.getRankFromValue(valueO2)),
+                        iconColors = Colors.getRankColors(Rankings.getRankFromValue(valueO2 ?: 0.0)),
                         roundLevel = 2,
                     ),
                     assets,
@@ -243,29 +237,29 @@ object PanelB3 {
                     "",
                 )
 
-                val valueO1 = my?.difficulty?.aim ?: 0.0
+                val valueO1 = my?.difficulty?.aim
                 centerCards += CardB7.render(
                     CardB7Data(
                         label = LabelPPP.AIM,
-                        value = valueO1,
+                        value = valueO1 ?: 11.4514,
                         limit = 8.0,
                         max = 12.0,
                         iconColors = Colors.getRankColors(
-                            Rankings.getRankFromValue(valueO1, listOf(7.0, 6.0, 5.0, 4.5, 4.0, 3.0, 2.0, 1.0)),
+                            Rankings.getRankFromValue(valueO1 ?: 0.0, listOf(7.0, 6.0, 5.0, 4.5, 4.0, 3.0, 2.0, 1.0)),
                         ),
                         roundLevel = 2,
                     ),
                     assets,
                     false,
                 )
-                val valueO2 = my?.difficulty?.total ?: 0.0
+                val valueO2 = my?.difficulty?.total
                 centerCards += CardB7.render(
                     CardB7Data(
                         label = LabelPPP.OVA,
-                        value = valueO2,
+                        value = valueO2 ?: 11.4514,
                         limit = 10.0,
                         max = 15.0,
-                        iconColors = Colors.getRankColors(Rankings.getRankFromValue(valueO2)),
+                        iconColors = Colors.getRankColors(Rankings.getRankFromValue(valueO2 ?: 0.0)),
                         roundLevel = 2,
                     ),
                     assets,
@@ -291,7 +285,8 @@ object PanelB3 {
         val center = buildList {
             addAll(leftPart)
             addAll(rightPart)
-            addAll(centerCards)
+            add(Svg.group(630.0, 890.0, centerCards[0]))
+            add(Svg.group(970.0, 890.0, centerCards[1]))
         }
         svg = Svg.setText(svg, center.joinToString("\n"), MARK_CENTER)
 
@@ -391,29 +386,16 @@ object PanelB3 {
             if (level < 0.75) return "-II"
             return "-I"
         }
-        if (level < 11) return roman[Numbers.jsRound(level - 1).toInt()]
+        if (level < 11) return roman.getOrNull(Numbers.jsRound(level - 1).toInt()).orEmpty()
         return "EX"
     }
 
-    private fun stat(stats: PPPlus.Stats?, key: String): Double? {
-        if (stats == null) return null
-        return when (key) {
-            "aim" -> stats.aim
-            "jumpAim" -> stats.jumpAim
-            "flowAim" -> stats.flowAim
-            "precision" -> stats.precision
-            "speed" -> stats.speed
-            "stamina" -> stats.stamina
-            "accuracy" -> stats.accuracy
-            "total" -> stats.total
-            else -> null
-        }
-    }
+    private fun axes(stats: PPPlus.Stats?) = listOf(
+        stats?.jumpAim, stats?.flowAim, stats?.accuracy, stats?.stamina, stats?.speed, stats?.precision,
+    )
 
     private fun userBanner(assets: ImageAssets, user: OsuUser?): String? {
-        val url = user?.coverUrl?.takeIf { it.isNotBlank() }
-            ?: user?.cover?.url?.takeIf { it.isNotBlank() }
-            ?: ""
-        return assets.remote(url) ?: assets.localBanner()
+        val url = user?.coverUrl.orEmpty()
+        return assets.resolveRef(url) ?: if (url.startsWith("http")) assets.localBanner() else null
     }
 }

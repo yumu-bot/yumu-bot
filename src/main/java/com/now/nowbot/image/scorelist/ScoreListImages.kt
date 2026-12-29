@@ -1,8 +1,12 @@
 package com.now.nowbot.image.scorelist
 
+import com.now.nowbot.image.card.CardA1
 import com.now.nowbot.image.draw.ImageAssets
+import com.now.nowbot.image.draw.VERSION_QUERY
 import com.now.nowbot.image.draw.avatar
+import com.now.nowbot.image.draw.avatarRef
 import com.now.nowbot.image.draw.mapBackground
+import com.now.nowbot.image.draw.mapBackgroundRequest
 import com.now.nowbot.image.draw.randomBanner
 import com.now.nowbot.image.util.Rankings
 import com.now.nowbot.model.osu.Beatmap
@@ -12,6 +16,34 @@ import com.now.nowbot.model.osu.MicroUser
 import com.now.nowbot.model.osu.OsuUser
 
 internal object ScoreListImages {
+    fun userCard(user: OsuUser?, history: OsuUser?, assets: ImageAssets, bannerIndex: Int? = null): String {
+        // user2Task 的结果优先于 profile.card, 空 cover_url 也不会改取 cover.url.
+        val background = if (user != null && user.userID != 0L) {
+            assets.resolveRef(user.coverUrl) ?: assets.localBanner(bannerIndex)
+        } else null
+        return CardA1.render(user, history, assets, background, bannerIndex)
+    }
+
+    fun prefetchCovers(sets: List<Beatmapset>, assets: ImageAssets, compact: Boolean = false) {
+        val types = if (compact) listOf("list@2x") else listOf("list@2x", "cover")
+        assets.prefetch(buildMap {
+            for (type in types) {
+                for (set in sets) {
+                    val (url, cache) = mapBackgroundRequest(set, type)
+                    putIfAbsent(url, cache)
+                }
+            }
+        })
+    }
+
+    fun prefetchAvatars(users: List<MicroUser>, assets: ImageAssets) {
+        assets.prefetch(buildMap {
+            for (user in users) {
+                avatarRef(user.avatarUrl, user.userID)?.let { put(it, VERSION_QUERY.containsMatchIn(it)) }
+            }
+        })
+    }
+
     fun avatar(user: MicroUser?, assets: ImageAssets): String? {
         return assets.avatar(user?.avatarUrl, user?.userID)
     }
@@ -42,7 +74,6 @@ internal object ScoreListImages {
     }
 
     fun scoreType(score: LazerScore, assets: ImageAssets): String? {
-        if (score.type == "sb_score") return assets.local("object-type-ppysb.png")
         return assets.local(if (score.isLazer) "object-type-lazer.png" else "object-type-stable.png")
     }
 

@@ -30,6 +30,7 @@ data class PanelA5Param(
     val compact: Boolean = false,
     val matchId: Long? = null,
     val bannerIndex: Int? = null,
+    val preloadScores: List<LazerScore> = emptyList(),
 )
 
 data class PanelA7Param(
@@ -83,6 +84,7 @@ object ScoreListMapParams {
             panel = body.string("panel"),
             compact = body.boolean("compact"),
             matchId = body.long("match_id"),
+            preloadScores = body.scores("score"),
         )
     }
 
@@ -130,8 +132,8 @@ private fun Any?.toFcScore(): LazerScoreWithFcPP? = when (this) {
     else -> null
 }
 
-private fun Map<String, Any>.scores(): List<LazerScore> {
-    return (this["scores"] as? Collection<*>).orEmpty().mapNotNull { it.toLazerScore() }
+private fun Map<String, Any>.scores(key: String = "scores"): List<LazerScore> {
+    return (this[key] as? Collection<*>).orEmpty().mapNotNull { it.toLazerScore() }
 }
 
 private fun Map<String, Any>.ranks(): List<Int> {

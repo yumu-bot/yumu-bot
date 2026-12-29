@@ -67,6 +67,11 @@ private fun ImageAssets.resolveMapBackground(
     fallbackId: Long,
     coverType: String,
 ): String? {
+    val (url, useCache) = mapBackgroundRequest(set, coverType, fallbackId)
+    return remote(url, useCache) ?: local("card-default.webp")
+}
+
+internal fun mapBackgroundRequest(set: Beatmapset?, coverType: String, fallbackId: Long = 0L): Pair<String, Boolean> {
     val type = coverType.trim().lowercase().let { if (it in VALID_COVER_TYPES) it else "cover" }
     val covers = set?.covers
     var url = when (type) {
@@ -86,7 +91,7 @@ private fun ImageAssets.resolveMapBackground(
         if (id > 0) url = "https://assets.ppy.sh/beatmaps/$id/covers/$type.jpg"
     }
     val useCache = set == null || set.ranked > 0 || VERSION_QUERY.containsMatchIn(url)
-    return remote(url, useCache) ?: local("card-default.webp")
+    return url to useCache
 }
 
 private fun fullsize(covers: Covers): String {

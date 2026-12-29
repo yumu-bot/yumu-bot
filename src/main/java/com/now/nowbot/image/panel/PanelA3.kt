@@ -6,6 +6,7 @@ import com.now.nowbot.image.card.CardA4
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.mapBackground
 import com.now.nowbot.image.draw.Templates
+import com.now.nowbot.image.scorelist.ScoreListImages
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.LazerScore
@@ -40,9 +41,10 @@ object PanelA3 {
         }, MARK_BANNER)
 
         val beatmapA2 = CardA2.render(CardA2.fromBeatmap(beatmap, assets), assets)
-        svg = Svg.setText(svg, beatmapA2, MARK_BEATMAP)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, beatmapA2), MARK_BEATMAP)
 
-        val viewerId = viewer?.userID
+        val viewerId = viewer?.userID ?: 0L
+        ScoreListImages.prefetchAvatars(scores.map { it.user }, assets)
         val cards = scores.mapIndexed { index, score ->
             val previous = scores[max(index - 1, 0)]
             val compareScore = if (legacy) {

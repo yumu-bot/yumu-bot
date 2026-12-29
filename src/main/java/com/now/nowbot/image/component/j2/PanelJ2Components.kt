@@ -2,7 +2,7 @@ package com.now.nowbot.image.component.j2
 
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.PanelDraw
-import com.now.nowbot.image.draw.mapBackground
+import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.font.TextPart
 import com.now.nowbot.image.font.Typography
@@ -12,7 +12,6 @@ import com.now.nowbot.image.util.Numbers
 import com.now.nowbot.image.util.PanelColor
 import com.now.nowbot.image.util.Texts
 import com.now.nowbot.model.osu.LazerScore
-import kotlin.math.max
 
 data class J2LabelData(val iconTitle: String, val abbr: String, val remark: String, val dataB: String, val progress: Double, val color: String, val maxWidth: Double)
 data class J2Mapper(val name: String, val avatar: String, val mapCount: Int, val pp: Double)
@@ -68,25 +67,46 @@ object PanelJ2Components {
         return Svg.group(x, y, svg)
     }
 
-    fun labelJ6(mapper: J2Mapper, index: Int, hue: Int, assets: ImageAssets): String {
-        var svg = "<g id=\"Label_J6\"></g>"
-        val avatar = assets.resolveRef(mapper.avatar)?.let { Svg.image(0.0, 0.0, 55.0, 55.0, it) }.orEmpty()
-        val title = Fonts.poppinsBold.textPath(Fonts.poppinsBold.cutStringTail(mapper.name, 16.0, 160.0), 65.0, 22.0, 16.0, "left baseline", "#fff")
-        val rank = Fonts.poppinsBold.textPath("#$index", 225.0, 22.0, 14.0, "right baseline", PanelColor.top(hue))
-        val pp = Fonts.poppinsBold.textPath("${Numbers.jsRound(mapper.pp).toLong()} PP [${mapper.mapCount}x]", 65.0, 45.0, 14.0, "left baseline", "#aaa")
-        svg = Svg.setTexts(svg, listOf(avatar, title, rank, pp), "<g id=\"Label_J6\">")
-        return svg
+    fun labelJ4(data: J2LabelData, x: Double, y: Double, hue: Int): String {
+        val font = Fonts.poppinsBold
+        val width = data.maxWidth
+        val title = font.cutStringTail(if (width <= 120) data.abbr else data.iconTitle, 16.0, width - 30 - font.width(data.remark, 16.0))
+        val base = if (Colors.hex2OKLabBrightness(data.color) <= 0.2) PanelColor.bright(hue) else PanelColor.top(hue)
+        return Svg.group(x, y, buildString {
+            append(PanelDraw.rect(0.0, 0.0, width, 60.0, 10.0, base))
+            append(PanelDraw.rect(0.0, 0.0, Numbers.clampToInteger(data.progress * width, width, 20.0), 60.0, 10.0, data.color, 0.2))
+            append(PanelDraw.rect(width - 12, 8.0, 4.0, 44.0, 2.0, data.color))
+            append(font.textPath(data.remark, width - 18, 20.0, 16.0, "right baseline"))
+            append(font.textPath(data.dataB, 8.0, 52.0, 30.0, "left baseline", data.color))
+            append(font.textPath(title, 8.0, 20.0, 16.0))
+        })
     }
 
-    fun labelJ7(mapper: J2Mapper, hue: Int, assets: ImageAssets): String {
-        var svg = "<g id=\"Label_J7\"></g>"
-        val avatar = assets.resolveRef(mapper.avatar)?.let { Svg.image(0.0, 0.0, 80.0, 80.0, it) }.orEmpty()
-        val title = Fonts.poppinsBold.textPath(Fonts.poppinsBold.cutStringTail(mapper.name, 20.0, 260.0), 90.0, 25.0, 20.0, "left baseline", "#fff")
-        val pp = Fonts.poppinsBold.get2SizeTextPath(Numbers.jsRound(mapper.pp).toLong().toString(), " PP", 32.0, 20.0, 465.0, 50.0, "right baseline", "#fff")
-        val count = Fonts.poppinsBold.textPath("${mapper.mapCount}x", 465.0, 72.0, 18.0, "right baseline", "#aaa")
-        val rank = Fonts.poppinsBold.textPath("#1", 90.0, 72.0, 18.0, "left baseline", PanelColor.top(hue))
-        svg = Svg.setTexts(svg, listOf(avatar, title, pp, count, rank), "<g id=\"Label_J7\">")
-        return svg
+    private fun mapperAvatar(mapper: J2Mapper, hue: Int, assets: ImageAssets, size: Double, radius: Double): String {
+        val clip = "clip-j-mapper-${Texts.random(8)}"
+        val base = PanelDraw.rect(0.0, 0.0, size, size, radius, PanelColor.top(hue))
+        val avatar = assets.avatar(mapper.avatar) ?: return base
+        return "<defs><clipPath id=\"$clip\">$base</clipPath></defs>$base" +
+            "<g clip-path=\"url(#$clip)\">${Svg.image(0.0, 0.0, size, size, avatar)}</g>"
+    }
+
+    fun labelJ6(mapper: J2Mapper, index: Int, hue: Int, assets: ImageAssets): String = buildString {
+        val font = Fonts.poppinsBold
+        append(font.textPath("${Numbers.jsRound(mapper.pp).toLong()} PP [${mapper.mapCount}x]", 225.0, 20.0, 16.0, "right baseline"))
+        append(font.textPath("#$index", 65.0, 20.0, 18.0))
+        append(font.textPath(font.cutStringTail(mapper.name, 22.0, 160.0), 65.0, 46.0, 22.0))
+        append(mapperAvatar(mapper, hue, assets, 55.0, 10.0))
+    }
+
+    fun labelJ7(mapper: J2Mapper, hue: Int, assets: ImageAssets): String = buildString {
+        val font = Fonts.poppinsBold
+        val count = mapper.mapCount.toString()
+        val width = 370.0 - font.width(count, 30.0) - font.width("x", 24.0)
+        append(font.get2SizeTextPath(count, "x", 30.0, 24.0, 380.0, 94.0, "right baseline"))
+        append(font.get2SizeTextPath(Numbers.jsRound(mapper.pp).toLong().toString(), " PP", 30.0, 24.0, 380.0, 60.0, "right baseline"))
+        append(font.get2SizeTextPath("#", "1", 20.0, 30.0, 15.0, 60.0, "left baseline"))
+        append(font.textPath(font.cutStringTail(mapper.name, 22.0, width), 15.0, 94.0, 36.0))
+        append(Svg.group(390.0, 15.0, mapperAvatar(mapper, hue, assets, 85.0, 20.0)))
     }
 
     fun pie(cx: Double, cy: Double, radius: Double, start: Double, end: Double, color: String): String {
@@ -102,11 +122,11 @@ object PanelJ2Components {
     }
 
     fun scatter(x: Double, y: Double, w: Double, h: Double, radius: Double, xs: List<Double>, ys: List<Double>, colors: List<String>, xMin: Double = 0.0, xMax: Double = 24.0, yMin: Double = 0.0, yMax: Double = 1.0): String {
-        if (xs.isEmpty() || ys.isEmpty()) return ""
+        if (xs.isEmpty() || ys.isEmpty() || colors.isEmpty()) return ""
         val ySpan = (yMax - yMin).takeIf { it != 0.0 } ?: 1.0
         return xs.indices.joinToString("") { i ->
             val px = x + (xs[i] - xMin) / (xMax - xMin) * w
-            val py = y + h - (ys[i.coerceAtMost(ys.lastIndex)] - yMin) / ySpan * h
+            val py = y + h - (radius + (h - 2 * radius) * ((ys.getOrElse(i) { yMin } - yMin) / ySpan))
             PanelDraw.circle(px, py, radius, colors.getOrElse(i) { "#fff" }, 0.9)
         }
     }

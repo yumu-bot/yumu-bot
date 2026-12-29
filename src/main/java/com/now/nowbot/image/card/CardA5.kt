@@ -1,6 +1,7 @@
 package com.now.nowbot.image.card
 
 import com.now.nowbot.image.draw.ImageAssets
+import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.draw.mapBackground
 import com.now.nowbot.image.draw.PanelDraw
 import com.now.nowbot.image.font.Fonts
@@ -66,7 +67,7 @@ object CardA5 {
             svg = Svg.setText(svg, Fonts.torus.textPath("Total: ${labelCount}x", 20.0, 21.0, 18.0, "left baseline", "#fff"), MARK_TEXT)
         } else {
             val labelWidth = 650.0 / 3.0
-            val m1c = beatmapset.beatmaps.orEmpty().take(18).map { labelM1(it, labelWidth, true, assets) }
+            val m1c = beatmapset.beatmaps.orEmpty().take(18).map { labelM1(it, labelWidth, true, assets, it.user?.avatarUrl) }
             val strings = mutableListOf<String>()
             for (ly in 0 until 3) {
                 for (lx in 0 until 6) {
@@ -81,7 +82,7 @@ object CardA5 {
         return Svg.setText(svg, background?.let { Svg.image(0.0, 0.0, 1370.0, 210.0, it, 0.5) }, MARK_BACKGROUND)
     }
 
-    private fun labelM1(beatmap: Beatmap, maxWidth: Double, hasAvatar: Boolean, assets: ImageAssets): String {
+    private fun labelM1(beatmap: Beatmap, maxWidth: Double, hasAvatar: Boolean, assets: ImageAssets, avatarUrl: String? = null): String {
         var svg = """
             <clipPath id="clippath-LM1">
               <circle cx="26" cy="25" r="18" style="fill: none;"/>
@@ -104,30 +105,29 @@ object CardA5 {
         )
         val modeColor = Colors.getStarRatingColor(beatmap.starRating)
         var modePath = Fonts.extra.textPath(
-            GameModes.getGameMode(beatmap.modeInt ?: beatmap.mode.safeModeValue.toInt(), -1),
+            GameModes.getGameMode(beatmap.mode.shortName, -1),
             8.0, 38.5, 38.0, "left baseline", modeColor,
         )
         if (hasAvatar) {
             modePath = ""
-            val avatar = assets.remote("https://a.ppy.sh/${beatmap.mapperID}") ?: assets.local("avatar-guest.png")
+            val avatar = assets.avatar(avatarUrl, beatmap.mapperID)
             svg = Svg.setText(svg, avatar?.let { Svg.image(8.0, 7.0, 36.0, 36.0, it) }, "<g id=\"Avatar_LM1\" style=\"clip-path: url(#clippath-LM1);\">")
         }
         svg = Svg.setTexts(svg, listOf(diffPath, starPath, modePath), "<g id=\"Text_LM1\">")
 
         val sr = Numbers.floorParts(beatmap.starRating, 1, 3)
-        var srB = sr.integer
-        var srMScale = (sr.decimal.takeIf { it.isNotEmpty() }?.let { "0.$it".toDoubleOrNull() } ?: 0.0).pow(0.8)
-        if ((srB.toDoubleOrNull() ?: 0.0) >= 10.0) {
-            srB = "10"
+        var srBValue = sr.integer.removeSuffix(".").toIntOrNull() ?: 0
+        var srMScale = ("0.${sr.decimal}".toDoubleOrNull() ?: 0.0).pow(0.8)
+        if (srBValue >= 10) {
+            srBValue = 10
             srMScale = 0.0
         }
-        if (maxWidth <= 262.0 && (srB.toDoubleOrNull() ?: 0.0) >= 7.0) {
-            srB = "7"
+        if (maxWidth <= 262.0 && srBValue >= 7) {
+            srBValue = 7
             srMScale = 0.0
             svg = Svg.setText(svg, Fonts.torusBold.textPath("...", maxWidth - 18.0, 44.0, 18.0, "right baseline", "#BE2CFA"), "<g id=\"Icon_LM1\">")
         }
         val srOffset = starWidth + 50.0 + 4.0
-        val srBValue = srB.toIntOrNull() ?: 0
         for (i in 1..srBValue) {
             val star = "<g style=\"clip-path: url(#clippath-PE-R$i);\">" +
                 "<image id=\"M1Label${i}Star\" width=\"18\" height=\"18\" transform=\"translate(${15.0 * (i - 1) + srOffset} 26)\" xlink:href=\"${assets.local("object-beatmap-star.png").orEmpty()}\"/></g>"
@@ -144,7 +144,7 @@ object CardA5 {
 
     private fun labelM2(hostID: Long, guestID: Long, assets: ImageAssets): LabelM2 {
         val id = guestID
-        val avatar = assets.remote("https://a.ppy.sh/$id") ?: assets.local("avatar-guest.png")
+        val avatar = assets.avatar(null, id)
         val isHost = hostID == id && id > 0
         val host = if (isHost) "H" else "G"
         val hostColor = if (isHost) "#B8D3E0" else "#382E32"
@@ -198,11 +198,11 @@ object CardA5 {
     }
 
     private fun searchDiff2LabelM3(beatmap: Beatmap, assets: ImageAssets): LabelM3 {
-        val cs = Numbers.floorParts(beatmap.cs, 1)
-        val ar = Numbers.floorParts(beatmap.ar, 1)
-        val od = Numbers.floorParts(beatmap.od, 1)
-        val hp = Numbers.floorParts(beatmap.hp, 1)
-        return when (GameModes.getGameMode(beatmap.modeInt ?: beatmap.mode.safeModeValue.toInt(), 1)) {
+        val cs = Numbers.floorParts(beatmap.cs?.toString() ?: "0", 1)
+        val ar = Numbers.floorParts(beatmap.ar?.toString() ?: "0", 1)
+        val od = Numbers.floorParts(beatmap.od?.toString() ?: "0", 1)
+        val hp = Numbers.floorParts(beatmap.hp?.toString() ?: "0", 1)
+        return when (GameModes.getGameMode(beatmap.mode.shortName, 1)) {
             "t" -> LabelM3(
                 LabelM3Item(assets.local("object-score-overalldifficulty.png"), "OD", od.integer, od.decimal),
                 LabelM3Item(null, "", "", ""),

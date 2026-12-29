@@ -21,6 +21,7 @@ import com.now.nowbot.image.util.Rankings
 import com.now.nowbot.image.util.TimeFormat
 import com.now.nowbot.model.calculate.ETXDuelRating
 import com.now.nowbot.service.messageServiceImpl.EliteronixDuelRatingService.ETXParam
+import java.time.ZoneOffset
 
 object PanelB4 {
     private const val MARK_INDEX = "<g id=\"Index\">"
@@ -48,9 +49,13 @@ object PanelB4 {
         svg = Svg.setText(svg, PanelDraw.hexagonIndex(ORDER, 960.0, 600.0, 260.0, 0.0), MARK_HEXAGON)
         svg = Svg.setText(svg, assets.randomBanner()?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
 
-        val myTime = "${TimeFormat.formatted(my.updatedAt)} (${TimeFormat.difference(my.updatedAt)})"
+        val myTime = my.updatedAt?.withOffsetSameInstant(ZoneOffset.UTC)?.withNano(0)?.let {
+            "${TimeFormat.formatted(it)} (${TimeFormat.difference(it)})"
+        } ?: "Invalid date (now)"
         val panelName = if (isVs) {
-            val othersTime = "(${TimeFormat.difference(others?.updatedAt)})"
+            val othersTime = others?.updatedAt?.withOffsetSameInstant(ZoneOffset.UTC)?.withNano(0)?.let {
+                "(${TimeFormat.difference(it)})"
+            } ?: "(now)"
             val requestTime = "updated at: $myTime, $othersTime // request time: ${TimeFormat.nowTimestamp()}"
             bPanelName("ETX Duel Rating (!ymex/!ymev)", "EV", requestTime)
         } else {

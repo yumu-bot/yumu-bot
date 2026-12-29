@@ -68,6 +68,7 @@ object PanelA5 {
             panelRequestTime,
             param.bannerIndex,
             assets,
+            preloadScores = param.preloadScores,
         )
     }
 
