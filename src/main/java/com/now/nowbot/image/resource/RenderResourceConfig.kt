@@ -11,7 +11,7 @@ import java.net.URI
 @ConfigurationProperties(prefix = "render.resource", ignoreInvalidFields = true)
 class RenderResourceConfig {
     /**
-     * 资源最短存活时间；实际 TTL 还会覆盖排队、浏览器渲染超时与 resultWaitGrace。
+     * 独立资源和关闭后仍在截图的 lease 使用的安全窗口. 最后一个读者退出时立即释放已关闭的 lease.
      */
     var ttlMillis: Long = 180_000L
 

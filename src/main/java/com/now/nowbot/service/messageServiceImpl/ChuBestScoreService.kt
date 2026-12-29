@@ -13,7 +13,6 @@ import com.now.nowbot.service.lxnsApiService.LxChunithmApiService
 import com.now.nowbot.throwable.TipsException
 import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
-import com.now.nowbot.util.AsyncMethodExecutor
 import com.now.nowbot.util.InstructionRange
 import com.now.nowbot.util.Instruction
 import com.now.nowbot.util.command.REGEX_HYPHEN
@@ -143,18 +142,6 @@ class ChuBestScoreService(
         val charts = implementScore(param.range, scores, chunithmApiService)
         val isMultipleScore = charts.new20.size + charts.best30.size > 1
 
-        if (charts.best30.isNotEmpty()) {
-            checkCover(charts.best30, chunithmApiService)
-        }
-
-        if (charts.new20.isNotEmpty()) {
-            checkCover(charts.new20, chunithmApiService)
-        }
-
-        if (charts.selection10.isNotEmpty()) {
-            checkCover(charts.selection10, chunithmApiService)
-        }
-
         val user = scores.getUser()
 
         val image =
@@ -174,6 +161,7 @@ class ChuBestScoreService(
         event.replyAsync(image)
 
         val ids = (charts.selection10 + charts.best30 + charts.new20).map { it.songID }.distinct()
+        ids.forEach { chunithmApiService.downloadChunithmCover(it, cacheOnly = true) }
 
         return ServiceCallStatistic.building(event) {
             setParam(mapOf(
@@ -200,16 +188,6 @@ class ChuBestScoreService(
             } else {
                 throw NoSuchElementException.Player()
             }
-        }
-
-        fun checkCover(scores: List<ChuScore>, chunithmApiService: ChunithmApiService) {
-            val actions = scores.map {
-                return@map AsyncMethodExecutor.Runnable {
-                    chunithmApiService.downloadChunithmCover(it.songID)
-                }
-            }
-
-            AsyncMethodExecutor.awaitRunnableExecute(actions)
         }
 
         @JvmStatic

@@ -3,6 +3,7 @@ package com.now.nowbot.image.anim
 import dev.matrixlab.webp4j.WebPCodec
 import java.awt.AlphaComposite
 import java.awt.image.BufferedImage
+import java.util.concurrent.CancellationException
 
 object EpsilonAnimator {
     private const val AVATAR_X = 70
@@ -21,6 +22,7 @@ object EpsilonAnimator {
         val frames = ArrayList<WebpFrameData>(avatar.frames.size)
         var hasAlpha = false
         for ((index, frame) in avatar.frames.withIndex()) {
+            if (Thread.currentThread().isInterrupted) throw CancellationException("动画合成已取消")
             val resized = ImageResampler.fitInside(frame, AVATAR_SIZE, AVATAR_SIZE)
             val canvas = copyOf(background)
             val graphics = canvas.createGraphics()

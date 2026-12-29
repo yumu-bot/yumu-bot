@@ -48,15 +48,19 @@ object PanelMA2 {
         assets: ImageAssets,
         report: RenderReport = RenderReport(),
     ): String {
-        val b30 = param.scores.map { CardI3.render(chuScoreToCardI3(it, assets)) }
-        val n20 = param.scoresLatest.map { CardI3.render(chuScoreToCardI3(it, assets)) }
-        val s10 = param.scoresSelection.map { CardI3.render(chuScoreToCardI3(it, assets)) }
+        val mai = MaiAssets(assets)
+        mai.prefetchCovers(param.scores.map { it.songID }, chunithm = true)
+        val cardB30 = param.scores.map { CardI3.render(chuScoreToCardI3(it, assets)) }
+        mai.prefetchCovers(param.scoresLatest.map { it.songID }, chunithm = true)
+        val cardN20 = param.scoresLatest.map { CardI3.render(chuScoreToCardI3(it, assets)) }
+        mai.prefetchCovers(param.scoresSelection.map { it.songID }, chunithm = true)
+        val cardS10 = param.scoresSelection.map { CardI3.render(chuScoreToCardI3(it, assets)) }
 
-        val b30Height = max(ceil(b30.size / 5.0).toInt() * 150.0 - 20.0, 0.0)
-        val n20Height = max(ceil(n20.size / 5.0).toInt() * 150.0 - 20.0, 0.0)
-        val s10Height = max(ceil(s10.size / 5.0).toInt() * 150.0 - 20.0, 0.0)
-        val bnOffset = if (b30.isNotEmpty() && n20.isNotEmpty()) 80.0 else 0.0
-        val nsOffset = if ((b30.isNotEmpty() || n20.isNotEmpty()) && s10.isNotEmpty()) 80.0 else 0.0
+        val b30Height = max(ceil(cardB30.size / 5.0).toInt() * 150.0 - 20.0, 0.0)
+        val n20Height = max(ceil(cardN20.size / 5.0).toInt() * 150.0 - 20.0, 0.0)
+        val s10Height = max(ceil(cardS10.size / 5.0).toInt() * 150.0 - 20.0, 0.0)
+        val bnOffset = if (cardB30.isNotEmpty() && cardN20.isNotEmpty()) 80.0 else 0.0
+        val nsOffset = if ((cardB30.isNotEmpty() || cardN20.isNotEmpty()) && cardS10.isNotEmpty()) 80.0 else 0.0
 
         val cardHeight = b30Height + bnOffset + n20Height + nsOffset + s10Height + 80.0
         val panelHeight = cardHeight + 290.0
@@ -65,24 +69,24 @@ object PanelMA2 {
         svg = svg.replace(PANEL_HEIGHT_TOKEN, Svg.number(panelHeight))
         svg = svg.replace(CARD_HEIGHT_TOKEN, Svg.number(cardHeight))
 
-        val name = if (param.panel == "CB") {
+        val panelName = if (param.panel == "CB") {
             MaiDraw.panelName("CHUNITHM Multiple Best Scores (!ymcb)", "CB")
         } else {
             MaiDraw.panelName("CHUNITHM Multiple Scores (!ymy)", "Y")
         }
-        svg = Svg.setText(svg, name, MARK_INDEX)
+        svg = Svg.setText(svg, panelName, MARK_INDEX)
 
-        val b30Bodies = b30.mapIndexed { index, card ->
+        val stringB30 = cardB30.mapIndexed { index, card ->
             Svg.group(40.0 + 372.0 * (index % 5), 330.0 + 150.0 * (index / 5), card)
         }.joinToString("\n")
-        val n20Bodies = n20.mapIndexed { index, card ->
+        val stringN20 = cardN20.mapIndexed { index, card ->
             Svg.group(
                 40.0 + 372.0 * (index % 5),
                 330.0 + 150.0 * (index / 5) + b30Height + bnOffset,
                 card,
             )
         }.joinToString("\n")
-        val s10Bodies = s10.mapIndexed { index, card ->
+        val stringS10 = cardS10.mapIndexed { index, card ->
             Svg.group(
                 40.0 + 372.0 * (index % 5),
                 330.0 + 150.0 * (index / 5) + b30Height + bnOffset + n20Height + nsOffset,
@@ -90,7 +94,7 @@ object PanelMA2 {
             )
         }.joinToString("\n")
 
-        val background = buildString {
+        val sectionRrects = buildString {
             if (b30Height > 0) {
                 append(
                     com.now.nowbot.image.draw.PanelDraw.linearGradientRect(
@@ -119,7 +123,7 @@ object PanelMA2 {
             }
         }
 
-        val titles = buildString {
+        val sectionTitles = buildString {
             if (b30Height > 0) {
                 append(Fonts.torusBold.textPath("Best 30", 960.0, 290.0 + 40.0 - 15.0, 18.0, "center baseline"))
             }
@@ -143,12 +147,12 @@ object PanelMA2 {
             }
         }
 
-        svg = Svg.setTexts(svg, listOf(b30Bodies, n20Bodies, s10Bodies, titles, background), MARK_CARD_I)
+        svg = Svg.setTexts(svg, listOf(stringB30, stringN20, stringS10, sectionTitles, sectionRrects), MARK_CARD_I)
 
         val cardA1 = MaiChuCardA1.render(param.user, assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
 
-        val banner = MaiAssets(assets).randomBanner()
+        val banner = mai.randomBanner()
         svg = Svg.setText(
             svg,
             banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },

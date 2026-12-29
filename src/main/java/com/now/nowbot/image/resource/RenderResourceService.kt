@@ -1,12 +1,14 @@
 package com.now.nowbot.image.resource
 
 import com.now.nowbot.config.BrowserConfig
+import com.now.nowbot.image.draw.RenderReport
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Instant
+import java.util.concurrent.RejectedExecutionException
 
 @Service
 class RenderResourceService @Autowired constructor(
@@ -54,8 +56,8 @@ class RenderResourceService @Autowired constructor(
     fun registerImage(bytes: ByteArray): RenderResource =
         register(bytes, RenderResourceMediaTypes.detect(bytes) ?: throw IllegalArgumentException("无法识别图片类型"))
 
-    fun lease(): RenderResourceLease =
-        RenderResourceLease(this, RenderResourceLeaseState())
+    fun lease(report: RenderReport = RenderReport()): RenderResourceLease =
+        RenderResourceLease(this, RenderResourceLeaseState(), report)
 
     fun open(id: String): RenderResourceContent? {
         if (!RenderResourceId.isValid(id)) return null
@@ -109,19 +111,34 @@ class RenderResourceService @Autowired constructor(
         lease.state.ids.mapNotNullTo(LinkedHashSet<String>()) { id -> resources[id]?.url }
     }
 
-    internal fun closeLease(lease: RenderResourceLease, immediate: Boolean) {
+    internal fun retain(lease: RenderResourceLease) {
+        synchronized(lock) {
+            check(!lease.state.closed)
+            lease.state.readers++
+        }
+    }
+
+    internal fun release(lease: RenderResourceLease) {
         synchronized(lock) {
             val state = lease.state
-            if (immediate) {
-                removeLeaseLocked(state)
-                state.closed = true
-                return
-            }
-            if (state.closed) return
-            state.closed = true
+            check(state.readers > 0)
+            state.readers--
+            if (state.closed && state.readers == 0) removeLeaseLocked(state)
+        }
+    }
+
+    internal fun closeLease(lease: RenderResourceLease): Boolean = synchronized(lock) {
+        val state = lease.state
+        if (state.closed) return@synchronized false
+        state.closed = true
+        if (state.readers == 0) {
+            removeLeaseLocked(state)
+        } else {
+            // 仅为尚未退出的截图保留安全窗口, 正常退出时由 release 提前回收.
             val expiresAt = clock.instant().plusMillis(ttlMillis)
             state.ids.forEach { id -> resources[id]?.expiresAt = expiresAt }
         }
+        true
     }
 
     private fun putStandalone(bytes: ByteArray, mediaType: MediaType): RenderResource =
@@ -145,11 +162,11 @@ class RenderResourceService @Autowired constructor(
         val now = clock.instant()
         cleanupExpiredLocked(now)
         val size = bytes.size.toLong()
-        check(resources.size.toLong() < config.maxResources) {
-            "渲染资源数量已达上限: ${config.maxResources}"
+        if (resources.size.toLong() >= config.maxResources) {
+            throw RejectedExecutionException("渲染资源数量已达上限: ${config.maxResources}")
         }
-        check(totalBytes + size <= config.maxBytes) {
-            "渲染资源容量已满: ${totalBytes + size} > ${config.maxBytes}"
+        if (size > config.maxBytes - totalBytes) {
+            throw RejectedExecutionException("渲染资源容量已满: ${config.maxBytes}")
         }
 
         val id = generateIdLocked()

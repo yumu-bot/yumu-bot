@@ -3,7 +3,6 @@ package com.now.nowbot.image.card
 import com.now.nowbot.image.component.labels.LabelB
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.PanelDraw
-import com.now.nowbot.image.draw.localSvgText
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.ColorArray

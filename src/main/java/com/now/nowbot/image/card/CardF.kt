@@ -93,33 +93,33 @@ object CardF {
     }
 
     private fun widths(data: CardFData, team: String, less4: Boolean): List<Double> {
-        val list = when (team) {
+        val teamScoreArr = when (team) {
             "red" -> data.red
             "blue" -> data.blue
             else -> data.none
         }
-        if (list.isEmpty()) return emptyList()
+        if (teamScoreArr.isEmpty()) return emptyList()
         val teamScore = when {
             data.isTeamVs -> if (team == "red") data.redScore else data.blueScore
             else -> data.totalScore
         }
         val minTeam = if (data.isTeamVs) if (less4) 400.0 else 20.0 else 0.0
-        val minPlayer = if (data.isTeamVs) if (less4) 100.0 else 20.0 else if (less4 && list.size > 2) 100.0 else 0.0
-        val raw = (teamScore.toDouble() / data.totalScore) * 1330.0
-        var widthCalc = Numbers.clampToInteger(raw, 1330.0 - minTeam, minTeam)
-        var scoreCalc = teamScore
-        val result = mutableListOf<Double>()
-        list.asReversed().forEach { player ->
-            val width = widthCalc * player.score / scoreCalc
+        val minPlayer = if (data.isTeamVs) if (less4) 100.0 else 20.0 else if (less4 && teamScoreArr.size > 2) 100.0 else 0.0
+        val rawWidth = (teamScore.toDouble() / data.totalScore) * 1330.0
+        var teamWidthCalc = Numbers.clampToInteger(rawWidth, 1330.0 - minTeam, minTeam)
+        var teamScoreCalc = teamScore
+        val teamWidthArr = mutableListOf<Double>()
+        teamScoreArr.asReversed().forEach { player ->
+            val width = teamWidthCalc * player.score / teamScoreCalc
             if (width < minPlayer) {
-                result.add(0, minPlayer)
-                widthCalc -= minPlayer
-                scoreCalc -= player.score
+                teamWidthArr.add(0, minPlayer)
+                teamWidthCalc -= minPlayer
+                teamScoreCalc -= player.score
             } else {
-                result.add(0, width)
+                teamWidthArr.add(0, width)
             }
         }
-        return result
+        return teamWidthArr
     }
 
     private fun implant(svg: String, data: CardFData, team: String, delta: Long, list: List<MatchPlayerScore>, widthArr: List<Double>, less4: Boolean, assets: ImageAssets): String {
@@ -181,7 +181,7 @@ object CardF {
         val label = PanelDraw.rect(0.0, 0.0, 30.0, 20.0, 10.0, MatchCardSupport.userRankColor(player.rank))
         svg = Svg.setTexts(svg, listOf(name, scoreText, rank), "<g id=\"Text_LC1\">")
         svg = Svg.setText(svg, label, "<g id=\"Label_LC1\">")
-        val avatar = player.avatar?.let { assets.resolveRef(it) } ?: assets.local("avatar-guest.png")
+        val avatar = assets.withFallback { assets.resolveRef(player.avatar) ?: assets.local("avatar-guest.png") }
         return Svg.setText(svg, avatar?.let { Svg.image(0.0, 0.0, 100.0, 100.0, it, if (isWin) 1.0 else 0.3) }, "<g style=\"clip-path: url(#clippath-LC1-1);\">")
     }
 

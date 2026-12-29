@@ -42,7 +42,7 @@ object PanelA16 {
 
         val viewerId = viewer?.userID ?: 0L
         ScoreListImages.prefetchAvatars(scores.map { it.user }, assets)
-        val cards = scores.mapIndexed { index, score ->
+        val cardA4s = scores.mapIndexed { index, score ->
             val previous = scores[max(index - 1, 0)]
             val legacy = (score.legacyScore ?: 0) > 0
             val compareScore = if (legacy) {
@@ -54,10 +54,10 @@ object PanelA16 {
             CardA4.render(score, viewerId, rank, compareScore, legacy, assets)
         }
 
-        val rowTotal = ceil(cards.size / 2.0).toInt()
-        val panelHeight = PanelBatchSupport.panelHeight(cards.size, 62.0, 2, 290.0, 10.0, 40.0)
+        val rowTotal = ceil(cardA4s.size / 2.0).toInt()
+        val panelHeight = PanelBatchSupport.panelHeight(cardA4s.size, 62.0, 2, 290.0, 10.0, 40.0)
         val cardHeight = panelHeight - 290.0
-        val body = cards.mapIndexed { index, card ->
+        val stringA4s = cardA4s.mapIndexed { index, card ->
             val firstColumn = index < rowTotal
             val x = if (firstColumn) 40.0 else 965.0
             val y = 330.0 + (if (firstColumn) index else index - rowTotal) * 72.0
@@ -66,6 +66,6 @@ object PanelA16 {
 
         svg = PanelBatchSupport.applyHeights(svg, panelHeight, cardHeight)
         val pageText = PanelBatchSupport.page(page, maxPage, panelHeight)
-        return Svg.setTexts(svg, listOf(body, pageText), MARK_LIST)
+        return Svg.setTexts(svg, listOf(stringA4s, pageText), MARK_LIST)
     }
 }

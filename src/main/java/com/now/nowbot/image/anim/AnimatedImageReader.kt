@@ -1,8 +1,22 @@
 package com.now.nowbot.image.anim
 
 import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
+import javax.imageio.stream.MemoryCacheImageInputStream
+
+private const val MAX_DIMENSION = 8_192
+private const val MAX_FRAMES = 512
+private const val MAX_CANVAS_PIXELS = 4L * 1024 * 1024
+private const val MAX_TOTAL_PIXELS = 16L * 1024 * 1024
+
+internal fun checkAvatarSize(name: String, width: Int, height: Int, frames: Int = 1) {
+    require(width in 1..MAX_DIMENSION && height in 1..MAX_DIMENSION) { "$name 画布尺寸超出上限: ${width}x$height" }
+    require(frames in 1..MAX_FRAMES) { "$name 帧数非法或超出上限: $frames" }
+    val pixels = width.toLong() * height
+    require(pixels <= MAX_CANVAS_PIXELS) { "$name 单帧画布像素数超出上限: $pixels" }
+    // 局部帧合成后也会保留完整画布快照.
+    require(pixels * frames <= MAX_TOTAL_PIXELS) { "$name 累计画布像素数超出上限: ${pixels * frames}" }
+}
 
 object AnimatedImageReader {
     fun read(bytes: ByteArray): AnimatedImage {
@@ -20,8 +34,17 @@ object AnimatedImageReader {
     }
 
     fun staticImage(bytes: ByteArray, name: String): AnimatedImage {
-        val image = ImageIO.read(ByteArrayInputStream(bytes))
-            ?: throw IllegalArgumentException("$name 无法被 ImageIO 解码")
+        val image = MemoryCacheImageInputStream(bytes.inputStream()).use { input ->
+            val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull()
+                ?: throw IllegalArgumentException("$name 无法被 ImageIO 解码")
+            try {
+                reader.setInput(input, true, true)
+                checkAvatarSize(name, reader.getWidth(0), reader.getHeight(0))
+                reader.read(0)
+            } finally {
+                reader.dispose()
+            }
+        }
         return AnimatedImage(
             width = image.width,
             height = image.height,

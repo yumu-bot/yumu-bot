@@ -10,22 +10,29 @@ class MaiAssets(private val assets: ImageAssets) {
 
     fun remote(url: String?): String? = assets.remote(url)
 
-    fun cover(songID: Long): String? {
-        val id = songID.coerceAtLeast(0)
-        local("Maimai/Cover/${coverPathID(id)}.png")?.let { return it }
+    fun cover(songID: Long): String? = assets.withFallback {
+        local(coverFile(songID)) ?: coverUrl(songID)?.let(::remote) ?: defaultCover()
+    }
 
-        val raw = rawCoverID(id)
-        if (raw > 0) {
-            remote("https://assets2.lxns.net/maimai/jacket/$raw.png")?.let { return it }
+    fun prefetchCovers(songIDs: List<Long>, chunithm: Boolean = false) {
+        val requests = buildMap<String, Boolean> {
+            for (id in songIDs.distinct()) {
+                val file = if (chunithm) chunithmCoverFile(id) else coverFile(id)
+                if (assets.probeLocal(file) != null) continue
+                val url = if (chunithm) chunithmCoverUrl(id) else coverUrl(id)
+                if (url != null) put(url, true)
+            }
         }
-        return local("Maimai/default.png")
+        assets.prefetch(requests)
     }
 
     fun plate(plateID: Int): String? {
         if (plateID <= 0) return null
-        local("Maimai/Plate/$plateID.png")?.let { return it }
-        remote("https://assets2.lxns.net/maimai/plate/$plateID.png")?.let { return it }
-        return local("Maimai/Plate/0.png")
+        return assets.withFallback {
+            local("Maimai/Plate/$plateID.png")
+                ?: remote("https://assets2.lxns.net/maimai/plate/$plateID.png")
+                ?: local("Maimai/Plate/0.png")
+        }
     }
 
     fun ratingPlate(rating: Int): String? = local(ratingPlateFile(rating))
@@ -46,13 +53,8 @@ class MaiAssets(private val assets: ImageAssets) {
 
     fun syncIcon(sync: String?): String? = local(syncIconFile(sync))
 
-    fun chunithmCover(songID: Long): String? {
-        val id = songID.coerceAtLeast(0)
-        local("Chunithm/Cover/$id.png")?.let { return it }
-        if (id > 0) {
-            remote("https://assets2.lxns.net/chunithm/jacket/$id.png")?.let { return it }
-        }
-        return local("Chunithm/default.png")
+    fun chunithmCover(songID: Long): String? = assets.withFallback {
+        local(chunithmCoverFile(songID)) ?: chunithmCoverUrl(songID)?.let(::remote) ?: local("Chunithm/default.png")
     }
 
     fun chunithmRankBackground(score: Int): String? = local(chunithmRankBackgroundFile(score))
@@ -159,6 +161,16 @@ class MaiAssets(private val assets: ImageAssets) {
         private val difficultyColors = listOf(
             "#009944", "#fff100", "#d32f2f", "#9922ee", "#f7d8fe",
         )
+
+        private fun coverFile(songID: Long) = "Maimai/Cover/${coverPathID(songID)}.png"
+
+        private fun coverUrl(songID: Long): String? = rawCoverID(songID).takeIf { it > 0 }
+            ?.let { "https://assets2.lxns.net/maimai/jacket/$it.png" }
+
+        private fun chunithmCoverFile(songID: Long) = "Chunithm/Cover/${songID.coerceAtLeast(0)}.png"
+
+        internal fun chunithmCoverUrl(songID: Long): String? = songID.takeIf { it > 0 }
+            ?.let { "https://assets2.lxns.net/chunithm/jacket/$it.png" }
 
         fun coverPathID(songID: Long): String {
             val id = songID.coerceAtLeast(0)

@@ -66,36 +66,49 @@ object PanelME {
         val score = param.score
         val song = param.song
         var svg = baseSvg("maimai Best Performance (!ymmb)", "MB")
+        val componentE1 = MaiME.difficultyCard(score, assets)
+        val componentE2 = MaiME.versionCard(song, assets)
+        val componentE3 = MaiME.distributionCard(score, param.diff, param.chart.fit)
         svg = Svg.setTexts(svg, listOf(
-            Svg.group(40.0, 330.0, MaiME.difficultyCard(score, assets)),
-            Svg.group(40.0, 500.0, MaiME.versionCard(song, assets)),
-            Svg.group(40.0, 770.0, MaiME.distributionCard(score, param.diff, param.chart.fit)),
+            Svg.group(40.0, 330.0, componentE1),
+            Svg.group(40.0, 500.0, componentE2),
+            Svg.group(40.0, 770.0, componentE3),
         ), MARK_CARD_E1)
+        val componentE4 = MaiME.typeCard(score.type, assets)
+        val componentE5 = MaiME.bpmCard(song.info.bpm, param.chart.count, assets)
+        val componentE6 = MaiME.songCard(song, score.index, assets)
         svg = Svg.setTexts(svg, listOf(
-            Svg.group(550.0, 330.0, MaiME.typeCard(score.type, assets)),
-            Svg.group(1280.0, 330.0, MaiME.bpmCard(song.info.bpm, param.chart.count, assets)),
-            Svg.group(550.0, 880.0, MaiME.songCard(song, score.index, assets)),
+            Svg.group(550.0, 330.0, componentE4),
+            Svg.group(1280.0, 330.0, componentE5),
+            Svg.group(550.0, 880.0, componentE6),
         ), MARK_CARD_E2)
+        val componentE7 = MaiME.ratingCard(score)
+        val componentE8 = MaiME.comboCard(score, assets)
+        val componentE9 = MaiME.achievementCard(score)
+        val componentE10 = MaiME.chartCard(param.chart)
         svg = Svg.setTexts(svg, listOf(
-            Svg.group(1390.0, 330.0, MaiME.ratingCard(score)),
-            Svg.group(1390.0, 500.0, MaiME.comboCard(score, assets)),
-            Svg.group(1390.0, 600.0, MaiME.achievementCard(score)),
-            Svg.group(1390.0, 770.0, MaiME.chartCard(param.chart)),
+            Svg.group(1390.0, 330.0, componentE7),
+            Svg.group(1390.0, 500.0, componentE8),
+            Svg.group(1390.0, 600.0, componentE9),
+            Svg.group(1390.0, 770.0, componentE10),
         ), MARK_CARD_E3)
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, MaiCardA1.render(param.user, assets)), MARK_CARD_A1)
+        val cardA1 = MaiCardA1.render(param.user, assets)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
         svg = Svg.setText(
             svg,
             Svg.image(665.0, 290.0, 590.0, 590.0, mai.local("Maimai/object-score-${score.rank.ifBlank { "d" }}.png").orEmpty()),
             MARK_INDEX,
         )
+        val background = mai.rankBackground(score.rank)
         svg = Svg.setText(
             svg,
-            mai.rankBackground(score.rank)?.let { Svg.image(0.0, 0.0, 1920.0, 1080.0, it, 0.6) },
+            background?.let { Svg.image(0.0, 0.0, 1920.0, 1080.0, it, 0.6) },
             MARK_BACKGROUND,
         )
+        val banner = mai.cover(song.songID.toLong())
         svg = Svg.setText(
             svg,
-            mai.cover(song.songID.toLong())?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },
+            banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },
             MARK_BANNER,
         )
         return svg
@@ -130,20 +143,23 @@ object PanelME {
         )
         var svg = baseSvg("CHUNITHM Best Performance (!ymcb)", "CB")
         svg = Svg.setText(svg, panelBody(components), MARK_CARD_E1)
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, MaiChuCardA1.render(param.user, assets)), MARK_CARD_A1)
+        val cardA1 = MaiChuCardA1.render(param.user, assets)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
         svg = Svg.setText(
             svg,
             mai.chunithmRankImage(score.score)?.let { Svg.image(1390.0, 330.0, 490.0, 270.0, it) },
             MARK_INDEX,
         )
+        val background = mai.chunithmRankBackground(score.score)
         svg = Svg.setText(
             svg,
-            mai.chunithmRankBackground(score.score)?.let { Svg.image(0.0, 0.0, 1920.0, 1080.0, it, 0.6) },
+            background?.let { Svg.image(0.0, 0.0, 1920.0, 1080.0, it, 0.6) },
             MARK_BACKGROUND,
         )
+        val banner = mai.chunithmCover(song.songID.toLong())
         svg = Svg.setText(
             svg,
-            mai.chunithmCover(song.songID.toLong())?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },
+            banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },
             MARK_BANNER,
         )
         return svg

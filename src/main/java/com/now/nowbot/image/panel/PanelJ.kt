@@ -111,36 +111,36 @@ object PanelJ {
             MARK_LAST_BP,
         )
 
-        val cards = listOf(
+        val cardLs = listOf(
             50.0 to PanelJSupport.componentK("Length", length, assets),
             355.0 to PanelJSupport.componentK("Combo", combo, assets),
             660.0 to PanelJSupport.componentK("Star Rating", star, assets),
         )
-        svg = Svg.setText(svg, cards.joinToString("\n") { (x, body) -> Svg.group(x, 880.0, body) }, MARK_CARD_L)
+        svg = Svg.setText(svg, cardLs.joinToString("\n") { (x, body) -> Svg.group(x, 880.0, body) }, MARK_CARD_L)
 
-        val modLabels = modsAttr.take(4).mapIndexed { index, attr ->
+        val labelJ1s = modsAttr.take(4).mapIndexed { index, attr ->
             Svg.group(740.0, 570.0 + index * 70.0, PanelJSupport.labelJ1(attr.index.ifEmpty { "None" }, attr.mapCount, attr.ppCount))
         }.joinToString("\n")
-        svg = Svg.setText(svg, modLabels, MARK_LABEL_J1)
+        svg = Svg.setText(svg, labelJ1s, MARK_LABEL_J1)
         if (modsAttr.isEmpty()) {
             val sticker = assets.local("sticker_qiqi_secretly_observing.png")
             svg = Svg.setText(svg, sticker?.let { Svg.image(750.0, 600.0, 185.0, 185.0, it) }, MARK_LABEL_J1)
         }
 
-        val mapperLabels = mappers.take(6).mapIndexed { index, mapper ->
+        val labelJ2s = mappers.take(6).mapIndexed { index, mapper ->
             val x = 992.0 + (index / 3) * 260.0
             val y = 742.0 + (index % 3) * 95.0
             Svg.group(x, y, PanelJSupport.labelJ2(index + 1, mapper.avatarUrl, mapper.username, mapper.mapCount, mapper.ppCount, assets))
         }.joinToString("\n")
-        svg = Svg.setText(svg, mapperLabels, MARK_LABEL_J2)
+        svg = Svg.setText(svg, labelJ2s, MARK_LABEL_J2)
 
         val rankValues = rankAttr.filterNotNull()
-        val rankLabels = rankValues.take(6).mapIndexed { index, attr ->
+        val labelJ3s = rankValues.take(6).mapIndexed { index, attr ->
             val x = if (index < 1) 1555.0 else 1715.0
             val y = if (index < 1) 902.0 else 702.0 + 66.0 * (index - 1)
             Svg.group(x, y, PanelJSupport.labelJ3(attr.index, attr.mapCount, attr.ppCount, attr.percent, assets))
         }.joinToString("\n")
-        svg = Svg.setText(svg, rankLabels, MARK_LABEL_J3)
+        svg = Svg.setText(svg, labelJ3s, MARK_LABEL_J3)
 
         val ppMax = ppRawArr.maxOrNull() ?: 1.0
         val ppMin = ppRawArr.minOrNull() ?: 0.0

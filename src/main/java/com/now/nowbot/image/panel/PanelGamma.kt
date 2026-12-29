@@ -153,8 +153,10 @@ object PanelGamma {
         val country = user?.country?.code.orEmpty().ifEmpty { "UN" }
         val cover = user?.coverUrl.orEmpty()
         return GammaViewData(
-            background = assets.resolveRef(profileCard) ?: assets.resolveRef(cover)
-                ?: if (cover.startsWith("http")) assets.localBanner(bannerIndex) else null,
+            background = assets.withFallback {
+                assets.resolveRef(profileCard) ?: assets.resolveRef(cover)
+                    ?: if (cover.startsWith("http")) assets.localBanner(bannerIndex) else null
+            },
             avatar = user?.avatarUrl?.takeIf { it.isNotEmpty() }?.let { assets.avatar(it) },
             mode = user?.rankHistory?.mode.orEmpty().ifEmpty { "osu" },
             left1 = "RANK / #${user?.globalRank ?: 0}",

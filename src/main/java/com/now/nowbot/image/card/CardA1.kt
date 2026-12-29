@@ -111,7 +111,7 @@ object CardA1 {
             Fonts.torus.get2SizeTextPath(data.right3b, data.right3m, 60.0, 48.0, rightX, 191.59, rightAnchor, "#fff"),
         )
 
-        val background = assets.resolveRef(data.background) ?: assets.local("card-default.webp")
+        val background = assets.withFallback { assets.resolveRef(data.background) ?: assets.local("card-default.webp") }
         val avatar = assets.avatar(data.avatar)
         val team = assets.resolveRef(data.teamUrl)
         val icon1 = assets.resolveRef(data.subIcon1)
@@ -186,10 +186,15 @@ object CardA1 {
     }
 
     internal fun background(user: OsuUser, assets: ImageAssets, profileCard: String?, bannerIndex: Int? = null): String? {
-        return assets.resolveRef(profileCard ?: assets.profile(user)?.card)
-            ?: assets.resolveRef(user.coverUrl)
-            ?: assets.resolveRef(user.cover?.url)
-            ?: assets.localBanner(bannerIndex)
+        val bg = profileCard ?: assets.profile(user)?.card ?: user.coverUrl
+        return assets.withFallback { assets.resolveRef(bg) ?: assets.localBanner(bannerIndex) }
+    }
+
+    internal fun rankText(globalRank: Long, highest: OsuUser.HighestRank?): String {
+        if (globalRank > 0) return globalRank.toString()
+        if (highest == null || highest.rank <= 0) return "0"
+        val difference = highest.updatedAt?.let { TimeFormat.difference(it) } ?: "now"
+        return "${highest.rank}^ ($difference)"
     }
 
     fun fromRecord(user: RecordUser): CardA1Data {
@@ -205,12 +210,7 @@ object CardA1 {
     private fun statisticsCard(stats: Statistics?, user: OsuUser? = null, history: OsuUser? = null): CardA1Data {
         val country = user?.country?.code.orEmpty().ifBlank { "CN" }
         val globalRank = stats?.globalRank ?: 0L
-        val highest = user?.highestRank
-        val left1 = when {
-            globalRank > 0 -> "#$globalRank"
-            highest != null && highest.rank > 0 -> "#${highest.rank}^ (${TimeFormat.difference(highest.updatedAt)})"
-            else -> "#0"
-        }
+        val left1 = "#${rankText(globalRank, user?.highestRank)}"
         val countryRank = stats?.countryRank ?: 0L
         val isBot = user?.isBot == true
         val pp = user?.pp ?: stats?.pp ?: 0.0

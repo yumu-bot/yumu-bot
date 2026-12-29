@@ -51,12 +51,12 @@ internal object PanelD3 {
         val user = param.user
         val hue = user.profileHue
         var svg = template(hue)
-        val card = CardA1.render(user, param.historyUser, assets, param.profileCard, bannerIndex)
+        val cardA1 = CardA1.render(user, param.historyUser, assets, param.profileCard, bannerIndex)
         val bests = PanelD2.bestCards(param.bests, assets)
         val bestPp = maxOf((user.pp - param.bonusPp), 0.0)
         val stats = user.statistics
         val rankCounts = listOf(stats?.countSSH ?: 0, stats?.countSS ?: 0, stats?.countSH ?: 0, stats?.countS ?: 0, stats?.countA ?: 0)
-        val components = listOf(
+        val stringComponents = listOf(
             Svg.group(40.0, 330.0, D3Components.rankChart(param.rankingArray, hue, assets)),
             Svg.group(40.0, 500.0, D3Components.level(user.levelCurrent.toInt(), user.levelProgress.toInt(), hue, assets)),
             Svg.group(40.0, 620.0, D3Components.bests(bests, bestPp, param.bonusPp, hue, assets)),
@@ -65,10 +65,10 @@ internal object PanelD3 {
             Svg.group(1675.0, 330.0, D3Components.pcMatrix(param.playcountsArray, hue)),
             Svg.group(550.0, 500.0, D3Components.profileCard(user, param.historyUser, param.highestRanking, param.percentiles, hue, assets)),
         )
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, card), MARK_CARD_A1)
-        svg = Svg.setTexts(svg, components, MARK_COMPONENT)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
+        svg = Svg.setTexts(svg, stringComponents, MARK_COMPONENT)
         svg = Svg.setText(svg, PanelD.profileTitle("Information v5 (!ymi)", "I", param.historyDay), MARK_INDEX)
-        val banner = assets.resolveRef(param.profileBanner) ?: assets.randomBanner("default", bannerIndex)
+        val banner = assets.withFallback { assets.resolveRef(param.profileBanner) ?: assets.randomBanner("default", bannerIndex) }
         svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
         svg = Svg.setText(svg, com.now.nowbot.image.component.profile.MascotAssets.rankBackground(user, assets)?.let { Svg.image(0.0, 280.0, 1920.0, 1080.0, it, 0.4) }, MARK_BACKGROUND)
         return svg

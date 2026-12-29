@@ -39,21 +39,21 @@ object PanelA2 {
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, CardA2.render(searchCard, assets)), MARK_SEARCH)
 
         if (compact) {
-            val cards = (0 until count).map { index ->
+            val stringA2s = (0 until count).map { index ->
                 val x = index % 4
                 val y = index / 4
                 Svg.group(40.0 + 470.0 * x, 330.0 + 250.0 * y, CardA2.render(CardA2.fromSearchMap(sets[index], index + 1, assets), assets))
             }
-            svg = Svg.setText(svg, cards.joinToString("\n"), MARK_CARD_A2)
+            svg = Svg.setText(svg, stringA2s.joinToString("\n"), MARK_CARD_A2)
         } else {
-            val cardsA2 = (0 until count).map { index ->
+            val stringA2s = (0 until count).map { index ->
                 Svg.group(40.0, 330.0 + 250.0 * index, CardA2.render(CardA2.fromSearchMap(sets[index], index + 1, assets), assets))
             }
-            val cardsA5 = (0 until count).map { index ->
+            val stringA5s = (0 until count).map { index ->
                 Svg.group(510.0, 330.0 + 250.0 * index, CardA5.render(sets[index], assets))
             }
-            svg = Svg.setText(svg, cardsA2.joinToString("\n"), MARK_CARD_A2)
-            svg = Svg.setText(svg, cardsA5.joinToString("\n"), MARK_CARD_A5)
+            svg = Svg.setText(svg, stringA2s.joinToString("\n"), MARK_CARD_A2)
+            svg = Svg.setText(svg, stringA5s.joinToString("\n"), MARK_CARD_A5)
         }
 
         val panelHeight = if (count <= 12) {

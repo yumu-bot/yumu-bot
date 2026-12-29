@@ -64,14 +64,14 @@ object PanelA10 {
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, mainCard), MARK_MAIN)
 
         assets.prefetch(badges.associate { CardC2.badgeImage(it) to true })
-        val badgeCards = badges.mapIndexed { index, badge ->
+        val stringC2s = badges.mapIndexed { index, badge ->
             val card = CardC2.render(CardC2.fromBadge(badge, index + 1, assets), assets)
             Svg.group(40.0 + 940.0 * (index % 2), 330.0 + 150.0 * (index / 2), card)
         }
-        svg = Svg.setText(svg, badgeCards.joinToString("\n"), MARK_BODY)
+        svg = Svg.setText(svg, stringC2s.joinToString("\n"), MARK_BODY)
 
         val banner = if (param.banner.isNullOrEmpty()) assets.randomBanner(index = param.bannerIndex) else
-            assets.resolveRef(param.banner) ?: assets.local("beatmap-DLfailBG.webp")
+            assets.withFallback { assets.resolveRef(param.banner) ?: assets.local("beatmap-DLfailBG.webp") }
         return Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
     }
 

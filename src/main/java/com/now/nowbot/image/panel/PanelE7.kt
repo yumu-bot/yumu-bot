@@ -48,38 +48,38 @@ object PanelE7 {
             ),
             assets,
         )
-        val e1 = E1Component.render(beatmap, ruleset, emptyList(), originalStar = 0.0)
-        val e2 = E7Components.e2(E2Data(param.density, beatmap, rank))
-        val e3 = E3Component.render(beatmap, ruleset, param.original, assets, showIndex = false)
-        val e4 = E4Component.render(beatmap, assets)
-        val e5 = E7Components.e5(E5Data(beatmapset.favouriteCount, beatmapset.playCount), assets)
-        val e6 = E6Component.render(beatmap, beatmapset, banner, matchStart = true)
-        val e8 = E7Components.e8(E8Data(param.mods), assets)
-        val e11 = E7Components.e11(E11Data(banner), assets)
+        val componentE1 = E1Component.render(beatmap, ruleset, emptyList(), originalStar = 0.0)
+        val componentE2 = E7Components.e2(E2Data(param.density, beatmap, rank))
+        val componentE3 = E3Component.render(beatmap, ruleset, param.original, assets, showIndex = false)
+        val componentE4 = E4Component.render(beatmap, assets)
+        val componentE5 = E7Components.e5(E5Data(beatmapset.favouriteCount, beatmapset.playCount), assets)
+        val componentE6 = E6Component.render(beatmap, beatmapset, banner, matchStart = true)
+        val componentE8 = E7Components.e8(E8Data(param.mods), assets)
+        val componentE11 = E7Components.e11(E11Data(banner), assets)
         val lastRound = param.match.match.lastRound
         val (teamType, vsType) = teamType(lastRound?.teamType)
-        val e12 = E7Components.e12(E12Data(
+        val componentE12 = E7Components.e12(E12Data(
             scoringType = scoringType(lastRound?.scoringType),
             teamType = teamType,
             vsType = vsType,
             playerCount = players.size,
         ))
-        val e13 = E7Components.e13(E13Data(players), assets)
+        val componentE13 = E7Components.e13(E13Data(players), assets)
 
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA2), MARK_CARD_A1)
         svg = Svg.setTexts(
             svg,
             listOf(
-                Svg.group(40.0, 330.0, e1),
-                Svg.group(40.0, 500.0, e2),
-                Svg.group(40.0, 770.0, e3),
-                Svg.group(550.0, 330.0, e4),
-                Svg.group(1280.0, 330.0, e5),
-                Svg.group(550.0, 880.0, e6),
-                Svg.group(1390.0, 500.0, e8),
-                Svg.group(550.0, 290.0, e11),
-                Svg.group(1390.0, 330.0, e12),
-                Svg.group(1390.0, 600.0, e13),
+                Svg.group(40.0, 330.0, componentE1),
+                Svg.group(40.0, 500.0, componentE2),
+                Svg.group(40.0, 770.0, componentE3),
+                Svg.group(550.0, 330.0, componentE4),
+                Svg.group(1280.0, 330.0, componentE5),
+                Svg.group(550.0, 880.0, componentE6),
+                Svg.group(1390.0, 500.0, componentE8),
+                Svg.group(550.0, 290.0, componentE11),
+                Svg.group(1390.0, 330.0, componentE12),
+                Svg.group(1390.0, 600.0, componentE13),
             ),
             MARK_CARD_E1,
         )

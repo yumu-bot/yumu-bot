@@ -25,9 +25,9 @@ object PanelA8 {
         val sets = cards.map { it.set }.filter { it.beatmapsetID != 0L }.distinctBy { it.beatmapsetID }
         ScoreListImages.prefetchCovers(sets, assets)
         val imageSets = sets.associateBy { it.beatmapsetID }
-        val userCard = ScoreListImages.userCard(user, null, assets)
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, userCard), MARK_ME)
-        val body = cards.mapIndexed { index, entry ->
+        val meCardA1 = ScoreListImages.userCard(user, null, assets)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, meCardA1), MARK_ME)
+        val stringC3s = cards.mapIndexed { index, entry ->
             val set = entry.set
             val imageSet = imageSets[set.beatmapsetID] ?: set
             val color = Colors.getStarRatingColor(entry.star)
@@ -57,7 +57,7 @@ object PanelA8 {
         svg = Svg.setText(svg, PanelBatchSupport.randomBanner(assets)?.let {
             Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7)
         }, MARK_BANNER)
-        svg = Svg.setText(svg, body, MARK_LIST)
+        svg = Svg.setText(svg, stringC3s, MARK_LIST)
         val panelHeight = PanelBatchSupport.panelHeight(cards.size, 110.0, 2, 290.0, 40.0)
         return PanelBatchSupport.applyHeights(svg, panelHeight, panelHeight - 290.0)
     }

@@ -34,8 +34,8 @@ object PanelT {
         val format = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
         val start = data.info.startTime.format(format)
         val end = data.info.endTime.format(format)
-        val request = "duration: $start - $end // request time: ${TimeFormat.nowTimestamp()}"
-        svg = Svg.setText(svg, PanelBatchSupport.panelName("Popular Beatmap (!ympu)", "PU", request), MARK_INDEX)
+        val requestTime = "duration: $start - $end // request time: ${TimeFormat.nowTimestamp()}"
+        svg = Svg.setText(svg, PanelBatchSupport.panelName("Popular Beatmap (!ympu)", "PU", requestTime), MARK_INDEX)
         svg = Svg.setText(svg, PanelBatchSupport.randomBanner(assets)?.let {
             Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7)
         }, MARK_BANNER)
@@ -54,12 +54,12 @@ object PanelT {
             right3m = "",
         )
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, CardA2.render(infoCard, assets)), MARK_MAIN)
-        val popular = data.popular.take(5).mapIndexed { index, item -> popularCard(item, index + 1, assets) }
-        val t1 = Svg.group(40.0, 330.0, componentT1(popular))
-        val t2 = Svg.group(1000.0, 330.0, componentT2(data.bestPerformance, assets))
-        val t3 = Svg.group(1000.0, 630.0, componentT3(data.modAttr, data.modMaxPercent))
-        val t4 = Svg.group(1450.0, 630.0, componentT4(data.ppAttr, data.ppMaxPercent))
-        svg = Svg.setTexts(svg, listOf(t1, t2, t3, t4), MARK_BODY)
+        val populars = data.popular.take(5).mapIndexed { index, item -> popularCard(item, index + 1, assets) }
+        val componentT1 = Svg.group(40.0, 330.0, componentT1(populars))
+        val componentT2 = Svg.group(1000.0, 330.0, componentT2(data.bestPerformance, assets))
+        val componentT3 = Svg.group(1000.0, 630.0, componentT3(data.modAttr, data.modMaxPercent))
+        val componentT4 = Svg.group(1450.0, 630.0, componentT4(data.ppAttr, data.ppMaxPercent))
+        svg = Svg.setTexts(svg, listOf(componentT1, componentT2, componentT3, componentT4), MARK_BODY)
         return svg
     }
 

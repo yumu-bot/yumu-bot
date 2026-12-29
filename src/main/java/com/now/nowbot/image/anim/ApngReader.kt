@@ -13,10 +13,6 @@ object ApngReader {
     private val PNG_SIGNATURE = byteArrayOf(
         0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
     )
-    private const val MAX_FRAMES = 512
-    private const val MAX_DIMENSION = 8_192
-    private const val MAX_TOTAL_PIXELS = 64_000_000L
-
     private data class Chunk(val type: String, val data: ByteArray)
 
     private data class FrameSpec(
@@ -40,16 +36,12 @@ object ApngReader {
         val canvasHeight = readInt(ihdr, 4)
         val bitDepth = ihdr[8].toInt() and 0xFF
         val colorType = ihdr[9].toInt() and 0xFF
-        validateDimensions(canvasWidth, canvasHeight)
-
         val actl = chunks.firstOrNull { it.type == "acTL" }
             ?: return null
         if (actl.data.size < 8) throw IllegalArgumentException("APNG acTL 长度非法")
         val declaredFrames = readInt(actl.data, 0)
         val plays = readInt(actl.data, 4)
-        if (declaredFrames !in 1..MAX_FRAMES) {
-            throw IllegalArgumentException("APNG 帧数超出上限: $declaredFrames")
-        }
+        checkAvatarSize("APNG", canvasWidth, canvasHeight, declaredFrames)
 
         val firstIdat = chunks.indexOfFirst { it.type == "IDAT" }
         val firstFctl = chunks.indexOfFirst { it.type == "fcTL" }
@@ -69,7 +61,7 @@ object ApngReader {
         fun finishCurrent() {
             val frame = current ?: return
             if (frame.payload.size() == 0) throw IllegalArgumentException("APNG 帧缺少图像数据")
-            if (specs.size >= MAX_FRAMES) throw IllegalArgumentException("APNG 帧数超出上限")
+            if (specs.size >= declaredFrames) throw IllegalArgumentException("APNG 帧数超过 acTL 声明")
             validateFrame(frame, canvasWidth, canvasHeight)
             specs += FrameSpec(
                 width = frame.width,
@@ -201,9 +193,6 @@ object ApngReader {
         }
         if (frame.dispose !in 0..2) throw IllegalArgumentException("APNG dispose_op 非法: ${frame.dispose}")
         if (frame.blend !in 0..1) throw IllegalArgumentException("APNG blend_op 非法: ${frame.blend}")
-        if (frame.width.toLong() * frame.height > MAX_TOTAL_PIXELS) {
-            throw IllegalArgumentException("APNG 帧像素数超出上限")
-        }
     }
 
     private fun decodeFrame(
@@ -303,15 +292,6 @@ object ApngReader {
     private fun requireSequence(actual: Int, expected: Int) {
         if (actual != expected) {
             throw IllegalArgumentException("APNG 序列号乱序: $actual != $expected")
-        }
-    }
-
-    private fun validateDimensions(width: Int, height: Int) {
-        if (width !in 1..MAX_DIMENSION || height !in 1..MAX_DIMENSION) {
-            throw IllegalArgumentException("APNG 画布尺寸超出上限: ${width}x$height")
-        }
-        if (width.toLong() * height > MAX_TOTAL_PIXELS) {
-            throw IllegalArgumentException("APNG 画布像素数超出上限")
         }
     }
 

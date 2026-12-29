@@ -1,15 +1,18 @@
 package com.now.nowbot.image.resource
 
+import com.now.nowbot.image.draw.RenderReport
 import org.springframework.http.MediaType
 
 internal class RenderResourceLeaseState {
     val ids = LinkedHashSet<String>()
     var closed = false
+    var readers = 0
 }
 
 class RenderResourceLease internal constructor(
     private val service: RenderResourceService,
     internal val state: RenderResourceLeaseState,
+    val report: RenderReport,
 ) : AutoCloseable {
     fun register(bytes: ByteArray, mediaType: MediaType): RenderResource =
         service.registerInLease(this, bytes, mediaType)
@@ -22,17 +25,11 @@ class RenderResourceLease internal constructor(
 
     fun resourceUrls(): Set<String> = service.resourceUrls(this)
 
-    /**
-     * 关闭 lease 后，本 lease 的资源才从关闭时刻开始计算安全 TTL。
-     */
-    override fun close() {
-        service.closeLease(this, immediate = false)
-    }
+    internal fun retain() = service.retain(this)
 
-    /**
-     * 仅在确认截图任务已实际结束、页面不再引用资源后调用。
-     */
-    fun releaseNow() {
-        service.closeLease(this, immediate = true)
+    internal fun release() = service.release(this)
+
+    override fun close() {
+        if (service.closeLease(this)) report.logSummary()
     }
 }

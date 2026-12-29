@@ -3,6 +3,7 @@ package com.now.nowbot.image.panel
 import com.now.nowbot.image.anim.ImageResampler
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
+import com.now.nowbot.image.render.RenderBudget
 import com.now.nowbot.image.resource.RenderResourceMediaTypes
 import com.now.nowbot.model.YearSummaryBeatmap
 import dev.matrixlab.webp4j.WebPCodec
@@ -19,7 +20,7 @@ import kotlin.math.roundToInt
 
 internal class YearImages(avatarUrl: String?, urls: Set<String>, remote: RemoteImageSource, assets: ImageAssets) {
     val covers = mutableMapOf<String, ByteArray>()
-    val avatar = runBlocking {
+    val avatar = runBlocking(RenderBudget.context()) {
         val download = async(Dispatchers.IO) {
             avatarUrl?.let { remote.readUncached(it, 4L * 1024 * 1024, 4000) }
         }

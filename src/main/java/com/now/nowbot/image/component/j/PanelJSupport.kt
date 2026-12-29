@@ -188,7 +188,9 @@ object PanelJSupport {
     }
 
     fun labelJ3(rank: String, mapCount: Int, ppCount: Double, percentage: Double, assets: ImageAssets): String {
-        val icon = assets.local("object-score-${Rankings.rankSS2X(rank)}-small.png") ?: assets.local("object-score-F-small.png")
+        val icon = assets.withFallback {
+            assets.local("object-score-${Rankings.rankSS2X(rank)}-small.png") ?: assets.local("object-score-F-small.png")
+        }
         val percent = if (percentage.isFinite()) BigDecimal(percentage * 100).setScale(1, RoundingMode.HALF_UP).toPlainString() else "NaN"
         return buildString {
             append(icon?.let { Svg.image(0.0, 0.0, 40.0, 40.0, it) }.orEmpty())

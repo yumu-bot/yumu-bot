@@ -19,7 +19,9 @@ class BrowserConfig {
      */
     var executablePath: String = ""
 
-    var poolSize: Int = 5
+    var poolSize: Int = 1
+
+    var idleTimeoutMillis: Long = 60_000L
 
     var deviceScaleFactor: Double = 1.0
 
@@ -35,6 +37,7 @@ class BrowserConfig {
 
     var timezone: String = "Asia/Shanghai"
 
+    /** 调用端超时后允许槽位自行退出的时间, 不延长请求等待. */
     var resultWaitGraceMillis: Long = 30_000L
 
     var closeWaitTimeoutMillis: Long = 30_000L
@@ -42,8 +45,7 @@ class BrowserConfig {
     var closeCleanupTimeoutMillis: Long = 15_000L
 
     /**
-     * 渲染失败时把实际送进浏览器的 HTML 落盘，便于用 Chrome DevTools 复现。
-     * 文件可能包含面板数据，只在排查时打开，排查完可关闭。
+     * 保存失败页面供排查布局. 即使替换了网络地址, 文件仍可能包含面板数据, 仅排查时开启.
      */
     var dumpFailedHtml: Boolean = false
 
@@ -53,7 +55,10 @@ class BrowserConfig {
     @PostConstruct
     fun validate() {
         require(poolSize in 1..32) { "poolSize 必须在 1..32 之间: $poolSize" }
-        require(deviceScaleFactor in 0.5..4.0) { "deviceScaleFactor 必须在 0.5..4.0 之间: $deviceScaleFactor" }
+        require(idleTimeoutMillis in 1_000L..3_600_000L) {
+            "idleTimeoutMillis 必须在 1000..3600000 之间: $idleTimeoutMillis"
+        }
+        require(deviceScaleFactor == 1.0) { "面板布局和图片合成仅支持 browser.device-scale-factor=1" }
         require(renderTimeoutMillis in 1_000L..600_000L) {
             "renderTimeoutMillis 必须在 1000..600000 之间: $renderTimeoutMillis"
         }

@@ -77,10 +77,10 @@ object PanelE5 {
     ): String {
         val score = param.score
         val user = param.user
-        val history = param.history
-        val ruleset = score.ruleset.toInt()
-        val performance = PerformanceValues.from(param.attributes, ruleset)
-        val bannerImage = assets.diffBackground(score)
+        val historyUser = param.history
+        val rulesetId = score.ruleset.toInt()
+        val performance = PerformanceValues.from(param.attributes, rulesetId)
+        val banner = assets.diffBackground(score)
         val rank = score.rank
         val rankBackground = assets.local(GameModes.rankBackgroundFile(rank, score.passed))
         val rankImage = assets.local(GameModes.rankImageFile(rank))
@@ -93,14 +93,14 @@ object PanelE5 {
         val scoreType = scoreTypeFile?.let { assets.local(it) }
 
         var svg = Svg.removeXmlDeclaration(Templates.read("Panel_E.svg"))
-        val card = CardA1.render(user, history, assets, profileCard, bannerIndex)
+        val cardA1 = CardA1.render(user, historyUser, assets, profileCard, bannerIndex)
         val components = listOf(
             E1Component.render(score),
             E2Component.render(score, param.density, param.progress),
             E3Component.render(score, param.original, assets),
             E4Component.render(score, assets),
             E5StatsComponent.render(score, assets),
-            E6Component.render(score, bannerImage),
+            E6Component.render(score, banner),
             E7Component.render(score, performance),
             E8Component.render(score, score.isLazer, assets),
             E9Component.render(score),
@@ -132,29 +132,29 @@ object PanelE5 {
         svg = Svg.setText(svg, panelName(param, matchId), MARK_INDEX)
         svg = Svg.setText(svg, rankImage?.let { Svg.image(665.0, 290.0, 590.0, 590.0, it) }, MARK_INDEX)
         svg = Svg.setText(svg, rankBackground?.let { Svg.image(0.0, 0.0, 1920.0, 1080.0, it, 0.6) }, MARK_BACKGROUND)
-        svg = Svg.setText(svg, bannerImage?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, card), MARK_CARD_A1)
+        svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
         svg = Svg.setTexts(svg, bodies, MARK_CARD_E1)
         return svg
     }
 
     private fun panelName(param: PanelE5Param, matchId: Long?): String {
         val score = param.score
-        val panel = param.panel
-        val recent = panel == "P" || panel == "R"
-        val best = if ((score.bestID ?: 0) > 0 && recent) "Personal Best! // " else ""
+        val panelType = param.panel
+        val isRecently = panelType == "P" || panelType == "R"
+        val bestInfo = if ((score.bestID ?: 0) > 0 && isRecently) "Personal Best! // " else ""
         val position = param.position ?: 0
-        val positionInfo = if (position > 0 && !(position == 1 && recent)) "position: #$position // " else ""
+        val requestInfo = if (position > 0 && !(position == 1 && isRecently)) "position: #$position // " else ""
         val scoreTime = TimeFormat.formatted(score.endedTime)
         val deltaTime = TimeFormat.difference(score.endedTime)
         val requestTime = "score time: $scoreTime ($deltaTime) // request time: ${TimeFormat.nowTimestamp()}"
 
-        if (panel == "MR") {
-            val extra = "matchID: ${matchId ?: 0} // request time: ${TimeFormat.nowTimestamp()}"
-            return panelNameSvg("Match Recent Score (!ymmr)", "MR", extra)
+        if (panelType == "MR") {
+            val mrTime = "matchID: ${matchId ?: 0} // request time: ${TimeFormat.nowTimestamp()}"
+            return panelNameSvg("Match Recent Score (!ymmr)", "MR", mrTime)
         }
 
-        val (title, sign) = when (panel) {
+        val (title, sign) = when (panelType) {
             "B" -> "Best Score (!ymb)" to "B"
             "P" -> "Passed Score (!ymp)" to "P"
             "R" -> "Recent Score (!ymr)" to "R"
@@ -164,7 +164,7 @@ object PanelE5 {
             "VS" -> "Versus Score (!ymvs)" to "VS"
             else -> "Excellent Score (!ymp / !ymr / !yms)" to "S"
         }
-        return panelNameSvg(title, sign, best + positionInfo + requestTime)
+        return panelNameSvg(title, sign, bestInfo + requestInfo + requestTime)
     }
 
     private fun panelNameSvg(name: String, sign: String, requestTime: String): String {

@@ -17,11 +17,13 @@ import com.now.nowbot.model.osu.OsuUser
 
 internal object ScoreListImages {
     fun userCard(user: OsuUser?, history: OsuUser?, assets: ImageAssets, bannerIndex: Int? = null): String {
+        return CardA1.render(user, history, assets, userBackground(user, assets, bannerIndex), bannerIndex)
+    }
+
+    fun userBackground(user: OsuUser?, assets: ImageAssets, bannerIndex: Int? = null): String? {
         // user2Task 的结果优先于 profile.card, 空 cover_url 也不会改取 cover.url.
-        val background = if (user != null && user.userID != 0L) {
-            assets.resolveRef(user.coverUrl) ?: assets.localBanner(bannerIndex)
-        } else null
-        return CardA1.render(user, history, assets, background, bannerIndex)
+        if (user == null || user.userID == 0L) return null
+        return assets.withFallback { assets.resolveRef(user.coverUrl) ?: assets.localBanner(bannerIndex) }
     }
 
     fun prefetchCovers(sets: List<Beatmapset>, assets: ImageAssets, compact: Boolean = false) {

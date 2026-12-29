@@ -33,9 +33,9 @@ internal object PanelW {
 
     fun render(param: ScoreVSData, assets: ImageAssets): String {
         val beatmap = param.beatmap
-        val set = beatmap.beatmapset ?: param.my.beatmapset
-        val banner = assets.diffBackground(beatmap.beatmapID) ?: assets.mapBackground(set)
-        val mode = param.my.ruleset.toInt()
+        val beatmapset = beatmap.beatmapset ?: param.my.beatmapset
+        val banner = assets.withFallback { assets.diffBackground(beatmap.beatmapID) ?: assets.mapBackground(beatmapset) }
+        val rulesetId = param.my.ruleset.toInt()
         var svg = Svg.removeXmlDeclaration(Templates.read("Panel_W.svg"))
         fun put(id: String, body: String) {
             svg = Svg.setText(svg, body, "<g id=\"$id\">")
@@ -43,9 +43,11 @@ internal object PanelW {
         if (banner != null) {
             svg = Svg.setText(svg, Svg.image(0.0, 0.0, 1920.0, 320.0, banner, 0.7), "<g style=\"clip-path: url(#clippath-PE-BR);\">")
         }
-        put("TopLeftCard", Svg.group(40.0, 40.0, CardA1.render(param.me, null, assets)))
-        put("TopRightCard", Svg.group(1450.0, 40.0, CardA1.render(param.other, null, assets, mirrored = true)))
-        put("TopCenter", star(beatmap.starRating, mode) + stats(beatmap, mode, assets))
+        val cardA1Left = CardA1.render(param.me, null, assets)
+        val cardA1Right = CardA1.render(param.other, null, assets, mirrored = true)
+        put("TopLeftCard", Svg.group(40.0, 40.0, cardA1Left))
+        put("TopRightCard", Svg.group(1450.0, 40.0, cardA1Right))
+        put("TopCenter", star(beatmap.starRating, rulesetId) + stats(beatmap, rulesetId, assets))
 
         fun column(score: LazerScore, attributes: FullCalculatePerformance?, mirrored: Boolean) {
             val side = if (mirrored) "Left" else "Right"
@@ -65,8 +67,8 @@ internal object PanelW {
         }
         column(param.my, param.myAttributes, true)
         column(param.others, param.othersAttributes, false)
-        if (mode in 0..3) put("Judgment", judgment(param, mode, assets))
-        put("BeatmapCard", Svg.group(550.0, 880.0, E6Component.render(beatmap, set, banner)))
+        if (rulesetId in 0..3) put("Judgment", judgment(param, rulesetId, assets))
+        put("BeatmapCard", Svg.group(550.0, 880.0, E6Component.render(beatmap, beatmapset, banner)))
         put("Index", PanelBatchSupport.panelName("Versus Score (!ymvs)", "VS"))
         return svg
     }

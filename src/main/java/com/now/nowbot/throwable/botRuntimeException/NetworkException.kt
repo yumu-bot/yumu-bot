@@ -76,7 +76,7 @@ open class NetworkException(message: String?
         class ServiceUnavailable:
             RenderModuleException("""
                 503 Service Unavailable
-                渲染模块未上线。
+                渲染队列或素材容量已满, 请稍后重试.
             """.trimIndent()) {
             override val code = 503
         }
@@ -84,8 +84,7 @@ open class NetworkException(message: String?
         class GatewayTimeout:
             RenderModuleException("""
                 504 Gateway Timeout
-                网关超时。
-                简单来说就是科学上网的节点波动了。重试即可。
+                渲染超时, 请稍后重试.
             """.trimIndent()) {
             override val code = 504
         }

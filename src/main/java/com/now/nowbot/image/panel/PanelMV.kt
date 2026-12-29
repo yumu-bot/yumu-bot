@@ -42,31 +42,33 @@ object PanelMV {
         assets: ImageAssets,
         report: RenderReport = RenderReport(),
     ): String {
-        val groups = param.plateList
-        val bodies = StringBuilder()
-        val backgrounds = StringBuilder()
-        var currentRow = 0
+        val mai = MaiAssets(assets)
+        val plateList = param.plateList
+        val stringSd = StringBuilder()
+        val baseSd = StringBuilder()
+        var currentY = 0
 
-        for (group in groups) {
+        for (group in plateList) {
             if (group.count == 0) continue
 
+            mai.prefetchCovers(group.progress.map { it.songID.toLong() })
             val label = MaiMV.label(group)
-            backgrounds.append(MaiMV.area(currentRow, group))
-            backgrounds.append(Svg.group(40.0, 330.0 + 146.0 * currentRow, label))
+            baseSd.append(MaiMV.area(currentY, group))
+            baseSd.append(Svg.group(40.0, 330.0 + 146.0 * currentY, label))
 
-            var slot = 1
+            var cardSubIndex = 1
             for (progress in group.progress) {
-                val x = 40.0 + 155.0 * (slot % 12)
-                val y = 330.0 + 146.0 * (currentRow + slot / 12)
-                bodies.append(Svg.group(x, y, MaiMV.card(progress, assets)))
-                slot++
+                val cardXPixel = 40.0 + 155.0 * (cardSubIndex % 12)
+                val cardYPixel = 330.0 + 146.0 * (currentY + cardSubIndex / 12)
+                stringSd.append(Svg.group(cardXPixel, cardYPixel, MaiMV.card(progress, assets)))
+                cardSubIndex++
             }
 
-            currentRow += (slot - 1) / 12 + 1
+            currentY += (cardSubIndex - 1) / 12 + 1
         }
 
-        val cardsHeight = max(currentRow * 146.0 - 20.0, 0.0)
-        val cardHeight = cardsHeight + 80.0
+        val mvHeight = max(currentY * 146.0 - 20.0, 0.0)
+        val cardHeight = mvHeight + 80.0
         val panelHeight = cardHeight + 290.0
 
         var svg = Svg.removeXmlDeclaration(Templates.read("Panel_MA.svg"))
@@ -76,9 +78,9 @@ object PanelMV {
             Svg.group(40.0, 40.0, MaiCardA1.render(param.user, assets)),
             Svg.group(1300.0, 40.0, MaiMV.component(param, assets)),
         ), MARK_CARD_A1)
-        svg = Svg.setText(svg, backgrounds.toString() + bodies.toString(), MARK_CARD_I)
+        svg = Svg.setText(svg, baseSd.toString() + stringSd.toString(), MARK_CARD_I)
 
-        val banner = MaiAssets(assets).randomBanner()
+        val banner = mai.randomBanner()
         svg = Svg.setText(
             svg,
             banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },

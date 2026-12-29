@@ -27,12 +27,12 @@ object PanelA14 {
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, CardA2.render(searchCard, assets)), MARK_SEARCH)
 
         ScoreListImages.prefetchCovers(beatmapsets, assets, compact = true)
-        val cards = beatmapsets.mapIndexed { index, beatmapset ->
+        val stringA3s = beatmapsets.mapIndexed { index, beatmapset ->
             val x = index % 3
             val y = index / 3
             Svg.group(40.0 + 620.0 * x, 330.0 + 230.0 * y, CardA3.render(beatmapset, assets))
         }
-        svg = Svg.setText(svg, cards.joinToString("\n"), MARK_CARD)
+        svg = Svg.setText(svg, stringA3s.joinToString("\n"), MARK_CARD)
         svg = Svg.setText(svg, PanelBatchSupport.randomBanner(assets)?.let {
             Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7)
         }, MARK_BANNER)

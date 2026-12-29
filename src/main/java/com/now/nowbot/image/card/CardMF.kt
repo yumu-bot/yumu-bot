@@ -10,35 +10,35 @@ import com.now.nowbot.image.util.Texts
 import com.now.nowbot.model.maimai.MaiSong
 
 object CardMF {
-    private val difficultyColors = listOf(
+    private val colorPlate = listOf(
         "#7CC576", "#FFF568", "#F26D7D", "#A864A8", "#FAD7F7",
     )
 
     fun render(song: MaiSong, assets: ImageAssets): String {
         val mai = MaiAssets(assets)
 
-        val titleText = song.info.title
+        val titleStr = song.info.title
         val hasAlias = Texts.isNotBlank(song.alias)
-        val left1Text = if (hasAlias) song.alias.orEmpty() else song.info.artist
-        val left2Text = if (hasAlias) song.info.artist else ""
+        val left1Str = if (hasAlias) song.alias.orEmpty() else song.info.artist
+        val left2Str = if (hasAlias) song.info.artist else ""
 
-        val titleFont = if (Texts.isAscii(titleText)) Fonts.torus else Fonts.puHuiTi
-        val left1Font = if (Texts.isAscii(left1Text)) Fonts.torus else Fonts.puHuiTi
-        val left2Font = if (Texts.isAscii(left2Text)) Fonts.torus else Fonts.puHuiTi
-        val titleSize = if (Texts.isAscii(titleText)) 26.0 else 24.0
-        val left1Size = if (Texts.isAscii(left1Text)) 20.0 else 18.0
-        val left2Size = if (Texts.isAscii(left2Text)) 20.0 else 18.0
+        val titleFont = if (Texts.isAscii(titleStr)) Fonts.torus else Fonts.puHuiTi
+        val left1Font = if (Texts.isAscii(left1Str)) Fonts.torus else Fonts.puHuiTi
+        val left2Font = if (Texts.isAscii(left2Str)) Fonts.torus else Fonts.puHuiTi
+        val titleSize = if (Texts.isAscii(titleStr)) 26.0 else 24.0
+        val left1Size = if (Texts.isAscii(left1Str)) 20.0 else 18.0
+        val left2Size = if (Texts.isAscii(left2Str)) 20.0 else 18.0
 
         val title = titleFont.textPath(
-            titleFont.cutStringTail(titleText, titleSize, 255.0),
+            titleFont.cutStringTail(titleStr, titleSize, 255.0),
             187.0, 34.0, titleSize, "left baseline", "#fff",
         )
         val left1 = left1Font.textPath(
-            left1Font.cutStringTail(left1Text, left1Size, 255.0),
+            left1Font.cutStringTail(left1Str, left1Size, 255.0),
             187.0, 64.0, left1Size, "left baseline", "#bbb",
         )
         val left2 = left2Font.textPath(
-            left2Font.cutStringTail(left2Text, left2Size, 255.0),
+            left2Font.cutStringTail(left2Str, left2Size, 255.0),
             187.0, 90.0, left2Size, "left baseline", "#bbb",
         )
 
@@ -130,7 +130,7 @@ object CardMF {
                     Svg.number(ds),
                     null,
                     true,
-                    difficultyColors.getOrNull(index),
+                    colorPlate.getOrNull(index),
                     isHighlight,
                 )
             }

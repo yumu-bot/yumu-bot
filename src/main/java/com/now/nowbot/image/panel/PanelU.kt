@@ -249,10 +249,12 @@ object PanelU {
     ): String {
         var svg = CARD_TEMPLATE
 
-        val background = assets.resolveRef(profile?.card ?: assets.profile(user)?.card)
-            ?: assets.resolveRef(user?.coverUrl)
-            ?: assets.resolveRef(user?.cover?.url)
-            ?: assets.localBanner()
+        val background = assets.withFallback {
+            assets.resolveRef(profile?.card ?: assets.profile(user)?.card)
+                ?: assets.resolveRef(user?.coverUrl)
+                ?: assets.resolveRef(user?.cover?.url)
+                ?: assets.localBanner()
+        }
         val avatar = UserListCards.avatarOf(user?.userID ?: 0L, user?.avatarUrl, assets)
 
         val modeIcon = if (user == null) {

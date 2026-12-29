@@ -42,7 +42,7 @@ object PanelF4 {
             "match starts at: ${TimeFormat.formatted(stat.startTime)} - in progress"
         }
         val requestTime = "$matchTime // request time: ${TimeFormat.nowTimestamp()}"
-        val name = if (roundResult) {
+        val panelName = if (roundResult) {
             PanelBatchSupport.panelName("Round Results v3 (passive module)", "RR", requestTime)
         } else {
             PanelBatchSupport.panelName("Match Round v3 (!ymro)", "RO", requestTime)
@@ -50,7 +50,7 @@ object PanelF4 {
         val cover = assets.mapBackground(round.beatmap, "cover")
         val info = ScoreListGenerate.matchRating2CardA2(rating, assets, round.beatmap?.let { cover })
         var svg = Templates.read("Panel_F2.svg")
-        svg = Svg.setText(svg, name, MARK_INDEX)
+        svg = Svg.setText(svg, panelName, MARK_INDEX)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, CardA2.render(info, assets)), MARK_MAIN)
         svg = Svg.setText(svg, cover?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
 
@@ -70,9 +70,9 @@ object PanelF4 {
             drawGroup(body, cards, scores, null, false)
         }
         svg = Svg.setTexts(svg, listOf(Svg.group(0.0, 330.0, banner), body.toString()), MARK_BODY)
-        val single = teamVs && maxOf(reds.size, blues.size) == 1
-        val height = if (single) bottom + 40.0 else maxOf(1080.0, bottom + 40.0)
-        return PanelBatchSupport.applyHeights(svg, height, height - 290.0, height - 290.0)
+        val singleBigCardLayout = teamVs && maxOf(reds.size, blues.size) == 1
+        val panelHeight = if (singleBigCardLayout) bottom + 40.0 else maxOf(1080.0, bottom + 40.0)
+        return PanelBatchSupport.applyHeights(svg, panelHeight, panelHeight - 290.0, panelHeight - 290.0)
     }
 
     private data class Position(val x: Int, val y: Int, val big: Boolean)

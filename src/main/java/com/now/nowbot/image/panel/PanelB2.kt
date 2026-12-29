@@ -103,16 +103,16 @@ object PanelB2 {
         val cardA2 = CardA2.render(CardA2.fromBeatmap(data.beatmap ?: Beatmap(), assets), assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA2), MARK_MAIN)
 
-        val cards = mutableListOf<String>()
+        val cardB6s = mutableListOf<String>()
         for (index in 0 until 6) {
             val abbr = abbreviates.getOrNull(index)
             val value = maniaValue(abbr)
             if (abbr == null || value == null) {
-                cards += ""
+                cardB6s += ""
                 continue
             }
             val rank = Rankings.getRankFromValue(value)
-            cards += Svg.group(
+            cardB6s += Svg.group(
                 40.0,
                 340.0 + index * 115,
                 CardB6.render(
@@ -130,15 +130,15 @@ object PanelB2 {
 
         val hexagons = SHOW_ARR.map { name -> maniaValue(name)?.div(9) ?: Double.NaN }
         svg = Svg.setText(svg, PanelDraw.hexagonChart(hexagons, 960.0, 600.0, 230.0, "#00A8EC", PI / 3), MARK_HEXAGON)
-        svg = Svg.setText(svg, cards.joinToString("\n"), MARK_LEFT)
+        svg = Svg.setText(svg, cardB6s.joinToString("\n"), MARK_LEFT)
 
         val dan = mapMinus?.dan
         val reform = dan?.get("reform") as? DanResult
         val danRc = reform ?: dan?.get("regular") as? DanResult
         val danRcLabel = if (reform != null) LabelMM.RF else LabelMM.RG
         val rcLevel = danRc?.level
-        val centerCards = mutableListOf<String>()
-        centerCards += Svg.group(
+        val cardB7s = mutableListOf<String>()
+        cardB7s += Svg.group(
             630.0,
             890.0,
             CardB7.render(
@@ -159,7 +159,7 @@ object PanelB2 {
         val danLn = underjoy ?: dan?.get("ln") as? DanResult
         val danLnLabel = if (underjoy != null) LabelMM.UJ else LabelMM.JL
         val lnLevel = danLn?.level
-        centerCards += Svg.group(
+        cardB7s += Svg.group(
             970.0,
             890.0,
             CardB7.render(
@@ -175,8 +175,8 @@ object PanelB2 {
                 true,
             ),
         )
-        svg = Svg.setText(svg, centerCards[0], MARK_CENTER)
-        svg = Svg.setText(svg, centerCards[1], MARK_CENTER)
+        svg = Svg.setText(svg, cardB7s[0], MARK_CENTER)
+        svg = Svg.setText(svg, cardB7s[1], MARK_CENTER)
 
         // Skill6.graphs 不参与序列化, JS 收不到各分项的曲线序列.
         val captions = CHART_CAPTIONS.mapIndexed { index, caption ->

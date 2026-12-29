@@ -8,7 +8,9 @@ import com.now.nowbot.model.osu.LazerScore
 object MatchCardSupport {
     fun avatar(score: LazerScore, assets: ImageAssets): String? {
         val user = score.user
-        return assets.remote(user.avatarUrl) ?: assets.remote("https://a.ppy.sh/${user.userID}") ?: assets.local("avatar-guest.png")
+        return assets.withFallback {
+            assets.remote(user.avatarUrl) ?: assets.remote("https://a.ppy.sh/${user.userID}") ?: assets.local("avatar-guest.png")
+        }
     }
 
     fun rankBackground(score: LazerScore, assets: ImageAssets): String? {

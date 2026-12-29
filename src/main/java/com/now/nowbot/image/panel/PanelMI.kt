@@ -67,25 +67,27 @@ object PanelMI {
         assets: ImageAssets,
         report: RenderReport = RenderReport(),
     ): String {
+        val mai = MaiAssets(assets)
+        mai.prefetchCovers(param.scores.map { it.songID })
         val cards = param.scores.map { score ->
             CardI3.render(MaiCards.scoreToCardI3(score, assets))
         }
-        val rows = ceil(cards.size / 5.0).toInt()
-        val cardHeight = rows * 150.0 + 80.0 - 20.0
+        val iHeight = ceil(cards.size / 5.0).toInt() * 150.0
+        val cardHeight = iHeight + 80.0 - 20.0
         val panelHeight = cardHeight + 290.0
 
         var svg = Svg.removeXmlDeclaration(Templates.read("Panel_MA.svg"))
         svg = svg.replace(PANEL_HEIGHT_TOKEN, Svg.number(panelHeight))
         svg = svg.replace(CARD_HEIGHT_TOKEN, Svg.number(cardHeight))
 
-        val (name, sign) = when (param.type) {
+        val (panelName, sign) = when (param.type) {
             "fc" -> "Maimai Full Combo Scores (!ymxc)" to "XC"
             "ap" -> "Maimai All Perfect Scores (!ymxp)" to "XP"
             else -> "Maimai Multiple Scores (!ymx)" to "X"
         }
-        svg = Svg.setText(svg, MaiDraw.panelName(name, sign), MARK_INDEX)
+        svg = Svg.setText(svg, MaiDraw.panelName(panelName, sign), MARK_INDEX)
 
-        val banner = MaiAssets(assets).randomBanner()
+        val banner = mai.randomBanner()
         svg = Svg.setText(
             svg,
             banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },
@@ -95,13 +97,13 @@ object PanelMI {
         val cardA1 = MaiCardA1.render(param.user, assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
 
-        val cardBodies = cards.mapIndexed { index, card ->
-            val x = 40.0 + (index % 5) * 372.0
-            val y = 330.0 + (index / 5) * 150.0
-            Svg.group(x, y, card)
+        val stringCard = cards.mapIndexed { index, card ->
+            val posX = 40.0 + (index % 5) * 372.0
+            val posY = 330.0 + (index / 5) * 150.0
+            Svg.group(posX, posY, card)
         }.joinToString("\n")
 
-        val pageText = Fonts.torusBold.textPath(
+        val page = Fonts.torusBold.textPath(
             "page: ${param.page} of ${param.maxPage}",
             960.0,
             panelHeight - 15.0,
@@ -110,7 +112,7 @@ object PanelMI {
             "#fff",
             0.6,
         )
-        svg = Svg.setText(svg, pageText + "\n" + cardBodies, MARK_CARD_I)
+        svg = Svg.setText(svg, page + "\n" + stringCard, MARK_CARD_I)
         return svg
     }
 }

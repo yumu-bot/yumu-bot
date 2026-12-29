@@ -9,7 +9,7 @@ import com.now.nowbot.image.userlist.PanelA17Param
 
 object PanelA17 {
     fun toSvg(param: PanelA17Param, assets: ImageAssets): String {
-        val group = CardA2Data(
+        val groupCardA2 = CardA2Data(
             background = assets.randomBanner(),
             title1 = param.groupName,
             title2 = param.groupId,
@@ -21,9 +21,9 @@ object PanelA17 {
         )
         return PanelA1.userGrid(
             panelName = PanelBatchSupport.panelName("Group Filter (!ymgf)", "GF"),
-            header = CardA2.render(group, assets),
+            header = CardA2.render(groupCardA2, assets),
             cards = param.users.map(CardA1::fromRecord),
-            banner = assets.resolveRef(param.banner) ?: assets.randomBanner(),
+            banner = assets.withFallback { assets.resolveRef(param.banner) ?: assets.randomBanner() },
             assets = assets,
             page = param.page,
             maxPage = param.maxPage,

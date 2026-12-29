@@ -17,7 +17,12 @@ class BeatmapMirrorConfig {
     var url: String? = ""
 
     var token: String? = ""
-        get() = if (field.isNullOrEmpty()) System.getenv("API_TOKEN") else field
+        get() = (field?.takeIf { it.isNotBlank() } ?: System.getenv("API_TOKEN"))
+            ?.trim()?.replaceFirst(AUTH_PREFIX, "")?.trim()
+
+    private companion object {
+        val AUTH_PREFIX = Regex("""^(?:Authentication\s*:\s*)?(?:Bearer(?:\s+|$))?""", RegexOption.IGNORE_CASE)
+    }
 
     var endpoint: Endpoint = Endpoint()
 

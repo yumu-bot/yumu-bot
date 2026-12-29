@@ -2,6 +2,9 @@ package com.now.nowbot.service.divingFishApiService.impl
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.now.nowbot.dao.MaiDao
+import com.now.nowbot.image.maimai.MaiAssets
+import com.now.nowbot.image.remote.SafeRemoteImageSource
+import com.now.nowbot.image.resource.RenderResourceMediaTypes
 import com.now.nowbot.model.maimai.ChuAlias
 import com.now.nowbot.model.maimai.ChuBestScore
 import com.now.nowbot.model.maimai.ChuScore
@@ -19,15 +22,18 @@ import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.CancellationException
 import kotlin.text.Charsets.UTF_8
 
 @Service
 class ChunithmApiImpl(
     private val base: DivingFishBaseService,
-    private val maiDao: MaiDao
+    private val maiDao: MaiDao,
+    private val remoteImages: SafeRemoteImageSource,
 ) : ChunithmApiService {
     private val path = base.chunithmPath!!
+    private val covers = path.resolve("Cover")
 
     private data class ChunithmBestScoreQQBody(val qq: Long, val b50: Boolean)
 
@@ -68,51 +74,42 @@ class ChunithmApiImpl(
         }
     }
 
-    override fun downloadChunithmCover(songID: Long) {
-        val path = path.resolve("Cover").resolve("${songID}.png")
+    override fun downloadChunithmCover(songID: Long, cacheOnly: Boolean) {
+        val url = MaiAssets.chunithmCoverUrl(songID) ?: return
+        val file = covers.resolve("$songID.png")
+        try {
+            if (Files.isRegularFile(file)) {
+                val header = Files.newInputStream(file).use { it.readNBytes(8) }
+                if (RenderResourceMediaTypes.detect(header) == MediaType.IMAGE_PNG) return
+            }
+            val cover = if (cacheOnly) remoteImages.readCached(url) else remoteImages.read(url)
+            if (cover == null || RenderResourceMediaTypes.detect(cover) != MediaType.IMAGE_PNG) return
 
-        if (!Files.isRegularFile(path)) try {
-            val cover = getChunithmCoverFromAPI(songID)
-
-            Files.write(path, cover)
-        } catch (_: IOException) {
-            log.info("chunithm: 写入封面 $songID 失败")
-        } catch (_: Exception) {
-            log.info("chunithm: 下载封面 $songID 失败")
-        }
-    }
-
-    override fun getChunithmCover(songID: Long): ByteArray {
-        val song: String = songID.toString()
-        val path = path.resolve("Cover").resolve("${song}.png")
-
-        if (Files.isRegularFile(path))
+            Files.createDirectories(covers)
+            val temp = Files.createTempFile(covers, "$songID-", ".tmp")
             try {
-                return Files.readAllBytes(path)
-            } catch (_: IOException) {
+                Files.write(temp, cover)
+                Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE)
+            } finally {
+                Files.deleteIfExists(temp)
             }
-
-        return getChunithmCoverFromAPI(songID)
+        } catch (e: IOException) {
+            log.info("chunithm: 保存封面 {} 失败: {}", songID, e.message)
+        }
     }
 
-    override fun getChunithmCoverFromAPI(songID: Long): ByteArray {
-        val song: String = songID.toString()
-        val cover = try {
-            request { client ->
-                client.get().uri("https://assets2.lxns.net/chunithm/jacket/${song}.png")
-                    .exchangeToBody<ByteArray>()
-            }
-        } catch (_: Exception) {
-            val path = path.resolve("Cover").resolve("0.png")
+    override fun getChunithmCover(songID: Long): ByteArray =
+        localCover(songID) ?: getChunithmCoverFromAPI(songID)
 
-            return try {
-                Files.readAllBytes(path)
-            } catch (_: IOException) {
-                byteArrayOf()
-            }
+    override fun getChunithmCoverFromAPI(songID: Long): ByteArray =
+        MaiAssets.chunithmCoverUrl(songID)?.let(remoteImages::read) ?: localCover(0L) ?: byteArrayOf()
+
+    private fun localCover(songID: Long): ByteArray? = try {
+        Files.readAllBytes(covers.resolve("$songID.png")).takeIf {
+            RenderResourceMediaTypes.detect(it) == MediaType.IMAGE_PNG
         }
-
-        return cover
+    } catch (_: IOException) {
+        null
     }
 
     override fun getChunithmSongLibrary(): Map<Int, ChuSong> {

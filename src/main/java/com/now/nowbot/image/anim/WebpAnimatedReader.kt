@@ -4,22 +4,18 @@ import dev.matrixlab.webp4j.WebPCodec
 import java.awt.image.BufferedImage
 
 object WebpAnimatedReader {
-    private const val MAX_FRAMES = 512
-    private const val MAX_DIMENSION = 8_192
-    private const val MAX_TOTAL_PIXELS = 64_000_000L
-
     fun read(bytes: ByteArray): AnimatedImage {
         if (!WebPCodec.isAvailable()) {
             throw IllegalStateException("当前平台没有可用的 libwebp native 库")
         }
-        if (isAnimated(bytes)) {
+        val (width, height) = WebPCodec.getWebPInfo(bytes)
+        checkAvatarSize("WebP", width, height)
+        val count = countAnimationFrames(bytes, width, height)
+        if (count > 0) {
             val data = WebPCodec.decodeAnimatedWebP(bytes)
+            require(data.canvasWidth == width && data.canvasHeight == height) { "WebP 解码画布尺寸不一致" }
+            require(data.frames.size == count) { "WebP 解码帧数不一致: ${data.frames.size}/$count" }
             val frames = data.frames.map { it.image }
-            if (frames.isEmpty()) throw IllegalArgumentException("WebP 动画没有帧")
-            if (frames.size > MAX_FRAMES) throw IllegalArgumentException("WebP 帧数超出上限: ${frames.size}")
-            val width = data.canvasWidth
-            val height = data.canvasHeight
-            validate(width, height)
             val delays = data.delays.map { if (it <= 0) 100 else it }
             return AnimatedImage(
                 width = width,
@@ -32,7 +28,7 @@ object WebpAnimatedReader {
         }
 
         val image = WebPCodec.decodeImage(bytes)
-        validate(image.width, image.height)
+        require(image.width == width && image.height == height) { "WebP 解码画布尺寸不一致" }
         return AnimatedImage(
             width = image.width,
             height = image.height,
@@ -43,28 +39,38 @@ object WebpAnimatedReader {
         )
     }
 
-    private fun validate(width: Int, height: Int) {
-        if (width !in 1..MAX_DIMENSION || height !in 1..MAX_DIMENSION) {
-            throw IllegalArgumentException("WebP 画布尺寸超出上限: ${width}x$height")
-        }
-        if (width.toLong() * height > MAX_TOTAL_PIXELS) {
-            throw IllegalArgumentException("WebP 画布像素数超出上限")
-        }
-    }
-
-    private fun isAnimated(bytes: ByteArray): Boolean {
-        if (bytes.size < 21) return false
-        if (!matches(bytes, 0, "RIFF") || !matches(bytes, 8, "WEBP")) return false
+    private fun countAnimationFrames(bytes: ByteArray, width: Int, height: Int): Int {
+        require(matches(bytes, 0, "RIFF") && matches(bytes, 8, "WEBP")) { "不是 WebP RIFF 文件" }
+        val end = 8L + readIntLe(bytes, 4)
+        require(end in 12L..bytes.size.toLong()) { "WebP RIFF 长度非法" }
+        var animated = false
+        var count = 0
         var offset = 12
-        while (offset + 8 <= bytes.size) {
+        while (offset < end) {
+            require(offset + 8L <= end) { "WebP chunk 截断" }
             val size = readIntLe(bytes, offset + 4)
-            if (size < 0 || offset + 8L + size > bytes.size) return false
-            val type = String(bytes, offset, 4, Charsets.US_ASCII)
-            if (type == "ANIM" || type == "ANMF") return true
-            if (type == "VP8X" && size >= 1 && (bytes[offset + 8].toInt() and 0x02) != 0) return true
-            offset += 8 + size + (size and 1)
+            val next = offset + 8L + size + (size and 1)
+            require(size >= 0 && next <= end) { "WebP chunk 截断" }
+            when {
+                matches(bytes, offset, "ANMF") -> {
+                    checkAvatarSize("WebP", width, height, ++count)
+                    require(size >= 16) { "WebP ANMF 截断" }
+                    val x = readUInt24Le(bytes, offset + 8) * 2
+                    val y = readUInt24Le(bytes, offset + 11) * 2
+                    val w = readUInt24Le(bytes, offset + 14) + 1
+                    val h = readUInt24Le(bytes, offset + 17) + 1
+                    require(x + w <= width && y + h <= height) { "WebP 帧超出画布" }
+                }
+                matches(bytes, offset, "ANIM") -> animated = true
+                matches(bytes, offset, "VP8X") -> {
+                    require(size == 10) { "WebP VP8X 长度非法" }
+                    if (bytes[offset + 8].toInt() and 0x02 != 0) animated = true
+                }
+            }
+            offset = next.toInt()
         }
-        return false
+        require(!animated || count > 0) { "WebP 动画没有帧" }
+        return count
     }
 
     private fun matches(bytes: ByteArray, offset: Int, value: String): Boolean {
@@ -75,11 +81,13 @@ object WebpAnimatedReader {
         return true
     }
 
-    private fun readIntLe(bytes: ByteArray, offset: Int): Int =
+    private fun readUInt24Le(bytes: ByteArray, offset: Int): Int =
         (bytes[offset].toInt() and 0xFF) or
             ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
-            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
-            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16)
+
+    private fun readIntLe(bytes: ByteArray, offset: Int): Int =
+        readUInt24Le(bytes, offset) or ((bytes[offset + 3].toInt() and 0xFF) shl 24)
 
     private fun hasTransparentPixel(image: BufferedImage): Boolean {
         if (!image.colorModel.hasAlpha()) return false

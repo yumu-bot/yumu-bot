@@ -36,16 +36,16 @@ object PanelC2 {
         val arr = series.playerDataList.toMutableList()
         val noneRow = floor(arr.size.toDouble() / 2).toInt() + 1
         val luckyDog = if (arr.size % 2 == 1) arr.removeAt(arr.size - 1) else null
-        val cards = mutableListOf<String>()
+        val cardCs = mutableListOf<String>()
         var index = 0
         while (index < arr.size) {
             for (column in 0..1) {
-                cards += playerCard(arr[index + column], assets, avatars, index / 2 + 1, column + 1, 2)
+                cardCs += playerCard(arr[index + column], assets, avatars, index / 2 + 1, column + 1, 2)
             }
             index += 2
         }
         if (luckyDog != null) {
-            cards += playerCard(luckyDog, assets, avatars, noneRow, 1, 1)
+            cardCs += playerCard(luckyDog, assets, avatars, noneRow, 1, 1)
         }
 
         // JS 按弹出末位选手后的数组计算高度, 奇数时不额外加行.
@@ -62,7 +62,7 @@ object PanelC2 {
             ScoreListLayout.MARK_BANNER_C,
         )
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, seriesA2), ScoreListLayout.MARK_MAIN)
-        svg = Svg.setTexts(svg, cards, ScoreListLayout.MARK_MAIN)
+        svg = Svg.setTexts(svg, cardCs, ScoreListLayout.MARK_MAIN)
         return svg
     }
 

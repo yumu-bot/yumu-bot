@@ -34,10 +34,7 @@
 
 #### 必备
 
-- Java Runtime Environment (JRE，JDK 包含它)
-  - 没它你没办法运行 jar
-  - 最低 [22](https://www.oracle.com/java/technologies/downloads/)，或者支持虚拟线程、[FFM API](https://inside.java/2025/06/14/javaone-ffm/) 的更高正式版本
-  - 代码目标 Kotlin 版本是 2.3+
+- Java 25 运行环境, 源码构建使用 JDK 25 和 Kotlin 2.4.10
   - 在 260228 (v0.7.6) 之前的提交，使用的目标 Kotlin 是 2.0
   - 在 260723 (v0.8.3) 之前的提交，使用的 JRE 是 21 Preview
   - 如果你想测试并运行一个较早版本的实例（比如 legacy 分支），可能需要 JRE 17（没有目标 Kotlin）
@@ -68,10 +65,6 @@
     - 运行 mvn install:install-file -Dfile=这个 JAR 在本地磁盘上的位置 -DgroupId=me.aloic -DartifactId=rosu-pp-java -Dversion=0.0.1 -Dpackaging=jar
     - 暂时只支持 linux-x86-64、windows-x86-64、macos-arm64、linux-arm64。
     - ios、macos-x86-64 不行。
-- [Yumu 绘图模块](https://github.com/yumu-bot/yumu-image) 
-  - 用于将获取的数据绘制成可视化图片
-  - 如果不运行，则只有一小部分功能，会以最基本的形式返回文字信息
-  - 注意保证 8388 端口可用（你可以自行修改，记得同步修改绘图那边的端口）
 - ~~Redis 数据库~~
   - 草你妈，redis 被我干掉了
   - 你可以不用了
@@ -95,6 +88,41 @@
   - 注意保证 5000 端口可用（你可以自行修改）
   - 可以使用 docker 运行。地址：```ghcr.io/syriiin/difficalcy-performanceplus:latest```
   - 如果你不想使用 pp+，直接禁用掉特定的功能即可。
+
+### 本地渲染
+
+后端通过 Playwright 调用本机 Chromium, 不再启动 Bun 绘图服务, 也不需要 `/render-ws` 或 8388 端口. QQ 连接配置不变.
+
+1. 从 [yumu-image releases](https://github.com/yumu-bot/yumu-image/releases) 下载素材, 解压后让 `yumu.file.exportFile` 指向直接包含 `Banner`, `Flags`, `Icons` 等目录的 `ExportFileV3`. CHUNITHM 要将下载的封面落盘时, 需允许后端写入 `Chunithm/Cover`.
+2. 安装 Chromium 及其运行库, CA 证书和中文字体. Debian 示例: `apt install chromium ca-certificates fontconfig fonts-liberation fonts-noto-cjk`. 运行时禁用自动下载, 未指定可执行文件时需预装 Playwright 对应版本的浏览器.
+3. 将以下示例合并到配置文件. 后端直接启用 HTTPS 时必须填写 `render.resource.local-base-url`, 包含实际 context path, 不含 `/render-resource`. 证书须被 Chromium 信任. 默认 HTTP 会自动取本机地址和端口. `/render-resource/<id>` 只在持有该资源的进程内有效, 不要经负载均衡转发或对公网开放.
+
+```yaml
+browser:
+  executable-path: /usr/bin/chromium
+  pool-size: 1
+  idle-timeout-millis: 60000
+  device-scale-factor: 1
+  render-timeout-millis: 90000
+render:
+  queue-capacity: 16
+  request-timeout-millis: 120000
+  output:
+    svg-screenshot-timeout-millis: 90000
+  # resource:
+  #   local-base-url: https://bot.internal:8443/app
+```
+
+小内存部署建议保留 1 槽, 每槽独立启动 Chromium, 仅支持 DPR=1. 请求在分配素材前排队, 排队和取图均计入总时限. SVG 截图取两个截图上限与请求剩余时间的最小值. `browser.result-wait-grace-millis` 默认 30000, 只用于隔离超时槽, 不延长请求. 队列或全局素材容量耗尽时返回渲染错误 503, 超时为 504. 内存预算需另计浏览器进程, 全局临时素材默认上限 128 MiB, 远程图片缓存默认上限 32 MiB.
+
+仅需覆盖个别 SVG 时, 将同名模板放入 `ExportFileV3/template/`, 例如 `template/Panel_A1.svg`. 只允许可信管理员写入, 不要把 `template` 目录设为符号链接. 文件替换, 大小或修改时间变化后下次读取刷新. 缺失, 越界, 读取失败或不是合法的 SVG 根元素时使用 JAR 内置模板. 保留原模板占位符, XML 校验不检查布局. HTML 和脚本仍从 JAR 加载.
+
+使用 Docker 时先准备 `target/nowbot-linux.jar`, 再从仓库根目录执行 `docker build -t yumu .`. 镜像内含 Java 25 和 Chromium, 以 UID 10001 在 `/nowbot` 运行. 挂载 `/nowbot/application.yaml` 及配置中的数据和素材目录, 确保目录权限正确. PostgreSQL 单独部署.
+
+#### 从旧绘图服务迁移取图配置
+
+- 图片下载直连, 不读取旧 `USE_PROXY`, 也不使用 osu! API 的代理配置. 需要代理的环境应先配置可用的网络出口或预置本地素材. 普通外链及重定向必须解析到公网地址. LXNS 被限流或返回 HTML 时回退默认图, 不向素材站发送开发者令牌.
+- 用 `yumu.mirror.url` 和 `yumu.mirror.endpoint.background` 配置可信镜像及路径, 例如 `/api/beatmaps/{bid}/background`. 仅该镜像可使用内网地址. `yumu.mirror.token` 为空时读取 `API_TOKEN`, 自动去除已有的 `Authentication:` 和 `Bearer` 前缀, 再发送一次 `Authentication: Bearer ...`. 旧 `DIFF_AUTH=xxx` 会自动补 `admin`, 迁移时应填 `admin xxx`. 原有 Kotlin 裸令牌不会自动加 `admin`. 镜像返回的二跳地址仍按公网规则下载, 不转发认证头.
 
 ### 配置文件
 

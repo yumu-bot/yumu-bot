@@ -19,10 +19,10 @@ object PanelA12 {
     val outputFormat: ScoreListOutputFormat = ScoreListOutputFormat.DEFAULT
 
     fun toSvg(param: PanelA12Param, assets: ImageAssets): String {
-        val title = ScoreListLayout.panelName("Player Most Played (!yme)", "EM")
-        val me = CardA1.render(param.user, null, assets)
+        val panelName = ScoreListLayout.panelName("Player Most Played (!yme)", "EM")
+        val meCardA1 = CardA1.render(param.user, null, assets)
         ScoreListImages.prefetchCovers(param.mostPlayed.mapNotNull { it.beatmapset }, assets)
-        val cards = param.mostPlayed.mapIndexed { index, beatmap ->
+        val cardCs = param.mostPlayed.mapIndexed { index, beatmap ->
             CardC.render(
                 ScoreListGenerate.mostPlayed2CardC(
                     beatmap,
@@ -33,7 +33,7 @@ object PanelA12 {
             )
         }
         return ScoreListPanelRenderer.layout(
-            title, me, cards, ScoreListImages.randomBanner(assets, param.bannerIndex),
+            panelName, meCardA1, cardCs, ScoreListImages.randomBanner(assets, param.bannerIndex),
             page = param.page, maxPage = param.maxPage,
         )
     }

@@ -21,10 +21,10 @@ object MaiMD {
         } else {
             Svg.number(score.star)
         }
-        val combo = mai.comboIcon(score.combo)
+        val comboImage = mai.comboIcon(score.combo)
             ?.let { Svg.image(0.0, 0.0, 27.0, 30.0, it) }
             .orEmpty()
-        val sync = mai.syncIcon(score.sync)
+        val syncImage = mai.syncIcon(score.sync)
             ?.let { Svg.image(0.0, 0.0, 27.0, 30.0, it) }
             .orEmpty()
 
@@ -57,8 +57,8 @@ object MaiMD {
             colorRrect1 = difficultyColor,
             colorRrect2 = difficultyColor,
             colorRrect3 = difficultyColor,
-            component1 = combo,
-            component2 = sync,
+            component1 = comboImage,
+            component2 = syncImage,
             component3 = "",
             left3IsRight = false,
         )

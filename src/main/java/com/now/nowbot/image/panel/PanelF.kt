@@ -26,12 +26,12 @@ object PanelF {
     fun render(rating: MatchRating, quickplay: Boolean, assets: ImageAssets): String {
         var svg = Templates.read("Panel_F.svg")
         val requestTime = "match time: ${PanelC.matchDuration(rating)} // request time: ${TimeFormat.nowTimestamp()}"
-        val name = if (quickplay) {
+        val panelName = if (quickplay) {
             PanelBatchSupport.panelName("(Quick) Ranked Play (!ymrp)", "RP", requestTime)
         } else {
             PanelBatchSupport.panelName("Match Now (!ymmn)", "MN", requestTime)
         }
-        svg = Svg.setText(svg, name, MARK_INDEX)
+        svg = Svg.setText(svg, panelName, MARK_INDEX)
         svg = Svg.setText(svg, PanelBatchSupport.randomBanner(assets)?.let {
             Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7)
         }, MARK_BANNER)
@@ -53,7 +53,7 @@ object PanelF {
         val covers = maps.associate { it.beatmapsetID to assets.mapBackground(it, "list@2x") }
         var redWins = 0
         var blueWins = 0
-        val bodyF = rounds.mapIndexed { index, round ->
+        val stringFs = rounds.mapIndexed { index, round ->
             when (round.winningTeam) {
                 "red" -> redWins++
                 "blue" -> blueWins++
@@ -61,14 +61,14 @@ object PanelF {
             val card = cardFor(round, redWins, blueWins, avatars, assets)
             Svg.group(510.0, 330.0 + index * 250.0, card)
         }.joinToString("\n")
-        val bodyA2 = rounds.mapIndexedNotNull { index, round ->
+        val stringA2s = rounds.mapIndexedNotNull { index, round ->
             val beatmap = round.beatmap ?: return@mapIndexedNotNull null
             val data = CardA2.fromMatchBeatmap(beatmap, assets)
             val background = beatmap.beatmapset?.let { covers[it.beatmapsetID] } ?: data.background
             Svg.group(40.0, 330.0 + index * 250.0, CardA2.render(data.copy(background = background), assets))
         }.joinToString("\n")
-        svg = Svg.setText(svg, bodyF, MARK_CARD_C)
-        svg = Svg.setText(svg, bodyA2, MARK_CARD_A2)
+        svg = Svg.setText(svg, stringFs, MARK_CARD_C)
+        svg = Svg.setText(svg, stringA2s, MARK_CARD_A2)
         val firstBeatmap = rounds.firstOrNull()?.beatmap
         val background = firstBeatmap?.beatmapset?.let { covers[it.beatmapsetID] } ?: firstBeatmap?.let { assets.mapBackground(it) }
         val info = ScoreListGenerate.matchRating2CardA2(rating, assets, background)

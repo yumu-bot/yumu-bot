@@ -8,7 +8,6 @@ import com.now.nowbot.image.card.CardA2Data
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
-import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.draw.Templates
 import com.now.nowbot.image.draw.VERSION_QUERY
 import com.now.nowbot.image.draw.avatarRef
@@ -48,9 +47,9 @@ object PanelA9 {
         val assets = ImageAssets(
             RenderAssetRegistry { bytes -> lease.registerImage(bytes).url },
             remote,
-            report = RenderReport(),
+            report = lease.report,
         )
-        val title = PanelBatchSupport.panelName("Team (!ymtm)", "TM")
+        val panelName = PanelBatchSupport.panelName("Team (!ymtm)", "TM")
         val description = descriptionImage(team, lease, markdownRenderer)
         return toSvg(
             team = team,
@@ -59,7 +58,7 @@ object PanelA9 {
             assets = assets,
             descriptionUrl = description?.first,
             descriptionHeight = description?.second ?: 0,
-            title = title,
+            title = panelName,
         )
     }
 
@@ -100,9 +99,9 @@ object PanelA9 {
         var svg = Svg.removeXmlDeclaration(Templates.read("Panel_A9.svg"))
         svg = PanelBatchSupport.applyHeights(svg, panelHeight, cardHeight)
 
-        val mainCard = CardA2.render(teamCardData(team, assets), assets)
+        val teamCardA2 = CardA2.render(teamCardData(team, assets), assets)
         val banner = if (team.coverUrl.isNullOrEmpty()) assets.randomBanner() else
-            assets.resolveRef(team.coverUrl) ?: assets.local("beatmap-DLfailBG.webp")
+            assets.withFallback { assets.resolveRef(team.coverUrl) ?: assets.local("beatmap-DLfailBG.webp") }
 
         assets.prefetch(buildMap {
             for (member in listOfNotNull(team.leader) + members) {
@@ -134,7 +133,7 @@ object PanelA9 {
                 ?.let { Svg.image(x - 40.0, y - 40.0, 510.0, 290.0, it) }
         }
 
-        val body = buildString {
+        val stringA1s = buildString {
             greenImages.forEach { append(it).append('\n') }
             memberCards.forEach { (x, y, card) ->
                 append(Svg.group(x, y, card)).append('\n')
@@ -145,7 +144,7 @@ object PanelA9 {
         }
 
         svg = Svg.setText(svg, title, MARK_INDEX)
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, mainCard), MARK_MAIN)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, teamCardA2), MARK_MAIN)
         svg = Svg.setText(
             svg,
             banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },
@@ -166,7 +165,7 @@ object PanelA9 {
                 MARK_DESCRIPTION,
             )
         }
-        svg = Svg.setText(svg, body, MARK_BODY)
+        svg = Svg.setText(svg, stringA1s, MARK_BODY)
         return svg
     }
 

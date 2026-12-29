@@ -45,12 +45,15 @@ object PanelMD {
         assets: ImageAssets,
         report: RenderReport = RenderReport(),
     ): String {
-        val standard = param.standard.map { CardI3.render(MaiMD.scoreToCardI3(it, assets)) }
-        val deluxe = param.deluxe.map { CardI3.render(MaiMD.scoreToCardI3(it, assets)) }
-        val standardHeight = ceil(standard.size / 5.0).toInt() * 150.0
-        val deluxeHeight = ceil(deluxe.size / 5.0).toInt() * 150.0
-        val deluxeOffset = if (standard.isNotEmpty() && deluxe.isNotEmpty()) 20.0 else 0.0
-        val cardHeight = standardHeight + deluxeHeight + deluxeOffset + 80.0 - 15.0
+        val mai = MaiAssets(assets)
+        mai.prefetchCovers(param.standard.map { it.score.songID })
+        val cardSd = param.standard.map { CardI3.render(MaiMD.scoreToCardI3(it, assets)) }
+        mai.prefetchCovers(param.deluxe.map { it.score.songID })
+        val cardDx = param.deluxe.map { CardI3.render(MaiMD.scoreToCardI3(it, assets)) }
+        val sdHeight = ceil(cardSd.size / 5.0).toInt() * 150.0
+        val dxHeight = ceil(cardDx.size / 5.0).toInt() * 150.0
+        val dxOffset = if (cardSd.isNotEmpty() && cardDx.isNotEmpty()) 20.0 else 0.0
+        val cardHeight = sdHeight + dxHeight + dxOffset + 80.0 - 15.0
         val panelHeight = cardHeight + 290.0
 
         var svg = Svg.removeXmlDeclaration(Templates.read("Panel_MA.svg"))
@@ -58,22 +61,22 @@ object PanelMD {
         svg = svg.replace(CARD_HEIGHT_TOKEN, Svg.number(cardHeight))
         svg = Svg.setText(svg, MaiDraw.panelName("Maimai Distribution (!ymmd)", "MD"), MARK_INDEX)
 
-        val standardBodies = standard.mapIndexed { index, card ->
+        val stringSd = cardSd.mapIndexed { index, card ->
             Svg.group(40.0 + 372.0 * (index % 5), 330.0 + 150.0 * (index / 5), card)
         }
-        val deluxeBodies = deluxe.mapIndexed { index, card ->
+        val stringDx = cardDx.mapIndexed { index, card ->
             Svg.group(
                 40.0 + 372.0 * (index % 5),
-                330.0 + 150.0 * (index / 5) + standardHeight + deluxeOffset,
+                330.0 + 150.0 * (index / 5) + sdHeight + dxOffset,
                 card,
             )
         }
-        svg = Svg.setTexts(svg, standardBodies + deluxeBodies, MARK_CARD_I)
+        svg = Svg.setTexts(svg, stringSd + stringDx, MARK_CARD_I)
 
         val cardA1 = MaiCardA1.render(param.user, param.rating, param.count, param.size, assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
 
-        val banner = MaiAssets(assets).randomBanner()
+        val banner = mai.randomBanner()
         svg = Svg.setText(
             svg,
             banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },

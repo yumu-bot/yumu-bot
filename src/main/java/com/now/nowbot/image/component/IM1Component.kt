@@ -14,10 +14,10 @@ data class IM1Data(
 ) {
     companion object {
         fun fromUser(user: OsuUser?, assets: ImageAssets): IM1Data {
-            val background = assets.remote(user?.coverUrl)
-                ?: assets.remote(user?.cover?.url)
-                ?: assets.localBanner()
-            val avatar = assets.remote(user?.avatarUrl) ?: assets.local("avatar-guest.png")
+            val background = assets.withFallback {
+                assets.remote(user?.coverUrl) ?: assets.remote(user?.cover?.url) ?: assets.localBanner()
+            }
+            val avatar = assets.withFallback { assets.remote(user?.avatarUrl) ?: assets.local("avatar-guest.png") }
             val name = user?.username?.takeIf { it.isNotBlank() }
                 ?: user?.let { "ID: ${it.userID}" }
                 ?: "Unknown"

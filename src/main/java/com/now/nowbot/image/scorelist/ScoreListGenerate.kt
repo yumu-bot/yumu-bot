@@ -63,9 +63,9 @@ object ScoreListGenerate {
         else Numbers.floor(score.pp, 1, -1)
 
         val notPassed = !score.passed || rank == "F"
-        val progress = if (score.totalHit > 0) score.scoreHit.toDouble() / score.totalHit else 1.0
-        val percent = Numbers.jsRound(progress * 100).toLong()
-        val indexL = if (notPassed) "$percent%" else ""
+        val approximateProgress = if (score.totalHit > 0) score.scoreHit.toDouble() / score.totalHit else 1.0
+        val approximatePercent = Numbers.jsRound(approximateProgress * 100).toLong()
+        val indexL = if (notPassed) "$approximatePercent%" else ""
         val starColor = Colors.getStarRatingColor(star)
         val star2Color = Colors.getStarRatingColors(star)
         val colorRight = if (notPassed && score.approximateRank != null) {
@@ -114,7 +114,7 @@ object ScoreListGenerate {
             colorLeft12 = "#bbb",
             fontTitle2 = "PuHuiTi",
             fontLabel4 = "torus",
-            progress = if (notPassed) progress else 1.0,
+            progress = if (notPassed) approximateProgress else 1.0,
         )
     }
 
@@ -130,14 +130,14 @@ object ScoreListGenerate {
         val acc = Numbers.floorParts(score.accuracy * 100, 2)
         val combo = "${score.maxCombo}x"
         val rank = ScoreListImages.rankImage(score.rank, assets)
-        val title2Original = if (score.beatmapset.title == score.beatmapset.titleUnicode) {
+        val title2OriginalText = if (score.beatmapset.title == score.beatmapset.titleUnicode) {
             ""
         } else {
             score.beatmapset.titleUnicode
         }
-        val title2Font = titleFont(title2Original)
-        val title2Size = if (Texts.isAscii(title2Original)) 16.0 else 14.0
-        val title2 = title2Font.cutStringTail(title2Original, title2Size, 65.0)
+        val title2Font = titleFont(title2OriginalText)
+        val title2Size = if (Texts.isAscii(title2OriginalText)) 16.0 else 14.0
+        val title2 = title2Font.cutStringTail(title2OriginalText, title2Size, 65.0)
         val title2Width = title2Font.width(title2, title2Size)
         val artistMaxWidth = 185.0 - Fonts.torus.width(" // ${score.beatmapset.creator}", 16.0) - title2Width
         val artist = Fonts.torus.cutStringTail(score.beatmapset.artist, 16.0, artistMaxWidth, true)
@@ -147,11 +147,7 @@ object ScoreListGenerate {
         val star = score.beatmap.starRating
         val starColor = Colors.getStarRatingColor(star)
         val colorLabel12 = if (star < 4.0) "#1c1719" else "#fff"
-        val level = Rankings.getOsuDXRatingStar(
-            score.statistics,
-            score.maximumStatistics,
-            GameModes.getGameMode(score.mode, 1),
-        )
+        val level = Rankings.getOsuDXRatingStar(score.statistics, score.maximumStatistics, score.mode)
 
         return CardI4Data(
             cover = cover,

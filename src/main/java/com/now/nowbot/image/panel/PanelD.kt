@@ -79,20 +79,20 @@ object PanelD {
         val user = param.user
         val mode = GameModes.getGameMode(param.mode ?: user.mode.shortName, 0, user.mode.shortName)
         var svg = Svg.removeXmlDeclaration(Templates.read("Panel_D.svg"))
-        val card = CardA1.render(user, param.historyUser, assets, param.profileCard, bannerIndex)
-        val f1 = D1NComponent.render(d1n(user, param.historyUser, mode), assets)
-        val f5 = D5Component.render(d5(user, param.bpTimes, mode), assets)
-        val f6 = D6NComponent.render(d6n(user, param.historyUser, param.bonusPp, mode), assets)
-        val f7 = D7Component.render(d7(user, mode))
+        val cardA1 = CardA1.render(user, param.historyUser, assets, param.profileCard, bannerIndex)
+        val cardF1N = D1NComponent.render(d1n(user, param.historyUser, mode), assets)
+        val cardF5 = D5Component.render(d5(user, param.bpTimes, mode), assets)
+        val cardF6N = D6NComponent.render(d6n(user, param.historyUser, param.bonusPp, mode), assets)
+        val cardF7 = D7Component.render(d7(user, mode))
 
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, card), MARK_CARD_A1)
-        svg = Svg.setText(svg, Svg.group(40.0, 330.0, f1), MARK_CARD_F1)
-        svg = Svg.setText(svg, Svg.group(980.0, 330.0, f5), MARK_CARD_F5)
-        svg = Svg.setText(svg, Svg.group(980.0, 690.0, f6), MARK_CARD_F6)
-        svg = Svg.setText(svg, f7, MARK_CARD_F7)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
+        svg = Svg.setText(svg, Svg.group(40.0, 330.0, cardF1N), MARK_CARD_F1)
+        svg = Svg.setText(svg, Svg.group(980.0, 330.0, cardF5), MARK_CARD_F5)
+        svg = Svg.setText(svg, Svg.group(980.0, 690.0, cardF6N), MARK_CARD_F6)
+        svg = Svg.setText(svg, cardF7, MARK_CARD_F7)
         svg = Svg.setText(svg, profileTitle("(Legacy) Information v3 (!ymi)", "IL", param.day), MARK_INDEX)
 
-        val banner = assets.resolveRef(param.profileBanner) ?: assets.randomBanner("default", bannerIndex)
+        val banner = assets.withFallback { assets.resolveRef(param.profileBanner) ?: assets.randomBanner("default", bannerIndex) }
         svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
         svg = Svg.setText(
             svg,

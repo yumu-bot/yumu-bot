@@ -73,7 +73,8 @@ object PanelMF {
         val panelName = MaiDraw.panelName("Maimai Find v2 (!ymmf)", "MF", requestTime)
         svg = Svg.setText(svg, panelName, MARK_INDEX)
 
-        val banner = MaiAssets(assets).randomBanner()
+        val mai = MaiAssets(assets)
+        val banner = mai.randomBanner()
         svg = Svg.setText(
             svg,
             banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },
@@ -83,7 +84,8 @@ object PanelMF {
         val cardA1 = MaiCardA1.render(user, assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
 
-        val cards = param.songs.mapIndexed { index, song ->
+        mai.prefetchCovers(param.songs.map { it.songID.toLong() })
+        val stringA4s = param.songs.mapIndexed { index, song ->
             val x = 40.0 + (index % 4) * 470.0
             val y = 330.0 + (index / 4) * 230.0
             Svg.group(x, y, CardMF.render(song, assets))
@@ -98,7 +100,7 @@ object PanelMF {
             "#fff",
             0.6,
         )
-        svg = Svg.setText(svg, page + "\n" + cards, MARK_CARD_I)
+        svg = Svg.setText(svg, page + "\n" + stringA4s, MARK_CARD_I)
         return svg
     }
 }

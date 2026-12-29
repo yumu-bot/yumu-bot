@@ -5,6 +5,7 @@ import com.github.benmanes.caffeine.cache.Caffeine
 import com.github.benmanes.caffeine.cache.Ticker
 import com.now.nowbot.config.BeatmapMirrorConfig
 import com.now.nowbot.image.draw.RemoteImageSource
+import com.now.nowbot.image.render.RenderBudget
 import com.now.nowbot.image.resource.RenderResourceMediaTypes
 import com.now.nowbot.util.JacksonUtil
 import okhttp3.HttpUrl
@@ -50,6 +51,8 @@ class SafeRemoteImageSource internal constructor(
 
     override fun read(url: String): ByteArray? = readAsset(url, useCache = true)
 
+    internal fun readCached(url: String): ByteArray? = urlPolicy.parse(url)?.let { cachedCopy(it.toString()) }
+
     override fun readAsset(url: String, useCache: Boolean): ByteArray? {
         val target = urlPolicy.parse(url) ?: return null
         return fetch(if (useCache) target.toString() else null) { load(target) }
@@ -69,7 +72,7 @@ class SafeRemoteImageSource internal constructor(
     private fun fetch(key: String?, loader: () -> ByteArray?): ByteArray? {
         if (key != null) cachedCopy(key)?.let { return it }
 
-        if (!acquirePermit()) return null
+        if (RenderBudget.assetMillis() == 0L || !acquirePermit()) return null
         try {
             if (key == null) return loader()
             cachedCopy(key)?.let { return it }
@@ -106,7 +109,7 @@ class SafeRemoteImageSource internal constructor(
     }
 
     private fun acquirePermit(): Boolean = try {
-        permits.tryAcquire(config.acquireTimeoutMillis, TimeUnit.MILLISECONDS)
+        permits.tryAcquire(minOf(config.acquireTimeoutMillis, RenderBudget.assetMillis()), TimeUnit.MILLISECONDS)
     } catch (e: InterruptedException) {
         Thread.currentThread().interrupt()
         false
@@ -114,7 +117,9 @@ class SafeRemoteImageSource internal constructor(
 
     private fun loadDiffBackground(bid: Long): ByteArray? {
         val bytes = try {
-            transport.executeDiffBackground(bid, minOf(config.callTimeoutMillis, 2_000L))?.use { response ->
+            val timeout = minOf(config.callTimeoutMillis, 2_000L, RenderBudget.assetMillis())
+            if (timeout == 0L) return null
+            transport.executeDiffBackground(bid, timeout)?.use { response ->
                 if (response.statusCode != 200) return null
                 val data = readBody(response) ?: return null
                 val type = RenderResourceMediaTypes.detect(data)
@@ -158,7 +163,7 @@ class SafeRemoteImageSource internal constructor(
         var redirects = 0
 
         while (true) {
-            val remaining = deadline - nanoTime()
+            val remaining = minOf(deadline - nanoTime(), TimeUnit.MILLISECONDS.toNanos(RenderBudget.assetMillis()))
             if (remaining <= 0L) return null
             val response = try {
                 transport.execute(current, TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1L))

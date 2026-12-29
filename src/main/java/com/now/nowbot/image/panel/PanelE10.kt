@@ -62,7 +62,7 @@ object PanelE10 {
         background: String? = null,
     ): String {
         val score = param.score
-        val backgroundUrl = assets.resolveRef(background) ?: assets.diffBackground(score, mustFull = true)
+        val backgroundUrl = assets.withFallback { assets.resolveRef(background) ?: assets.diffBackground(score, mustFull = true) }
         var svg = """
             <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1920 1080">
                 <g id="Base">

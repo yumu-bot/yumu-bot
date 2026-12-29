@@ -20,7 +20,7 @@ object PanelA7 {
     val outputFormat: ScoreListOutputFormat = ScoreListOutputFormat.DEFAULT
 
     fun toSvg(param: PanelA7Param, assets: ImageAssets): String {
-        val title = ScoreListLayout.panelName("BP Fixed (!ymbf)", "BF")
+        val panelName = ScoreListLayout.panelName("BP Fixed (!ymbf)", "BF")
         val user = param.user
         val base = CardA1.factory(user, null, assets, param.profileCard, param.bannerIndex)
         val theoretical = if (param.pp != 0.0) param.pp else user?.pp ?: 0.0
@@ -31,10 +31,10 @@ object PanelA7 {
             right3b = Numbers.jsRound(theoretical).toLong().toString(),
             right3m = "PP",
         )
-        val me = CardA1.render(meData, assets)
+        val meCardA1 = CardA1.render(meData, assets)
 
         ScoreListImages.prefetchCovers(param.scores.map { it.score.beatmapset }, assets)
-        val cards = param.scores.map { score ->
+        val cardCs = param.scores.map { score ->
             val card = ScoreListGenerate.fixedBestScore2CardC(score, score.index, score.indexAfter, assets)
             val deltaPP = Numbers.jsRound(score.fcPP - score.score.pp).toLong()
             CardC.render(
@@ -47,7 +47,7 @@ object PanelA7 {
             )
         }
         return ScoreListPanelRenderer.layout(
-            title, me, cards, ScoreListImages.banner(param.banner, assets, param.bannerIndex),
+            panelName, meCardA1, cardCs, ScoreListImages.banner(param.banner, assets, param.bannerIndex),
             page = param.page, maxPage = param.maxPage,
         )
     }

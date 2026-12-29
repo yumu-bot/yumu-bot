@@ -67,24 +67,19 @@ object E10UserCard {
 
         val top1 = user.username
         val top2 = (user.countryRank.takeIf { it > 0 }?.toString()) ?: "0"
-        val left = when {
-            user.globalRank > 0 -> user.globalRank.toString()
-            user.highestRank != null && user.highestRank!!.rank > 0 ->
-                "${user.highestRank!!.rank}^ (${com.now.nowbot.image.util.TimeFormat.difference(user.highestRank!!.updatedAt)})"
-            else -> "0"
-        }
+        val left = CardA1.rankText(user.globalRank, user.highestRank)
         val isBot = user.isBot
         val stats = user.statistics
         val level = (stats?.levelCurrent ?: 0).toInt()
         val progress = (stats?.levelProgress ?: 0).toInt()
-        val right3b = if (isBot) {
+        val rightB = if (isBot) {
             "Bot"
         } else if (user.pp > 0) {
             Numbers.jsRound(user.pp).toLong().toString()
         } else {
             ""
         }
-        val right3m = if (isBot) {
+        val rightM = if (isBot) {
             ""
         } else if (user.pp > 0) {
             "PP"
@@ -94,7 +89,11 @@ object E10UserCard {
             "AFK"
         }
         val country = user.country?.code.orEmpty().ifBlank { "CN" }
-        val background = CardA1.background(user, assets, profileCard, bannerIndex)
+        val card = profileCard ?: assets.profile(user)?.card
+        val background = assets.withFallback {
+            assets.resolveRef(card) ?: assets.resolveRef(user.coverUrl)
+                ?: if (user.coverUrl.startsWith("http")) assets.localBanner(bannerIndex) else null
+        }
         val avatar = assets.avatar(user.avatarUrl, user.userID)
         val teamUrl = user.team?.flag
 
@@ -104,7 +103,7 @@ object E10UserCard {
         )
         val top2Path = Fonts.poppinsBold.get2SizeTextPath("#", top2, 18.0, 30.0, 250.0, 120.0, "left baseline", "#fff")
         val leftPath = Fonts.poppinsBold.get2SizeTextPath("#", left, 18.0, 30.0, 25.0, 214.0, "left baseline", "#fff")
-        val rightPath = Fonts.poppinsBold.get2SizeTextPath(right3b, right3m, 72.0, 48.0, 480.0, 215.0, "right baseline", "#fff")
+        val rightPath = Fonts.poppinsBold.get2SizeTextPath(rightB, rightM, 72.0, 48.0, 480.0, 215.0, "right baseline", "#fff")
 
         svg = Svg.setTexts(svg, listOf(top1Path, top2Path, leftPath, rightPath), "<g id=\"Text\">")
         svg = Svg.setText(
@@ -134,13 +133,13 @@ object E10UserCard {
 object E10Star {
     fun render(score: LazerScore): String {
         val beatmap = score.beatmap
-        val ruleset = score.ruleset.toInt()
+        val rulesetId = score.ruleset.toInt()
         val star = beatmap.starRating
-        val name = GameModes.getDifficultyIndex(beatmap.difficultyName, star, ruleset, score.mods)
+        val name = GameModes.getDifficultyIndex(beatmap.difficultyName, star, rulesetId, score.mods)
         var svg = "<g id=\"Text_OE2\"></g>"
         val rrect = PanelDraw.rect(0.0, 0.0, 420.0, 80.0, 40.0, "#382E32", 1.0)
         val rulesetPath = Fonts.extra.textPath(
-            GameModes.getGameMode(ruleset, -1), 10.0, 64.0, 68.0,
+            GameModes.getGameMode(rulesetId, -1), 10.0, 64.0, 68.0,
             "left baseline", Colors.getStarRatingColor(star),
         )
         val starFloor = Numbers.floorParts(star, 2)
@@ -297,13 +296,18 @@ data class LabelE10SData(
     val maxStat: Double,
 )
 
+private fun LazerScore.hasFcCombo(): Boolean {
+    val mapCombo = beatmap.maxCombo ?: return false
+    return maxCombo.toDouble() / mapCombo > 0.98
+}
+
 object E10Center {
     fun render(score: LazerScore, progress: Double, assets: ImageAssets): String {
         var svg = "<g id=\"Text_OE6\"></g>"
         val mode = GameModes.getGameMode(score.ruleset.toInt(), 1)
         val stat = score.statistics
         val maxStat = score.maximumStatistics
-        val isFc = score.maxCombo.toDouble() / (score.beatmap.maxCombo ?: 0) > 0.98 && stat.miss == 0
+        val isFc = score.hasFcCombo() && stat.miss == 0
 
         val top: String
         val bottom: String
@@ -421,13 +425,13 @@ object E10Performance {
         val fullPp = full?.fullPP ?: 0.0
         val perfectPp = full?.perfectPP ?: 0.0
         val aimPp = rosu?.ppAim ?: 0.0
-        val speedPp = rosu?.ppSpeed ?: 0.0
-        val accuracyPp = rosu?.ppAccuracy ?: 0.0
-        val flashlightPp = rosu?.ppFlashlight ?: 0.0
-        val difficultyPp = rosu?.ppDifficulty ?: 0.0
+        val spdPp = rosu?.ppSpeed ?: 0.0
+        val accPp = rosu?.ppAccuracy ?: 0.0
+        val flPp = rosu?.ppFlashlight ?: 0.0
+        val diffPp = rosu?.ppDifficulty ?: 0.0
 
         val mode = GameModes.getGameMode(score.ruleset.toInt(), 1)
-        val isFc = score.maxCombo.toDouble() / (score.beatmap.maxCombo ?: 0) > 0.98 || score.fullCombo || score.perfectCombo
+        val isFc = score.hasFcCombo() || score.fullCombo || score.perfectCombo
         val isPf = score.lazerRank == "X" || score.lazerRank == "XH"
         val indexFcText: String
         val indexPpText: String
@@ -450,11 +454,11 @@ object E10Performance {
 
         when (mode) {
             "o" -> {
-                val sum = aimPp + speedPp + accuracyPp + flashlightPp
+                val sum = aimPp + spdPp + accPp + flPp
                 val aimWidth = childPpWidth(aimPp, sum, pp, referencePp)
-                val spdWidth = childPpWidth(speedPp, sum, pp, referencePp)
-                val accWidth = childPpWidth(accuracyPp, sum, pp, referencePp)
-                val flWidth = childPpWidth(flashlightPp, sum, pp, referencePp)
+                val spdWidth = childPpWidth(spdPp, sum, pp, referencePp)
+                val accWidth = childPpWidth(accPp, sum, pp, referencePp)
+                val flWidth = childPpWidth(flPp, sum, pp, referencePp)
                 svg = Svg.setText(svg, PanelDraw.rect(15.0, 125.0, aimWidth, 30.0, 15.0, "url(#grad-OE7-12)", 1.0), "<g id=\"Clip_OE7-2\" style=\"clip-path: url(#clippath-OE7-2);\">")
                 svg = Svg.setText(svg, PanelDraw.rect(15.0, 125.0, aimWidth + spdWidth, 30.0, 15.0, "url(#grad-OE7-13)", 1.0), "<g id=\"Clip_OE7-3\" style=\"clip-path: url(#clippath-OE7-3);\">")
                 svg = Svg.setText(svg, PanelDraw.rect(15.0, 125.0, aimWidth + spdWidth + accWidth, 30.0, 15.0, "url(#grad-OE7-14)", 1.0), "<g id=\"Clip_OE7-4\" style=\"clip-path: url(#clippath-OE7-4);\">")
@@ -468,9 +472,9 @@ object E10Performance {
                 svg = Svg.setTexts(svg, texts, "<g id=\"Text_OE7\">")
             }
             "t" -> {
-                val sum = difficultyPp + accuracyPp
-                val diffWidth = childPpWidth(difficultyPp, sum, pp, referencePp)
-                val accWidth = childPpWidth(accuracyPp, sum, pp, referencePp)
+                val sum = diffPp + accPp
+                val diffWidth = childPpWidth(diffPp, sum, pp, referencePp)
+                val accWidth = childPpWidth(accPp, sum, pp, referencePp)
                 svg = Svg.setText(svg, PanelDraw.rect(15.0, 125.0, diffWidth, 30.0, 15.0, "url(#grad-OE7-13)", 1.0), "<g id=\"Clip_OE7-3\" style=\"clip-path: url(#clippath-OE7-3);\">")
                 svg = Svg.setText(svg, PanelDraw.rect(15.0, 125.0, diffWidth + accWidth, 30.0, 15.0, "url(#grad-OE7-14)", 1.0), "<g id=\"Clip_OE7-4\" style=\"clip-path: url(#clippath-OE7-4);\">")
                 val texts = listOf(
@@ -646,10 +650,10 @@ object E10Title {
                 username ?: "U${owner.userID}"
             }.also { difficulty = GameModes.removeGuest(difficulty) }
         }
-        val unicode = beatmapset.aliases?.firstOrNull() ?: beatmapset.titleUnicode
+        val titleUnicode = beatmapset.aliases?.firstOrNull() ?: beatmapset.titleUnicode
         val title = Typography.beatMapTitlePath(
             Fonts.poppinsBold, Fonts.puHuiTi,
-            beatmapset.title, unicode, beatmapset.artist,
+            beatmapset.title, titleUnicode, beatmapset.artist,
             685.0, 70.0, 134.0, 60.0, 40.0, 1350.0,
         )
         val creatorText = Fonts.poppinsBold.cutStringTail(creators, 36.0, 320.0)

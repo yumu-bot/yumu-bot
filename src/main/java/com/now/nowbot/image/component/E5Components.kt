@@ -83,8 +83,8 @@ object E1Component {
         )
         val original = originalStar.legacyFloat()
         val showOriginal = original > 0 && abs(original - star) > 1e-4
-        val titleText = (if (showOriginal) "(${Numbers.floor(original, 2)}) " else "") + "Star Rating"
-        val title = Fonts.poppinsBold.textPath(titleText, 475.0, 28.0, 18.0, "right baseline", "#fff")
+        val srTitle = (if (showOriginal) "(${Numbers.floor(original, 2)}) " else "") + "Star Rating"
+        val title = Fonts.poppinsBold.textPath(srTitle, 475.0, 28.0, 18.0, "right baseline", "#fff")
 
         svg = Svg.setText(svg, starRect, MARK_STAR)
         svg = Svg.setTexts(svg, listOf(rulesetPath, texts, title), MARK_TEXT)
@@ -326,23 +326,23 @@ object E6Component {
                 if (matchStart && owner.username.isEmpty()) "U${owner.userID.takeIf { it != 0L } ?: "?"}" else owner.username
             }.also { difficulty = GameModes.removeGuest(difficulty) }
         }
-        val unicode = if (matchStart) beatmapset.titleUnicode else beatmapset.aliases?.firstOrNull() ?: beatmapset.titleUnicode
+        val titleUnicode = if (matchStart) beatmapset.titleUnicode else beatmapset.aliases?.firstOrNull() ?: beatmapset.titleUnicode
         val title = Typography.beatMapTitlePath(
             Fonts.poppinsBold, Fonts.puHuiTi,
-            beatmapset.title, unicode, beatmapset.artist,
+            beatmapset.title, titleUnicode, beatmapset.artist,
             410.0, 55.0, 98.0, 48.0, 24.0, 800.0,
         )
         val creatorText = Fonts.poppinsBold.cutStringTail(creators, 24.0, 240.0)
         val bidText = "b${beatmap.beatmapID}"
         val reserved = 2 * max(Fonts.poppinsBold.width(creatorText, 24.0), Fonts.poppinsBold.width(bidText, 24.0))
         val diffText = Fonts.poppinsBold.cutStringTail(difficulty, 30.0, 770.0 - reserved)
-        val difficultyPath = Fonts.poppinsBold.textPath(diffText, 410.0, 142.0, 30.0, "center baseline", "#fff")
+        val diff = Fonts.poppinsBold.textPath(diffText, 410.0, 142.0, 30.0, "center baseline", "#fff")
         val creatorPath = Fonts.poppinsBold.textPath(creatorText, 20.0, 142.0, 24.0, "left baseline", "#fff")
         val bidPath = Fonts.poppinsBold.textPath(bidText, 800.0, 142.0, 24.0, "right baseline", "#fff")
         val backgroundPath = background?.let { Svg.image(0.0, 0.0, 820.0, 160.0, it, 0.4) }.orEmpty()
         val rect = PanelDraw.rect(0.0, 0.0, 820.0, 160.0, 20.0, "#382e32", 1.0)
 
-        svg = Svg.setTexts(svg, listOf(title.title, title.titleUnicode, bidPath, creatorPath, difficultyPath), MARK_LABELS)
+        svg = Svg.setTexts(svg, listOf(title.title, title.titleUnicode, bidPath, creatorPath, diff), MARK_LABELS)
         svg = Svg.setText(svg, backgroundPath, MARK_BACKGROUND)
         svg = Svg.setText(svg, rect, MARK_BASE)
         return svg

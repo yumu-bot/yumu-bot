@@ -138,7 +138,7 @@ object CardI4 {
         )
         val label2Rrect = PanelDraw.rect(25.0, 102.0, label2RectWidth, 20.0, 10.0, data.colorRrect2, 1.0)
 
-        val stars = stars(data.level)
+        val starsPath = drawStars(data.level)
         val backgroundRrect = PanelDraw.linearGradientRect(
             0.0, 0.0, 350.0, 130.0, 20.0, data.colorBackgrounds,
             listOf(20, 80), listOf(0, 100), 0.4,
@@ -158,7 +158,7 @@ object CardI4 {
             append("\n<g id=\"Rank-CI4\">")
             append(image(152.0, 96.0, 56.0, 30.0, data.rank, 1.0))
             append("<g transform=\"translate(342, 54)\">")
-            append(stars)
+            append(starsPath)
             append("</g></g>")
             append("\n<g id=\"Overlay-CI4\">")
             append(label1Rrect)
@@ -186,7 +186,7 @@ object CardI4 {
         return Svg.image(x, y, width, height, href, opacity)
     }
 
-    private fun stars(level: Int): String {
+    private fun drawStars(level: Int): String {
         if (level == 0) return ""
         val color = starColor(level)
         return (0 until level).joinToString("") { index ->

@@ -1,9 +1,11 @@
 package com.now.nowbot.service
 
+import com.github.benmanes.caffeine.cache.Caffeine
 import com.now.nowbot.browser.RenderException
 import com.now.nowbot.entity.IDUser
 import com.now.nowbot.entity.UserProfileLite
 import com.now.nowbot.image.render.PanelRenderDispatcher
+import com.now.nowbot.image.render.RenderRequests
 import com.now.nowbot.mapper.UserProfileRepository
 import com.now.nowbot.model.YearSummary
 import com.now.nowbot.model.enums.OsuMode
@@ -16,15 +18,17 @@ import com.now.nowbot.util.command.REGEX_CRLF
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.time.Duration
 import java.util.IdentityHashMap
 import java.util.Optional
 import java.util.concurrent.CancellationException
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeoutException
 
 @Service("NOWBOT_IMAGE")
 class ImageService(
     private val dispatcher: PanelRenderDispatcher,
+    private val requests: RenderRequests,
     private val userProfileRepository: UserProfileRepository
 ) {
     /**
@@ -115,13 +119,13 @@ class ImageService(
         return getPanelAlpha(*sb.toString().split(REGEX_CRLF).dropLastWhile { it.isEmpty() }.toTypedArray())
     }
 
-    private inline fun dispatch(panel: String, block: () -> ByteArray): ByteArray {
+    private fun dispatch(panel: String, block: () -> ByteArray): ByteArray {
         return withRenderErrors(panel, block).also { requireContent(panel, it) }
     }
 
-    private inline fun <T> withRenderErrors(panel: String, block: () -> T): T {
+    private fun <T> withRenderErrors(panel: String, block: () -> T): T {
         return try {
-            block()
+            requests.execute(block)
         } catch (e: CancellationException) {
             throw e
         } catch (e: NetworkException) {
@@ -141,18 +145,22 @@ class ImageService(
     private fun mapRenderFailure(panel: String, error: Throwable): NetworkException.RenderModuleException {
         val causes = generateSequence(error) { it.cause }.take(6).toList()
         causes.filterIsInstance<CancellationException>().firstOrNull()?.let { throw it }
-        if (causes.any { it is InterruptedException }) Thread.currentThread().interrupt()
-        log.error("渲染模块：面板 {} 渲染失败", panel, error)
+        if (error is InterruptedException) Thread.currentThread().interrupt()
+        if (causes.any { it is RejectedExecutionException }) {
+            log.warn("渲染容量不足: panel={}", panel)
+            return NetworkException.RenderModuleException.ServiceUnavailable()
+        }
+        log.error("面板渲染失败: panel={}, cause={}", panel, causes.last().javaClass.simpleName)
+        if (causes.any { it is TimeoutException || it is InterruptedException || it is RenderException && isTimeout(it) }) {
+            return NetworkException.RenderModuleException.GatewayTimeout()
+        }
         return when (error) {
-            is TimeoutException -> NetworkException.RenderModuleException.GatewayTimeout()
-            is InterruptedException -> NetworkException.RenderModuleException.GatewayTimeout()
             is IllegalArgumentException,
             is IllegalStateException,
             is UnsupportedOperationException,
             -> NetworkException.RenderModuleException.BadRequest()
 
             is RenderException -> when {
-                causes.any(::isTimeout) -> NetworkException.RenderModuleException.GatewayTimeout()
                 error.cause is IllegalArgumentException || error.cause is IllegalStateException ->
                     NetworkException.RenderModuleException.BadRequest()
 
@@ -163,8 +171,7 @@ class ImageService(
         }
     }
 
-    private fun isTimeout(error: Throwable): Boolean {
-        if (error is TimeoutException || error is InterruptedException) return true
+    private fun isTimeout(error: RenderException): Boolean {
         val message = error.message ?: return false
         return message.contains("超时") || message.contains("timeout", ignoreCase = true)
     }
@@ -190,17 +197,20 @@ class ImageService(
     }
 
     private fun getCachedUserProfile(userId: Long): UserProfileLite? {
-        return USER_PROFILE_CACHE.computeIfAbsent(userId) { id ->
+        return USER_PROFILE_CACHE.get(userId) { id ->
             Optional.ofNullable(userProfileRepository.findTopById(id))
         }.orElse(null)
     }
 
     companion object {
         private val log: Logger = LoggerFactory.getLogger(ImageService::class.java)
-        private val USER_PROFILE_CACHE = ConcurrentHashMap<Long, Optional<UserProfileLite>>()
+        private val USER_PROFILE_CACHE = Caffeine.newBuilder()
+            .maximumSize(4096)
+            .expireAfterWrite(Duration.ofMinutes(10))
+            .build<Long, Optional<UserProfileLite>>()
 
         fun evictUserProfileCache(userId: Long) {
-            USER_PROFILE_CACHE.remove(userId)
+            USER_PROFILE_CACHE.invalidate(userId)
         }
     }
 }

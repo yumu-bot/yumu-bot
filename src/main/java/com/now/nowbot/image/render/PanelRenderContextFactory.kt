@@ -20,7 +20,7 @@ class PanelRenderContextFactory(
         return PanelRenderContext(
             renderer = renderer,
             policy = policy,
-            lease = renderResourceService.lease(),
+            lease = renderResourceService.lease(report),
             remoteImageSource = remoteImageSource,
             report = report,
             profiles = profiles,

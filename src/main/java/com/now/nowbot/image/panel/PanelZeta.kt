@@ -7,9 +7,9 @@ import com.now.nowbot.image.color.ColorWasm
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
-import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.draw.Templates
 import com.now.nowbot.image.draw.avatar
+import com.now.nowbot.image.render.RenderOutputPolicy
 import com.now.nowbot.image.render.SvgDocument
 import com.now.nowbot.image.resource.RenderResourceLease
 import com.now.nowbot.image.svg.Svg
@@ -28,13 +28,13 @@ object PanelZeta {
     ): String {
         val assets = assets(lease, remote)
         val avatar = assets.avatar(user.avatarUrl)
-            ?: throw IllegalStateException("缺少 Zeta 头像素材: ${user.avatarUrl}")
-        val bannerBytes = bannerBytes(user, assets, remote)
+            ?: throw IllegalStateException("缺少 Zeta 头像素材")
+        val bannerData = bannerBytes(user, assets, remote)
         return toSvg(
             name = user.username,
             avatarUrl = avatar,
-            bannerUrl = lease.registerImage(bannerBytes).url,
-            color = ColorWasm.topHex(bannerBytes, 5),
+            bannerUrl = lease.registerImage(bannerData).url,
+            color = ColorWasm.topHex(bannerData, 5),
         )
     }
 
@@ -57,8 +57,9 @@ object PanelZeta {
         lease: RenderResourceLease,
         remote: RemoteImageSource?,
         htmlRenderer: HtmlRenderer,
-        outputFormat: ScreenshotType = ScreenshotType.JPEG,
+        policy: RenderOutputPolicy,
     ): ByteArray {
+        val outputFormat = policy.defaultFormat
         val svg = toSvg(user, lease, remote)
         val font = lease.register(fontBytes(), "font/ttf").url
         val style = "<style>@font-face{font-family:'$FONT_FAMILY';src:url('${Svg.escape(font)}') format('truetype');" +
@@ -69,14 +70,16 @@ object PanelZeta {
                 width = WIDTH,
                 height = HEIGHT,
                 format = outputFormat,
-                jpegQuality = 90,
+                jpegQuality = policy.qualityFor(outputFormat),
                 allowedResourceUrls = lease.resourceUrls(),
+                resourceLease = lease,
+                timeoutMillis = policy.svgScreenshotTimeoutMillis,
             ),
         )
     }
 
     private fun assets(lease: RenderResourceLease, remote: RemoteImageSource?): ImageAssets =
-        ImageAssets(RenderAssetRegistry { bytes -> lease.registerImage(bytes).url }, remote, report = RenderReport())
+        ImageAssets(RenderAssetRegistry { bytes -> lease.registerImage(bytes).url }, remote, report = lease.report)
 
     private fun bannerBytes(user: OsuUser, assets: ImageAssets, remote: RemoteImageSource?): ByteArray {
         val url = user.coverUrl.trim()
@@ -85,7 +88,7 @@ object PanelZeta {
             remote?.read(url)?.let { return it }
         }
         return assets.readLocal("beatmap-DLfailBG.webp")
-            ?: throw IllegalStateException("缺少 Zeta 背景素材: ${user.coverUrl}")
+            ?: throw IllegalStateException("缺少 Zeta 背景素材")
     }
 
     private fun fontBytes(): ByteArray =

@@ -69,19 +69,26 @@ object CardI3 {
 """
 
     fun render(data: CardI3Data): String {
-        val titleFont = if (Texts.isAscii(data.title)) Fonts.torus else Fonts.puHuiTi
-        val title2Font = if (Texts.isAscii(data.title2)) Fonts.torus else Fonts.puHuiTi
-        val left1Font = if (Texts.isAscii(data.left1)) Fonts.torus else Fonts.puHuiTi
-        val left2Font = if (Texts.isAscii(data.left2)) Fonts.torus else Fonts.puHuiTi
-        val left3Font = if (Texts.isAscii(data.left3)) Fonts.torus else Fonts.puHuiTi
-        val left4Font = if (Texts.isAscii(data.left4)) Fonts.torus else Fonts.puHuiTi
+        val isTitleAscii = Texts.isAscii(data.title)
+        val isTitle2Ascii = Texts.isAscii(data.title2)
+        val isLeft1Ascii = Texts.isAscii(data.left1)
+        val isLeft2Ascii = Texts.isAscii(data.left2)
+        val isLeft3Ascii = Texts.isAscii(data.left3)
+        val isLeft4Ascii = Texts.isAscii(data.left4)
 
-        val titleSize = if (Texts.isAscii(data.title)) 22.0 else 20.0
-        val title2Size = if (Texts.isAscii(data.title2)) 16.0 else 14.0
-        val left1Size = if (Texts.isAscii(data.left1)) 16.0 else 14.0
-        val left2Size = if (Texts.isAscii(data.left2)) 16.0 else 14.0
-        val left3Size = if (Texts.isAscii(data.left3)) 24.0 else 22.0
-        val left4Size = if (Texts.isAscii(data.left4)) 16.0 else 14.0
+        val titleFont = if (isTitleAscii) Fonts.torus else Fonts.puHuiTi
+        val title2Font = if (isTitle2Ascii) Fonts.torus else Fonts.puHuiTi
+        val left1Font = if (isLeft1Ascii) Fonts.torus else Fonts.puHuiTi
+        val left2Font = if (isLeft2Ascii) Fonts.torus else Fonts.puHuiTi
+        val left3Font = if (isLeft3Ascii) Fonts.torus else Fonts.puHuiTi
+        val left4Font = if (isLeft4Ascii) Fonts.torus else Fonts.puHuiTi
+
+        val titleSize = if (isTitleAscii) 22.0 else 20.0
+        val title2Size = if (isTitle2Ascii) 16.0 else 14.0
+        val left1Size = if (isLeft1Ascii) 16.0 else 14.0
+        val left2Size = if (isLeft2Ascii) 16.0 else 14.0
+        val left3Size = if (isLeft3Ascii) 24.0 else 22.0
+        val left4Size = if (isLeft4Ascii) 16.0 else 14.0
 
         var title2Width = title2Font.width(data.title2, title2Size)
         var left1Width = min(left1Font.width(data.left1, titleSize), 181.0 - title2Width)

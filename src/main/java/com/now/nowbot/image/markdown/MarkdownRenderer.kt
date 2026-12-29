@@ -7,9 +7,7 @@ import com.now.nowbot.browser.ViewportFit
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
-import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.resource.RenderResourceService
-import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.nio.file.Files
 import java.nio.file.Path
@@ -26,8 +24,6 @@ class MarkdownRenderer(
     private val resourceService: RenderResourceService,
     private val remoteImages: RemoteImageSource,
 ) {
-    private val log = LoggerFactory.getLogger(MarkdownRenderer::class.java)
-
     fun render(
         markdown: String,
         width: Int = 1840,
@@ -37,9 +33,8 @@ class MarkdownRenderer(
         val root = controlledRoot(assetRoot)
         val renderWidth = dimension(width, 1080)
         val renderHeight = dimension(height, 3840)
-        val lease = resourceService.lease()
-        try {
-            val report = RenderReport()
+        resourceService.lease().use { lease ->
+            val report = lease.report
             val registry = RenderAssetRegistry { bytes -> lease.registerImage(bytes).url }
             val assets = ImageAssets(
                 registry,
@@ -53,19 +48,15 @@ class MarkdownRenderer(
                 rootPath = ImageAssets.defaultRoot(),
                 report = report,
             )
-            val rewritten = MarkdownImageRewriter.rewrite(
-                markdown,
-                MarkdownAssetResolver(
-                    remote = { assets.remote(it) },
-                    local = { assets.local(it) },
-                    fallbackImage = {
-                        assets.local("card-default.webp")
-                            ?: fallbackAssets.local("card-default.webp")
-                    },
-                ),
+            val resolver = MarkdownAssetResolver(
+                remote = { assets.remote(it) },
+                local = { assets.local(it) },
+                fallbackImage = {
+                    assets.local("card-default.webp") ?: fallbackAssets.local("card-default.webp")
+                },
             )
-            if (report.missing.isNotEmpty()) {
-                log.warn("Markdown 素材缺失: {} 项", report.missing.size)
+            val rewritten = MarkdownImageRewriter.rewrite(markdown) { source ->
+                assets.withFallback { resolver.resolve(source) }
             }
             val html = MarkdownHtml.build(rewritten) { name ->
                 lease.register(MarkdownAssets.font(name), "font/ttf").url
@@ -78,17 +69,14 @@ class MarkdownRenderer(
                     viewportFit = ViewportFit.BODY,
                     format = ScreenshotType.PNG,
                     allowedResourceUrls = lease.resourceUrls(),
+                    resourceLease = lease,
                 ),
             )
             val size = MarkdownPng.size(png)
             require(size.width in 1..MAX_DIMENSION && size.height in 1..MAX_DIMENSION) {
                 "Markdown 截图尺寸超出限制: ${size.width}x${size.height}"
             }
-            lease.releaseNow()
             return MarkdownRenderResult(png, size.width, size.height)
-        } catch (t: Throwable) {
-            lease.close()
-            throw t
         }
     }
 

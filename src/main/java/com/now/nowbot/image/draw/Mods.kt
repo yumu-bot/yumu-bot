@@ -336,14 +336,18 @@ object Mods {
                 }
                 else -> ModAdditional("-1", "/6")
             }
-            matches(acronym, "DA") -> when {
-                isTrue("extended_limits") -> ModAdditional("DA+", "")
-                number("scroll_speed") != null -> {
-                    val value = Numbers.floorParts(number("scroll_speed"), 1, -2)
-                    ModAdditional("v" + value.integer, value.decimal + "x")
+            matches(acronym, "DA") -> {
+                if (isTrue("extended_limits")) return ModAdditional("DA+", "")
+                val scrollSpeed = setting(settings, "scroll_speed")
+                when {
+                    Numbers.isNumber(scrollSpeed) -> {
+                        val speed = if (scrollSpeed is Float) scrollSpeed.toString().toDouble() else scrollSpeed
+                        val value = Numbers.floorParts(speed, 1, -2)
+                        ModAdditional("v" + value.integer, value.decimal + "x")
+                    }
+                    isTrue("hard_rock_offsets") -> ModAdditional("HR", "")
+                    else -> ModAdditional("DA", "")
                 }
-                isTrue("hard_rock_offsets") -> ModAdditional("HR", "")
-                else -> ModAdditional("DA", "")
             }
             else -> ModAdditional(acronym, "")
         }

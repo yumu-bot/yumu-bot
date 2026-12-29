@@ -26,7 +26,7 @@ object PanelA1 {
             panelName = PanelBatchSupport.panelName("Friends (!ymf)", "F"),
             header = CardA1.render(param.me, null, assets, param.profile?.card, param.bannerIndex),
             cards = param.friends.map { UserListCards.micro(it, param.sortType, true, assets) },
-            banner = assets.resolveRef(param.profile?.banner) ?: assets.randomBanner(index = param.bannerIndex),
+            banner = assets.withFallback { assets.resolveRef(param.profile?.banner) ?: assets.randomBanner(index = param.bannerIndex) },
             assets = assets,
         )
     }
@@ -52,12 +52,12 @@ object PanelA1 {
                 card.background?.let { put(it, !it.startsWith("https://q1.qlogo.cn/")) }
             }
         })
-        val bodies = cards.mapIndexed { index, data ->
-            val background = assets.resolveRef(data.background) ?: assets.localBanner()
-            val card = CardA1.render(data.copy(background = background), assets)
-            Svg.group(40.0 + 470.0 * (index % 4), 330.0 + 250.0 * (index / 4), card)
+        val stringA1s = cards.mapIndexed { index, data ->
+            val background = assets.withFallback { assets.resolveRef(data.background) ?: assets.localBanner() }
+            val cardA1 = CardA1.render(data.copy(background = background), assets)
+            Svg.group(40.0 + 470.0 * (index % 4), 330.0 + 250.0 * (index / 4), cardA1)
         }
-        svg = Svg.setText(svg, bodies.joinToString("\n"), MARK_FRIEND)
+        svg = Svg.setText(svg, stringA1s.joinToString("\n"), MARK_FRIEND)
         svg = PanelBatchSupport.applyHeights(svg, panelHeight, panelHeight - 290.0)
         svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
         return svg

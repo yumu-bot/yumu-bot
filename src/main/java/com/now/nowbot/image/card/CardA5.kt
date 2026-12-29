@@ -20,16 +20,16 @@ object CardA5 {
         val labelCount = beatmapset.beatmaps.orEmpty().size
         if (labelCount <= 6) {
             val labelWidth = if (labelCount == 0) 0.0 else (1360.0 / labelCount) - 10.0
-            val m1 = beatmapset.beatmaps.orEmpty().map { labelM1(it, labelWidth, false, assets) }
-            val m2 = beatmapset.beatmaps.orEmpty().map { labelM2(beatmapset.creatorID, it.mapperID, assets) }
-            val m3 = beatmapset.beatmaps.orEmpty().map { searchDiff2LabelM3(it, assets) }
-            val strings = mutableListOf<String>()
+            val labelM1s = beatmapset.beatmaps.orEmpty().map { labelM1(it, labelWidth, false, assets) }
+            val labelM2s = beatmapset.beatmaps.orEmpty().map { labelM2(beatmapset.creatorID, it.mapperID, assets) }
+            val paramM3s = beatmapset.beatmaps.orEmpty().map { searchDiff2LabelM3(it, assets) }
+            val stringMs = mutableListOf<String>()
             for (i in 0 until labelCount) {
-                strings += Svg.group(10.0 + (labelWidth + 10.0) * i, 150.0, m1[i])
-                strings += Svg.group(10.0 + (labelWidth + 10.0) * i + labelWidth / 2 - 50.0, 10.0, labelM2Svg(m2[i]))
-                strings += Svg.group(10.0 + (labelWidth + 10.0) * i + labelWidth / 2 + 5.0, 120.0, labelM3Svg(m3[i]))
+                stringMs += Svg.group(10.0 + (labelWidth + 10.0) * i, 150.0, labelM1s[i])
+                stringMs += Svg.group(10.0 + (labelWidth + 10.0) * i + labelWidth / 2 - 50.0, 10.0, labelM2Svg(labelM2s[i]))
+                stringMs += Svg.group(10.0 + (labelWidth + 10.0) * i + labelWidth / 2 + 5.0, 120.0, labelM3Svg(paramM3s[i]))
             }
-            svg = Svg.setText(svg, strings.joinToString("\n"), MARK_LABEL)
+            svg = Svg.setText(svg, stringMs.joinToString("\n"), MARK_LABEL)
         } else if (labelCount <= 18) {
             val slotCount = floor((labelCount - 7) / 2.0).toInt() + 1
             val normalCount = 6 - slotCount
@@ -43,39 +43,39 @@ object CardA5 {
             val cn = beatmaps.slice(0 until (compactCount - remain).coerceAtLeast(0))
             val cr = beatmaps.slice((compactCount - remain).coerceAtLeast(0) until compactCount.coerceAtMost(beatmaps.size))
             val nm = beatmaps.drop(compactCount.coerceAtMost(beatmaps.size))
-            val m1c = cn.map { labelM1(it, labelWidth, true, assets) }
-            val m1r = cr.map { labelM1(it, remainWidth, true, assets) }
-            val m1s = nm.map { labelM1(it, labelWidth, false, assets) }
-            val m2s = nm.map { labelM2(beatmapset.creatorID, it.mapperID, assets) }
-            val m3s = nm.map { searchDiff2LabelM3(it, assets) }
-            val strings = mutableListOf<String>()
+            val labelM1c = cn.map { labelM1(it, labelWidth, true, assets) }
+            val labelM1r = cr.map { labelM1(it, remainWidth, true, assets) }
+            val labelM1s = nm.map { labelM1(it, labelWidth, false, assets) }
+            val labelM2s = nm.map { labelM2(beatmapset.creatorID, it.mapperID, assets) }
+            val paramM3s = nm.map { searchDiff2LabelM3(it, assets) }
+            val stringMs = mutableListOf<String>()
             for (ly in 0 until compactY) {
                 for (lx in 0 until compactX) {
-                    strings += Svg.group(10.0 + (labelWidth + 10.0) * lx, 150.0 - 60.0 * ly, m1c[lx + ly * compactX])
+                    stringMs += Svg.group(10.0 + (labelWidth + 10.0) * lx, 150.0 - 60.0 * ly, labelM1c[lx + ly * compactX])
                 }
             }
             for (mx in 0 until remain) {
-                strings += Svg.group(10.0 + (remainWidth + 10.0) * mx, 150.0 - 60.0 * compactY, m1r[mx])
+                stringMs += Svg.group(10.0 + (remainWidth + 10.0) * mx, 150.0 - 60.0 * compactY, labelM1r[mx])
             }
             for (n in 0 until normalCount) {
                 val nx = n + slotCount
-                strings += Svg.group(10.0 + (labelWidth + 10.0) * nx, 150.0, m1s[n])
-                strings += Svg.group(10.0 + (labelWidth + 10.0) * nx + labelWidth / 2 - 50.0, 10.0, labelM2Svg(m2s[n]))
-                strings += Svg.group(10.0 + (labelWidth + 10.0) * nx + labelWidth / 2 + 5.0, 120.0, labelM3Svg(m3s[n]))
+                stringMs += Svg.group(10.0 + (labelWidth + 10.0) * nx, 150.0, labelM1s[n])
+                stringMs += Svg.group(10.0 + (labelWidth + 10.0) * nx + labelWidth / 2 - 50.0, 10.0, labelM2Svg(labelM2s[n]))
+                stringMs += Svg.group(10.0 + (labelWidth + 10.0) * nx + labelWidth / 2 + 5.0, 120.0, labelM3Svg(paramM3s[n]))
             }
-            svg = Svg.setText(svg, strings.joinToString("\n"), MARK_LABEL)
+            svg = Svg.setText(svg, stringMs.joinToString("\n"), MARK_LABEL)
             svg = Svg.setText(svg, Fonts.torus.textPath("Total: ${labelCount}x", 20.0, 21.0, 18.0, "left baseline", "#fff"), MARK_TEXT)
         } else {
             val labelWidth = 650.0 / 3.0
-            val m1c = beatmapset.beatmaps.orEmpty().take(18).map { labelM1(it, labelWidth, true, assets, it.user?.avatarUrl) }
-            val strings = mutableListOf<String>()
+            val labelM1c = beatmapset.beatmaps.orEmpty().take(18).map { labelM1(it, labelWidth, true, assets, it.user?.avatarUrl) }
+            val stringMs = mutableListOf<String>()
             for (ly in 0 until 3) {
                 for (lx in 0 until 6) {
                     val index = lx + ly * 3
-                    if (index < m1c.size) strings += Svg.group(10.0 + (labelWidth + 10.0) * lx, 150.0 - 60.0 * ly, m1c[index])
+                    if (index < labelM1c.size) stringMs += Svg.group(10.0 + (labelWidth + 10.0) * lx, 150.0 - 60.0 * ly, labelM1c[index])
                 }
             }
-            svg = Svg.setText(svg, strings.joinToString("\n"), MARK_LABEL)
+            svg = Svg.setText(svg, stringMs.joinToString("\n"), MARK_LABEL)
             svg = Svg.setText(svg, Fonts.torus.textPath("Diffs: ${labelCount}x", 20.0, 20.0, 18.0, "left baseline", "#fff"), MARK_TEXT)
         }
         val background = assets.mapBackground(beatmapset, "list@2x")

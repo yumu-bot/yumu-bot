@@ -67,12 +67,12 @@ internal object D3Components {
     }
 
     fun bests(cards: List<String>, bestPp: Double, bonusPp: Double, hue: Int, assets: ImageAssets): String {
-        val body = cards.mapIndexed { index, card -> Svg.group(10.0 + (index % 3) * 160.0, 35.0 + (index / 3) * 130.0, card) }.joinToString("")
+        val stringD2s = cards.mapIndexed { index, card -> Svg.group(10.0 + (index % 3) * 160.0, 35.0 + (index / 3) * 130.0, card) }.joinToString("")
         val ppText = Fonts.poppinsBold.textPath("${Numbers.jsRound(bestPp).toLong()} PP [${Numbers.round(bonusPp, 3)} Bonus PP]", 480.0, 25.0, 18.0, "right baseline", "#aaa")
         val title = Fonts.poppinsBold.textPath("Bests", 45.0, 25.0, 18.0, "left baseline", "#fff")
         val rrect = PanelDraw.rect(0.0, 0.0, 490.0, 295.0, 20.0, PanelColor.middle(hue))
         val icon = assets.local("Icons/thumbs-up.png")?.let { Svg.image(10.0, 4.0, 30.0, 30.0, it) }
-        return Svg.setTexts("<g></g>", listOf(ppText, body, title, icon, rrect), "<g>")
+        return Svg.setTexts("<g></g>", listOf(ppText, stringD2s, title, icon, rrect), "<g>")
     }
 
     fun rankCounts(counts: List<Int>, topPercent: Double, hue: Int, assets: ImageAssets): String {

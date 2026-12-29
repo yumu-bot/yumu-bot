@@ -54,7 +54,7 @@ object MaiMV {
 
         val rank = score?.rank.orEmpty()
         val rankBackground = mai.rankBackground(rank)
-        val cover = mai.cover(progress.songID.toLong())
+        val songCover = mai.cover(progress.songID.toLong())
         val overlay = requiredOverlay(progress.required, rank, score?.combo.orEmpty(), mai)
         val completedOpacity = if (progress.completed) 0.2 else 1.0
 
@@ -65,7 +65,7 @@ object MaiMV {
             append("</defs>")
             append("<g id=\"Base-CV\"><rect width=\"135\" height=\"126\" rx=\"10\" ry=\"10\" style=\"fill: #382E32;\"/></g>")
             append("<g id=\"Background-CV\"><g style=\"clip-path: url(#clippath-CV-1);\">")
-            append(Svg.image(0.0, -5.0, 135.0, 135.0, cover.orEmpty(), completedOpacity))
+            append(Svg.image(0.0, -5.0, 135.0, 135.0, songCover.orEmpty(), completedOpacity))
             append("</g></g>")
             append("<g id=\"Rank-CV\"><rect x=\"-5\" y=\"111\" width=\"145\" height=\"20\" rx=\"10\" ry=\"10\" style=\"fill: #46393f;\"/>")
             append("<g style=\"clip-path: url(#clippath-CV-2);\">")
@@ -100,14 +100,14 @@ object MaiMV {
             108.0, 20.0 + 85.0 - percentValue * 85.0, 10.0, percentValue * 85.0, 5.0,
             percentColors, listOf(50, 50), listOf(100, 0), 1.0,
         )
-        val background = PanelDraw.linearGradientRect(
+        val backgroundRrect = PanelDraw.linearGradientRect(
             10.0, 10.0, 115.0, 106.0, 10.0, levelColor(group.star),
             listOf(100, 0), listOf(80, 20), 0.8,
         )
         return buildString {
             append("<g id=\"Base-LV\"><rect x=\"10\" y=\"10\" width=\"115\" height=\"106\" rx=\"10\" ry=\"10\" style=\"fill: #46393F;\"/></g>")
             append("<g id=\"Background-LV\">")
-            append(background)
+            append(backgroundRrect)
             append("<rect x=\"108\" y=\"20\" width=\"10\" height=\"85\" rx=\"5\" ry=\"5\" style=\"fill: #54454C;\"/></g>")
             append("<g id=\"Text-LV\">")
             append(percentRrect)

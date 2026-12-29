@@ -21,18 +21,18 @@ object PanelA15 {
 
     fun toSvg(param: PanelA15Param, assets: ImageAssets): String {
         val requestTime = "scores count: ${param.scores.size} // request time: ${TimeFormat.nowTimestamp()}"
-        val title = ScoreListLayout.panelName("Top plays (!ymtp)", "TP", requestTime)
-        val me = CardA1.render(null, null, assets)
+        val panelName = ScoreListLayout.panelName("Top plays (!ymtp)", "TP", requestTime)
+        val meCardA1 = CardA1.render(null, null, assets)
         ScoreListImages.prefetchAvatars(param.scores.map { it.user }, assets)
         ScoreListImages.prefetchCovers(param.scores.map { it.beatmapset }, assets)
-        val cards = param.scores.mapIndexed { index, score ->
+        val cardCs = param.scores.mapIndexed { index, score ->
             CardC.render(
                 ScoreListGenerate.topScore2CardC(score, param.firstScoreRank + index, assets),
                 assets,
             )
         }
         return ScoreListPanelRenderer.layout(
-            title, me, cards, ScoreListImages.banner(param.banner, assets, param.bannerIndex),
+            panelName, meCardA1, cardCs, ScoreListImages.banner(param.banner, assets, param.bannerIndex),
             page = param.page, maxPage = param.maxPage,
         )
     }

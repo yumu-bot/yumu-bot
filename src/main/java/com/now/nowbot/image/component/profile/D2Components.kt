@@ -50,12 +50,12 @@ object D2Components {
 
     fun bests(cards: List<String>, hue: Int): String {
         var svg = "<g id=\"Component_D2\"></g>"
-        val body = cards.mapIndexed { index, card ->
+        val stringD2s = cards.mapIndexed { index, card ->
             Svg.group(10.0 + (index % 3) * 160.0, 40.0 + (index / 3) * 130.0, card)
         }.joinToString("")
         val title = Fonts.poppinsBold.textPath("Bests", 15.0, 27.0, 18.0, "left baseline", "#fff")
         val rrect = PanelDraw.rect(0.0, 0.0, 490.0, 300.0, 20.0, PanelColor.middle(hue))
-        svg = Svg.setTexts(svg, listOf(body, title, rrect), "<g id=\"Component_D2\">")
+        svg = Svg.setTexts(svg, listOf(stringD2s, title, rrect), "<g id=\"Component_D2\">")
         return svg
     }
 

@@ -119,7 +119,7 @@ object CardC2 {
     fun fromBadge(badge: OsuUser.UserBadge, index: Int, assets: ImageAssets): CardC2Data {
         val title = badge.description
         val image = badgeImage(badge).takeIf { it.isNotEmpty() }?.let {
-            assets.resolveRef(it) ?: assets.local("beatmap-DLfailBG.webp")
+            assets.withFallback { assets.resolveRef(it) ?: assets.local("beatmap-DLfailBG.webp") }
         }
 
         val titleCut = Fonts.torus.cutStringTail(title, 36.0, 610.0, false)

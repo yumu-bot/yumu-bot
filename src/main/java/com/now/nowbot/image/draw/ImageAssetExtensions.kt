@@ -8,10 +8,6 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.concurrent.ThreadLocalRandom
 
-fun ImageAssets.localSvgText(name: String): String? {
-    return readLocal(name)?.toString(Charsets.UTF_8)
-}
-
 fun ImageAssets.randomBanner(
     type: String = "default",
     index: Int? = null,
@@ -19,14 +15,14 @@ fun ImageAssets.randomBanner(
     random: () -> Double = { ThreadLocalRandom.current().nextDouble() },
 ): String? {
     if (today == BANNER_SPECIAL_DATE) {
-        return local("Banner/a4.webp") ?: local("card-default.webp")
+        return withFallback { local("Banner/a4.webp") ?: local("card-default.webp") }
     }
 
     val maimai = type == "maimai"
     val max = if (maimai) MAIMAI_BANNER_TOTAL else DEFAULT_BANNER_TOTAL
     val resolved = index?.takeIf { it != 0 } ?: weightedRandom(max, random)
     val prefix = if (maimai) "d" else "b"
-    return local("Banner/$prefix$resolved.webp") ?: local("card-default.webp")
+    return withFallback { local("Banner/$prefix$resolved.webp") ?: local("card-default.webp") }
 }
 
 internal fun avatarRef(avatarUrl: String?, userId: Long?): String? {
@@ -37,12 +33,12 @@ internal fun avatarRef(avatarUrl: String?, userId: Long?): String? {
 
 fun ImageAssets.avatar(avatarUrl: String?, userId: Long? = null): String? {
     val ref = avatarRef(avatarUrl, userId) ?: return local("avatar-guest.png")
-    return resolveRef(ref, useCache = VERSION_QUERY.containsMatchIn(ref)) ?: local("avatar-guest.png")
+    return withFallback { resolveRef(ref, useCache = VERSION_QUERY.containsMatchIn(ref)) ?: local("avatar-guest.png") }
 }
 
 fun ImageAssets.diffBackground(score: LazerScore, mustFull: Boolean = false): String? {
     val bid = score.beatmap.beatmapID.takeIf { it > 0 } ?: score.beatmapID
-    return diffBackground(bid) ?: mapBackground(score, if (mustFull) "fullsize" else "cover")
+    return withFallback { diffBackground(bid) ?: mapBackground(score, if (mustFull) "fullsize" else "cover") }
 }
 
 fun ImageAssets.mapBackground(beatmap: Beatmap?, coverType: String = "cover"): String? {
@@ -68,7 +64,7 @@ private fun ImageAssets.resolveMapBackground(
     coverType: String,
 ): String? {
     val (url, useCache) = mapBackgroundRequest(set, coverType, fallbackId)
-    return remote(url, useCache) ?: local("card-default.webp")
+    return withFallback { remote(url, useCache) ?: local("card-default.webp") }
 }
 
 internal fun mapBackgroundRequest(set: Beatmapset?, coverType: String, fallbackId: Long = 0L): Pair<String, Boolean> {

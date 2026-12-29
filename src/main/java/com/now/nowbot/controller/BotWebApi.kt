@@ -5,6 +5,7 @@ import ch.qos.logback.classic.LoggerContext
 import com.now.nowbot.aop.DiscordParam
 import com.now.nowbot.dao.OsuUserInfoDao
 import com.now.nowbot.dao.PPMinusDao
+import com.now.nowbot.image.resource.RenderResourceMediaTypes
 import com.now.nowbot.model.beatmapParse.OsuFile
 import com.now.nowbot.model.enums.IDType
 import com.now.nowbot.model.enums.LeaderBoardType
@@ -32,7 +33,6 @@ import com.now.nowbot.throwable.botRuntimeException.*
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.AsyncMethodExecutor
 import com.now.nowbot.util.BeatmapUtil
-import com.now.nowbot.util.DataUtil.getImageExtension
 import com.now.nowbot.util.DataUtil.parseRange2Limit
 import com.now.nowbot.util.DataUtil.parseRange2Offset
 import com.now.nowbot.util.JacksonUtil
@@ -288,12 +288,7 @@ import kotlin.time.Duration.Companion.days
 
         val image = imageService.getPanel(body, "H")
 
-        val extension = image.getImageExtension()
-        return ResponseEntity(
-            image, getImageHeader(
-                "${mapPool.name}-pool$extension", image.size
-            ), HttpStatus.OK
-        )
+        return imageResponse("${mapPool.name}-pool", image)
     }
 
     enum class ScoreType {
@@ -355,8 +350,7 @@ import kotlin.time.Duration.Companion.days
                         ), "A4"
                     )
 
-                    val extension = data.getImageExtension()
-                    suffix = "-bps$extension"
+                    suffix = "-bps"
                 } else {
                     try {
                         val e5Param = ScorePRService.getE5Param(
@@ -369,8 +363,7 @@ import kotlin.time.Duration.Companion.days
                         )
                     }
 
-                    val extension = data.getImageExtension()
-                    suffix = "-bp$extension"
+                    suffix = "-bp"
                 }
             }
 
@@ -394,9 +387,7 @@ import kotlin.time.Duration.Companion.days
                         ), "A5"
                     )
 
-                    val extension = data.getImageExtension()
-
-                    suffix = "-passes$extension"
+                    suffix = "-passes"
                 } else {
                     try {
                         val e5Param = ScorePRService.getE5Param(
@@ -408,8 +399,7 @@ import kotlin.time.Duration.Companion.days
                         )
                     }
 
-                    val extension = data.getImageExtension()
-                    suffix = "-pass$extension"
+                    suffix = "-pass"
                 }
             }
 
@@ -433,9 +423,7 @@ import kotlin.time.Duration.Companion.days
                         ), "A5"
                     )
 
-                    val extension = data.getImageExtension()
-
-                    suffix = "-recents$extension"
+                    suffix = "-recents"
                 } else {
                     try {
                         val e5Param = ScorePRService.getE5Param(
@@ -447,8 +435,7 @@ import kotlin.time.Duration.Companion.days
                         )
                     }
 
-                    val extension = data.getImageExtension()
-                    suffix = "-recent$extension"
+                    suffix = "-recent"
                 }
             }
 
@@ -463,8 +450,7 @@ import kotlin.time.Duration.Companion.days
 
                 data = imageService.getPanelGamma(score)
 
-                val extension = data.getImageExtension()
-                suffix = "-pass_card$extension"
+                suffix = "-pass_card"
             }
 
             ScoreType.RecentCard -> {
@@ -478,8 +464,7 @@ import kotlin.time.Duration.Companion.days
 
                 data = imageService.getPanelGamma(score)
 
-                val extension = data.getImageExtension()
-                suffix = "-recent_card$extension"
+                suffix = "-recent_card"
             }
 
             else -> { // 时间计算
@@ -504,12 +489,11 @@ import kotlin.time.Duration.Companion.days
                     ), "A4"
                 )
 
-                val extension = data.getImageExtension()
-                suffix = "-todaybp$extension"
+                suffix = "-todaybp"
             }
         }
 
-        return ResponseEntity(data, getImageHeader(name + suffix, data.size), HttpStatus.OK)
+        return imageResponse(name + suffix, data)
     }
 
     /**
@@ -918,13 +902,7 @@ import kotlin.time.Duration.Companion.days
 
         val image = imageService.getPanel(param.toMap(), "D3")
 
-        val extension = image.getImageExtension()
-
-        return ResponseEntity(
-            image, getImageHeader(
-                "${user.userID}-info$extension", image.size
-            ), HttpStatus.OK
-        )
+        return imageResponse("${user.userID}-info", image)
     }
 
     /**
@@ -1269,20 +1247,22 @@ import kotlin.time.Duration.Companion.days
     companion object {
         private val log: Logger = LoggerFactory.getLogger(BotWebApi::class.java)
 
-        private fun getImageHeader(name: String, length: Int): HttpHeaders {
-            return getImageHeader(name, length.toLong())
+        private fun imageResponse(name: String, image: ByteArray): ResponseEntity<ByteArray> {
+            val type = RenderResourceMediaTypes.detect(image) ?: throw NetworkException.RenderModuleException.InternalServerError()
+            val extension = when (type.subtype) {
+                "jpeg" -> "jpg"
+                "png", "webp" -> type.subtype
+                else -> throw NetworkException.RenderModuleException.InternalServerError()
+            }
+            val headers = HttpHeaders()
+            headers.contentDisposition = ContentDisposition.inline().filename("$name.$extension").build()
+            headers.contentLength = image.size.toLong()
+            headers.contentType = type
+            return ResponseEntity(image, headers, HttpStatus.OK)
         }
 
         private fun getByteHeader(name: String, length: Int): HttpHeaders {
             return getByteHeader(name, length.toLong())
-        }
-
-        private fun getImageHeader(name: String, length: Long): HttpHeaders {
-            val headers = HttpHeaders()
-            headers.contentDisposition = ContentDisposition.inline().filename(name).build()
-            headers.contentLength = length
-            headers.contentType = MediaType.IMAGE_JPEG
-            return headers
         }
 
         private fun getByteHeader(name: String, length: Long): HttpHeaders {
@@ -1305,13 +1285,7 @@ import kotlin.time.Duration.Companion.days
             },
         ): ResponseEntity<ByteArray> {
             try {
-                val image = getImageFn()
-
-                val extension = image.getImageExtension()
-
-                return ResponseEntity(
-                    image, getImageHeader("${identifier}-${name}$extension", image.size), HttpStatus.OK
-                )
+                return imageResponse("${identifier}-${name}", getImageFn())
             } catch (e: RuntimeException) {
                 log.error("${chinese}：运行时异常", e.message)
                 throw e
@@ -1323,4 +1297,3 @@ import kotlin.time.Duration.Companion.days
 
     }
 }
-

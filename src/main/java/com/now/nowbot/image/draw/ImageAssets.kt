@@ -2,16 +2,17 @@ package com.now.nowbot.image.draw
 
 import com.now.nowbot.config.NowbotConfig
 import com.now.nowbot.entity.UserProfileLite
+import com.now.nowbot.image.render.RenderBudget
 import com.now.nowbot.image.svg.Svg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ThreadLocalRandom
 
 fun interface RenderAssetRegistry {
@@ -30,11 +31,39 @@ fun interface RemoteImageSource {
 }
 
 class RenderReport {
-    val missing: Set<String>
-        field = linkedSetOf<String>()
+    private var localMisses = 0
+    private var remoteMisses = 0
+    private var fallbacks = 0
+    private var missing = 0
+    private var resolving = false
 
-    fun missing(name: String) {
-        missing += name
+    internal fun miss(local: Boolean): Nothing? {
+        if (local) localMisses++ else remoteMisses++
+        if (!resolving) missing++
+        return null
+    }
+
+    internal fun withFallback(resolve: () -> String?): String? {
+        if (resolving) return resolve()
+        val before = localMisses + remoteMisses
+        resolving = true
+        var result: String? = null
+        try {
+            result = resolve()
+            return result
+        } finally {
+            resolving = false
+            if (localMisses + remoteMisses > before) {
+                if (result == null) missing++ else fallbacks++
+            }
+        }
+    }
+
+    internal fun logSummary() {
+        if (localMisses + remoteMisses == 0) return
+        val log = LoggerFactory.getLogger(RenderReport::class.java)
+        val event = if (missing == 0) log.atDebug() else log.atWarn()
+        event.log("渲染素材: 本地未命中={}, 远程未命中={}, 回退成功={}, 最终缺图={}", localMisses, remoteMisses, fallbacks, missing)
     }
 }
 
@@ -57,8 +86,14 @@ class ImageAssets(
 
     fun profile(target: Any?): UserProfileLite? = target?.let(profiles::get)
 
-    fun local(name: String): String? {
-        return cache.getOrPut("local:$name") { loadLocal(name) }?.also { registeredUrls += it }
+    fun withFallback(resolve: () -> String?): String? = report.withFallback(resolve)
+
+    fun local(name: String): String? = probeLocal(name) ?: report.miss(local = true)
+
+    internal fun probeLocal(name: String): String? {
+        val key = "local:$name"
+        if (key !in cache) cache[key] = readLocal(name)?.let(::register)
+        return cache[key]
     }
 
     fun resolveRef(ref: String?): String? = resolveRef(ref, useCache = true)
@@ -73,7 +108,11 @@ class ImageAssets(
             } catch (_: InvalidPathException) {
                 return null
             }
-            if (path.isAbsolute) return cache.getOrPut("profile:$value") { loadProfile(path) }
+            if (path.isAbsolute) {
+                val key = "profile:$value"
+                if (key !in cache) cache[key] = loadProfile(path)
+                return cache[key] ?: report.miss(true)
+            }
         }
         return if (isHttpUrl(value)) remote(value, useCache) else local(value)
     }
@@ -84,9 +123,8 @@ class ImageAssets(
             val root = Path.of(bg, "user-profile").toRealPath()
             val file = path.toRealPath()
             if (file.parent != root || !Files.isRegularFile(file)) return null
-            register(Files.readAllBytes(file), path.toString())
+            register(Files.readAllBytes(file))
         } catch (_: IOException) {
-            report.missing(path.toString())
             null
         }
     }
@@ -98,8 +136,12 @@ class ImageAssets(
         val pending = requests.filterKeys { isHttpUrl(it) && it !in registeredUrls && "remote:$it" !in cache }
         if (pending.isEmpty()) return
         // 只并发下载, 缓存和 lease 注册仍由渲染线程按顺序处理.
-        runBlocking {
+        runBlocking(RenderBudget.context()) {
             for (batch in pending.entries.chunked(8)) {
+                if (RenderBudget.assetMillis() == 0L) {
+                    batch.forEach { cache["remote:${it.key}"] = null }
+                    continue
+                }
                 val downloads = batch.map { (url, useCache) ->
                     async(Dispatchers.IO) { source.readAsset(url, useCache) }
                 }
@@ -111,34 +153,30 @@ class ImageAssets(
     fun remote(url: String?, useCache: Boolean): String? {
         val value = url?.trim().orEmpty()
         if (value.isEmpty()) return null
-        if (!isHttpUrl(value)) {
-            report.missing(value)
-            return null
-        }
+        if (!isHttpUrl(value)) return report.miss(local = false)
         val key = "remote:$value"
         if (key !in cache) storeRemote(value, remote?.readAsset(value, useCache))
-        return cache[key]
+        return cache[key] ?: report.miss(local = false)
     }
 
     private fun storeRemote(url: String, bytes: ByteArray?) {
-        cache["remote:$url"] = if (bytes == null || bytes.isEmpty()) {
-            report.missing(url)
-            null
-        } else {
-            register(bytes, url)
-        }
+        cache["remote:$url"] = bytes?.let(::register)
     }
 
     fun diffBackground(bid: Long): String? {
         if (bid <= 0 || remote == null) return null
         val key = "diff-bg:$bid"
         if (key !in cache) {
-            cache[key] = remote.readDiffBackground(bid)?.let { register(it, key) }
+            cache[key] = remote.readDiffBackground(bid)?.let(::register)
         }
-        return cache[key]
+        return cache[key] ?: report.miss(local = false)
     }
 
     fun countryFlag(code: String?, x: Double, y: Double, height: Double): String? {
+        return withFallback { resolveFlag(code, x, y, height) }
+    }
+
+    private fun resolveFlag(code: String?, x: Double, y: Double, height: Double): String? {
         var normalized = code?.trim()?.uppercase(Locale.ROOT).orEmpty()
         if (normalized.isEmpty() || !FLAG_CODE.matches(normalized)) return null
 
@@ -156,21 +194,16 @@ class ImageAssets(
             if (image != null) {
                 return Svg.image(x - 2, y + 4 + 2, width, height - 4, image, 1.0, "xMidYMid slice")
             }
-            report.missing("Flags/XX")
             return null
         }
 
-        val body = flagBody(normalized)
-        if (body == null) {
-            report.missing("Flags/$normalized")
-            return null
-        }
+        val body = flagBody(normalized) ?: return report.miss(local = true)
         return "<g transform=\"translate(${Svg.number(x)} ${Svg.number(y)}) scale(${Svg.number(height / 30)})\">$body</g>"
     }
 
     fun localBanner(index: Int? = null): String? {
         val value = (index ?: ThreadLocalRandom.current().nextInt(1, 9)).coerceIn(1, 8)
-        return local("Banner/c$value.webp") ?: local("card-default.webp")
+        return withFallback { local("Banner/c$value.webp") ?: local("card-default.webp") }
     }
 
     fun flagBody(code: String?): String? {
@@ -178,17 +211,23 @@ class ImageAssets(
         if (normalized.isEmpty() || !FLAG_CODE.matches(normalized)) return null
         val candidates = listOf("Flags/$normalized", "Flags/$normalized.svg")
         for (candidate in candidates) {
-            val path = resolveLocal(candidate) ?: continue
-            val text = try {
-                Files.readString(path)
-            } catch (e: IOException) {
-                continue
-            }
+            val text = readLocalSvg(candidate) ?: continue
             if (text.contains("<svg", ignoreCase = true)) {
                 return Svg.bodyOf(text).takeIf { it.isNotBlank() }
             }
         }
         return null
+    }
+
+    fun localSvgText(name: String): String? = readLocalSvg(name) ?: report.miss(local = true)
+
+    private fun readLocalSvg(name: String): String? {
+        val path = resolveLocal(name) ?: return null
+        return try {
+            svgFiles.read(path)
+        } catch (_: IOException) {
+            null
+        }
     }
 
     fun readLocal(name: String): ByteArray? {
@@ -200,23 +239,10 @@ class ImageAssets(
         }
     }
 
-    private fun loadLocal(name: String): String? {
-        val bytes = readLocal(name) ?: run {
-            report.missing(name)
-            return null
-        }
-        if (bytes.isEmpty()) {
-            report.missing(name)
-            return null
-        }
-        return register(bytes, name)
-    }
-
-    private fun register(bytes: ByteArray, source: String): String? {
+    private fun register(bytes: ByteArray): String? {
         return try {
             registry.registerImage(bytes).also { registeredUrls += it }
         } catch (e: IllegalArgumentException) {
-            report.missing(source)
             null
         }
     }
@@ -255,24 +281,12 @@ class ImageAssets(
 
     companion object {
         private val FLAG_CODE = Regex("""[A-Z0-9]{2,3}""")
+        private val svgFiles = SvgFileCache()
 
         fun defaultRoot(): Path? {
             val path = NowbotConfig.EXPORT_FILE_PATH ?: return null
             if (path.isBlank()) return null
             return runCatching { Path.of(path) }.getOrNull()
         }
-    }
-}
-
-object Templates {
-    private val svgTemplates = ConcurrentHashMap<String, String>()
-
-    fun read(name: String): String =
-        if (name.endsWith(".svg")) svgTemplates.computeIfAbsent(name, ::load) else load(name)
-
-    private fun load(name: String): String {
-        val stream = Templates::class.java.getResourceAsStream("/templates/draw/$name")
-            ?: throw IllegalStateException("template not found: $name")
-        return stream.use { it.readBytes().toString(Charsets.UTF_8) }
     }
 }

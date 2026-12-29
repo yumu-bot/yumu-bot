@@ -38,12 +38,12 @@ object MaiME {
             GradientColor("60%", "#fff767"), GradientColor("75%", "#d56e4b"),
             GradientColor("87%", "#925c9f"), GradientColor("100%", "#f7d8fe"),
         )
-        val width = Numbers.clampToInteger(star / 15 * 460, 460.0, 20.0)
-        val parts = Numbers.roundParts(star, 0)
+        val rrectWidth = Numbers.clampToInteger(star / 15 * 460, 460.0, 20.0)
+        val difficulty = Numbers.roundParts(star, 0)
         val texts = Typography.multipleTextPath(
             listOf(
-                TextPart(parts.integer, Fonts.poppinsBold, 84.0, "#fff"),
-                TextPart(parts.decimal, Fonts.poppinsBold, 48.0, "#fff"),
+                TextPart(difficulty.integer, Fonts.poppinsBold, 84.0, "#fff"),
+                TextPart(difficulty.decimal, Fonts.poppinsBold, 48.0, "#fff"),
                 TextPart(" / " + label.uppercase(), Fonts.poppinsBold, 24.0, "#fff"),
             ),
             105.0, 88.0, "left baseline",
@@ -51,7 +51,7 @@ object MaiME {
         val icon = iconName?.let { mai.local(it) }
         val title = Fonts.poppinsBold.textPath("Difficulty", 475.0, 28.0, 18.0, "right baseline", "#fff")
         return buildString {
-            append(progressBar(width, colors, maimai = iconName != null, difficulty = true))
+            append(progressBar(rrectWidth, colors, maimai = iconName != null, difficulty = true))
             append("<g id=\"Text_OE1\">")
             append(if (iconName != null) title + texts else texts + title)
             append(Svg.image(20.0, 20.0, 66.0, 67.0, icon.orEmpty()))
@@ -82,8 +82,8 @@ object MaiME {
         val delta = fit - score.star
         // panel_ME.js uses unary + on ')' and appends the resulting NaN.
         val deltaText = if (fit > 0) " (${signNumber(delta)}NaN" else ""
-        val avg = Numbers.floorParts(diff.achievements, 4)
-        val avgPath = Fonts.poppinsBold.get2SizeTextPath(avg.integer, avg.decimal + " %", 48.0, 30.0, 300.0, 190.0, "right baseline", "#fff")
+        val acc = Numbers.floorParts(diff.achievements, 4)
+        val avgAcc = Fonts.poppinsBold.get2SizeTextPath(acc.integer, acc.decimal + " %", 48.0, 30.0, 300.0, 190.0, "right baseline", "#fff")
         val distLevel = Typography.multipleTextPath(
             listOf(
                 TextPart(level.integer, Fonts.poppinsBold, 48.0, "#fff"),
@@ -114,7 +114,7 @@ object MaiME {
             append(Fonts.poppinsBold.textPath("AP", 428.0, 252.0, 18.0, "center baseline", "#fff"))
             append(Fonts.poppinsBold.textPath("Avg. Ach.", 15.0, 168.0, 18.0, "left baseline", "#fff"))
             append(Fonts.poppinsBold.textPath("Dist. Level", 15.0, 223.0, 18.0, "left baseline", "#fff"))
-            append(avgPath)
+            append(avgAcc)
             append(distLevel)
         }
         return buildString {
@@ -211,7 +211,7 @@ object MaiME {
             charterFont.cutStringTail(charter, 30.0, 240.0, true),
             20.0, 142.0, 24.0, "left baseline", "#fff",
         )
-        val id = Fonts.poppinsBold.textPath(songID.toString(), 800.0, 142.0, 24.0, "right baseline", "#fff")
+        val bid = Fonts.poppinsBold.textPath(songID.toString(), 800.0, 142.0, 24.0, "right baseline", "#fff")
         return buildString {
             if (maimai) {
                 append("<defs><clipPath id=\"clippath-OE6-1\">")
@@ -225,7 +225,7 @@ object MaiME {
             append(Svg.image(0.0, 0.0, 820.0, 160.0, cover.orEmpty(), 0.4))
             append("</g>")
             append("<g id=\"Labels_OE6\">")
-            append(if (maimai) category + charterPath + id + title else title + id + charterPath + category)
+            append(if (maimai) category + charterPath + bid + title else title + bid + charterPath + category)
             append("</g>")
         }
     }
@@ -238,7 +238,7 @@ object MaiME {
         val maximum = if (maimai) maxOf(rating, maxRating) else maxRating
         val percent = if (maximum > 0) rating / maximum else if (maimai) 100.0 else 1.0
         val ratingText = if (maimai) Svg.number(rating) else Numbers.round(rating, 2)
-        val reference = if (isPerfect) {
+        val referencePpText = if (isPerfect) {
             " / MAX RATING"
         } else {
             val maxText = if (maimai) Svg.number(maximum) else Numbers.round(maxRating, 0)
@@ -247,15 +247,15 @@ object MaiME {
         val texts = Typography.multipleTextPath(
             listOf(
                 TextPart(ratingText, Fonts.poppinsBold, 84.0, "#fff"),
-                TextPart(reference, Fonts.poppinsBold, 24.0, "#fff"),
+                TextPart(referencePpText, Fonts.poppinsBold, 24.0, "#fff"),
             ),
             20.0, 88.0, "left baseline",
         )
         val title = Fonts.poppinsBold.textPath("DX Rating", 475.0, 28.0, 18.0, "right baseline", "#fff")
-        val width = percent * 460
+        val ppWidth = percent * 460
         val colors = listOf(GradientColor("0%", "#4facfe"), GradientColor("100%", "#00f2fe"))
         return buildString {
-            append(progressBar(width, colors, maimai, difficulty = false))
+            append(progressBar(ppWidth, colors, maimai, difficulty = false))
             append("<g id=\"Text_OE7\">")
             append(if (maimai) title + texts else texts + title)
             append("</g>")
@@ -311,11 +311,11 @@ object MaiME {
         val achievementPath = if (achievement == null) {
             Fonts.poppinsBold.textPath("-", 470.0, 62.0, 60.0, "right baseline", "#fff")
         } else {
-            val parts = Numbers.floorParts(achievement, 4)
+            val achievementNumber = Numbers.floorParts(achievement, 4)
             Typography.multipleTextPath(
                 listOf(
-                    TextPart(parts.integer, Fonts.poppinsBold, 60.0, "#fff"),
-                    TextPart(parts.decimal + " %", Fonts.poppinsBold, 36.0, "#fff"),
+                    TextPart(achievementNumber.integer, Fonts.poppinsBold, 60.0, "#fff"),
+                    TextPart(achievementNumber.decimal + " %", Fonts.poppinsBold, 36.0, "#fff"),
                 ),
                 470.0, 62.0, "right baseline",
             )
@@ -348,9 +348,9 @@ object MaiME {
             chart.fullComboDistribution, x = 313.0, y = 235.0, width = 162.0, height = 80.0,
             radius = 2.0, gap = 4.0, color = COMBO_COLORS, maxUndertake = 0.1,
         )
-        val avg = Numbers.floorParts(chart.achievements, 4)
-        val avgPath = Fonts.poppinsBold.get2SizeTextPath(avg.integer, avg.decimal + " %", 48.0, 30.0, 300.0, 190.0, "right baseline", "#fff")
-        val dx = Fonts.poppinsBold.textPath(Math.floor(chart.score).toInt().toString(), 300.0, 245.0, 48.0, "right baseline", "#fff")
+        val acc = Numbers.floorParts(chart.achievements, 4)
+        val avgAcc = Fonts.poppinsBold.get2SizeTextPath(acc.integer, acc.decimal + " %", 48.0, 30.0, 300.0, 190.0, "right baseline", "#fff")
+        val avgDx = Fonts.poppinsBold.textPath(Math.floor(chart.score).toInt().toString(), 300.0, 245.0, 48.0, "right baseline", "#fff")
         val text = buildString {
             append(Fonts.poppinsBold.textPath("Distribution: this song", 15.0, 28.0, 18.0, "left baseline", "#fff"))
             append(Fonts.poppinsBold.textPath("D", 29.0, 138.0, 18.0, "center baseline", "#fff"))
@@ -365,8 +365,8 @@ object MaiME {
             append(Fonts.poppinsBold.textPath("AP", 428.0, 252.0, 18.0, "center baseline", "#fff"))
             append(Fonts.poppinsBold.textPath("Avg. Ach.", 15.0, 168.0, 18.0, "left baseline", "#fff"))
             append(Fonts.poppinsBold.textPath("Avg. DX Score", 15.0, 223.0, 18.0, "left baseline", "#fff"))
-            append(avgPath)
-            append(dx)
+            append(avgAcc)
+            append(avgDx)
         }
         return "<g id=\"Base_OE10\">${Svg.rect(0.0, 0.0, 490.0, 270.0, 20.0, "#382e32")}</g>" +
             "<g id=\"Dist_OE10\">$dist</g><g id=\"Combo_OE10\">$combo</g>" +

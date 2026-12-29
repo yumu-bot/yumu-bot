@@ -76,19 +76,19 @@ object MaiDraw {
         index: String,
         requestTime: String = "request time: ${TimeFormat.nowTimestamp()}",
     ): String {
-        val powered = Fonts.torus.textPath(
+        val poweredText = Fonts.torus.textPath(
             "powered by $POWERED_BY $VERSION $VERSION_CODE // $name",
             20.0, 26.84, 24.0, "left baseline", "#fff",
         )
-        val request = Fonts.torus.textPath(
+        val requestTimeText = Fonts.torus.textPath(
             requestTime,
             1900.0, 26.84, 24.0, "right baseline", "#fff",
         )
-        val sign = Fonts.torus.textPath(
+        val indexText = Fonts.torus.textPath(
             index,
             607.5, 83.67, 48.0, "center baseline", "#fff",
         )
-        return powered + "\n" + request + "\n" + sign
+        return poweredText + "\n" + requestTimeText + "\n" + indexText
     }
 
     fun panelHeight(

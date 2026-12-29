@@ -80,8 +80,8 @@ object PanelD2 {
             </svg>
         """.trimIndent()
         val mode = GameModes.getGameMode(param.mode ?: user.mode.shortName, 0, user.mode.shortName)
-        val card = CardA1.render(user, history, assets, param.profileCard, bannerIndex)
-        val components = listOf(
+        val cardA1 = CardA1.render(user, history, assets, param.profileCard, bannerIndex)
+        val stringComponents = listOf(
             Svg.group(40.0, 330.0, D2Components.main(mainData(user, history), assets, hue)),
             Svg.group(40.0, 620.0, D2Components.bests(bestCards(param.scores, assets), hue)),
             Svg.group(40.0, 940.0, D2Components.ranks(rankData(user, history), assets, hue)),
@@ -99,10 +99,10 @@ object PanelD2 {
             )),
             D2Components.mascot(MascotAssets.transparentPath(MascotAssets.name(mode), assets), assets, hue, true),
         )
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, card), MARK_CARD_A1)
-        svg = Svg.setTexts(svg, components, MARK_COMPONENT)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
+        svg = Svg.setTexts(svg, stringComponents, MARK_COMPONENT)
         svg = Svg.setText(svg, PanelD.profileTitle("Waifu Information v4 (!ymiw)", "IW", param.historyDay), MARK_INDEX)
-        val banner = assets.resolveRef(param.profileBanner) ?: assets.randomBanner("default", bannerIndex)
+        val banner = assets.withFallback { assets.resolveRef(param.profileBanner) ?: assets.randomBanner("default", bannerIndex) }
         svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
         svg = Svg.setText(svg, MascotAssets.rankBackground(user, assets)?.let { Svg.image(0.0, 280.0, 1920.0, 1080.0, it, 0.6) }, MARK_BACKGROUND)
         return svg

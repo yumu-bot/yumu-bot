@@ -70,7 +70,7 @@ internal object MapperComponents {
         val song = title.drop(title.indexOf(" - ") + 3).ifEmpty { title }
         val width = 490.0 - font.width("() \"\"$time$operation", 18.0)
         val text = "($time) $operation \"${font.cutStringTail(song, 18.0, width)}\""
-        val background = assets.remote(url, useCache = false) ?: assets.local("beatmap-DLfailBG.webp")
+        val background = assets.withFallback { assets.remote(url, useCache = false) ?: assets.local("beatmap-DLfailBG.webp") }
         return buildString {
             append(PanelDraw.rect(0.0, 0.0, 550.0, 30.0, 10.0, "#46393F"))
             if (background != null) {

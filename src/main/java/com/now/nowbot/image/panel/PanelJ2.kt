@@ -97,22 +97,22 @@ object PanelJ2 {
 
         svg = Svg.setText(svg, PanelBatchSupport.panelName("BP Analysis v3 (!ymba)", "BA"), MARK_INDEX)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, CardA1.render(user, null, assets)), MARK_CARD_A1)
-        val j1 = statistics(body, hue, assets)
-        val j2 = buildString {
+        val componentJ1 = statistics(body, hue, assets)
+        val componentJ2 = buildString {
             append(base("Bests", 490.0, 300.0, hue))
             ScoreListImages.prefetchCovers(bests.take(6).map { it.beatmapset }, assets, compact = true)
             PanelD2.bestCards(bests, assets).forEachIndexed { index, card ->
                 append(Svg.group(10.0 + (index % 3) * 160, 40.0 + (index / 3) * 130, card))
             }
         }
-        val j3 = attributes(rankAttr, false, hue, assets)
-        val j4 = attributes(modsAttr, true, hue, assets, ppRaw.size, ppSum)
-        val j5 = distribution(body, rankArr, hue)
+        val componentJ3 = attributes(rankAttr, false, hue, assets)
+        val componentJ4 = attributes(modsAttr, true, hue, assets, ppRaw.size, ppSum)
+        val componentJ5 = distribution(body, rankArr, hue)
         val pp = PanelJSupport.fixedLength(ppRaw, 200, 0.0)
-        val j6 = ppChart(pp, hue)
+        val componentJ6 = ppChart(pp, hue)
         // JS 只对短数组原地补零, 长数组的截取不影响散点图.
-        val j7 = timeChart(timeArr, timeDist, if (ppRaw.size < 200) pp else ppRaw, rankArr, hue)
-        val j8 = buildString {
+        val componentJ7 = timeChart(timeArr, timeDist, if (ppRaw.size < 200) pp else ppRaw, rankArr, hue)
+        val componentJ8 = buildString {
             append(base("Favorite Mappers", 490.0, 300.0, hue))
             val labels = mappers.take(7).mapIndexed { index, mapper ->
                 val data = J2Mapper(mapper.username, mapper.avatarUrl, mapper.mapCount, mapper.ppCount)
@@ -126,13 +126,14 @@ object PanelJ2 {
         }
 
         val background = MascotAssets.rankBackground(user, assets)
-        val banner = assets.resolveRef(assets.profile(user)?.banner) ?: assets.randomBanner()
+        val banner = assets.withFallback { assets.resolveRef(assets.profile(user)?.banner) ?: assets.randomBanner() }
         svg = Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
         svg = Svg.setText(svg, background?.let { Svg.image(0.0, 280.0, 1920.0, 1080.0, it, 0.6) }, MARK_BACKGROUND)
         return Svg.setTexts(svg, listOf(
-            Svg.group(40.0, 330.0, j1), Svg.group(40.0, 740.0, j2), Svg.group(550.0, 330.0, j3),
-            Svg.group(970.0, 330.0, j4), Svg.group(550.0, 740.0, j5), Svg.group(1390.0, 330.0, j6),
-            Svg.group(1390.0, 530.0, j7), Svg.group(1390.0, 740.0, j8),
+            Svg.group(40.0, 330.0, componentJ1), Svg.group(40.0, 740.0, componentJ2),
+            Svg.group(550.0, 330.0, componentJ3), Svg.group(970.0, 330.0, componentJ4),
+            Svg.group(550.0, 740.0, componentJ5), Svg.group(1390.0, 330.0, componentJ6),
+            Svg.group(1390.0, 530.0, componentJ7), Svg.group(1390.0, 740.0, componentJ8),
         ), MARK_COMPONENT)
     }
 

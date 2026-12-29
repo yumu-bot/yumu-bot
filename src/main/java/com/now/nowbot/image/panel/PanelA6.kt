@@ -29,18 +29,18 @@ object PanelA6 {
         assets: ImageAssets,
         bannerIndex: Int? = null,
     ): String {
-        val title = panelName(name)
+        val panelName = panelName(name)
         val content = markdown?.takeIf { it.isNotEmpty() } ?: Templates.read("Panel_A6_default.md")
         val rendered = markdownRenderer.render(content, width, height, helpRoot(name))
         val markdownImage = lease.registerImage(rendered.png).url
-        return toSvg(user, rendered, markdownImage, title, assets, bannerIndex)
+        return toSvg(user, rendered, markdownImage, panelName, assets, bannerIndex)
     }
 
     private fun toSvg(
         user: OsuUser?,
         markdown: MarkdownRenderResult,
         markdownImage: String,
-        title: String,
+        panelName: String,
         assets: ImageAssets,
         bannerIndex: Int? = null,
     ): String {
@@ -51,12 +51,12 @@ object PanelA6 {
             .replace("\${panelheight}", panelHeight.toString())
             .replace("\${cardheight}", cardHeight.toString())
 
-        val card = CardA1.render(user, null, assets, profileCard = null, bannerIndex = bannerIndex)
+        val cardA1 = CardA1.render(user, null, assets, profileCard = null, bannerIndex = bannerIndex)
         val banner = assets.randomBanner(index = bannerIndex)
         val imageWidth = markdown.width.takeIf { it > 0 } ?: 1840
         val imageX = (1920 - imageWidth) / 2.0
 
-        svg = Svg.setText(svg, title, MARK_INDEX)
+        svg = Svg.setText(svg, panelName, MARK_INDEX)
         svg = Svg.setText(
             svg,
             Svg.image(
@@ -74,7 +74,7 @@ object PanelA6 {
             banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },
             MARK_BANNER,
         )
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, card), MARK_CARD_A1)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
         return svg
     }
 

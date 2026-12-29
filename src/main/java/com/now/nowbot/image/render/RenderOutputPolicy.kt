@@ -10,8 +10,7 @@ import org.springframework.validation.annotation.Validated
 /**
  * 原生渲染的输出格式策略。默认值即产品约定：DEF=JPEG q90，ADV=WEBP q90。
  *
- * [svgScreenshotTimeoutMillis] 与浏览器池的单次渲染超时保持一致；实际的硬超时
- * 仍由 [com.now.nowbot.browser.RenderPool] 按 BrowserConfig 执行。
+ * SVG 截图上限取 [svgScreenshotTimeoutMillis], 浏览器超时和请求剩余预算的最小值.
  */
 @Validated
 @Component

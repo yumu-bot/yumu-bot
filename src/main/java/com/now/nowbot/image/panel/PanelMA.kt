@@ -92,14 +92,17 @@ object PanelMA {
         assets: ImageAssets,
         report: RenderReport = RenderReport(),
     ): String {
-        val standardCards = param.scores.map { CardI3.render(MaiCards.scoreToCardI3(it, assets)) }
-        val deluxeCards = param.scoresLatest.map { CardI3.render(MaiCards.scoreToCardI3(it, assets)) }
+        val mai = MaiAssets(assets)
+        mai.prefetchCovers(param.scores.map { it.songID })
+        val cardSd = param.scores.map { CardI3.render(MaiCards.scoreToCardI3(it, assets)) }
+        mai.prefetchCovers(param.scoresLatest.map { it.songID })
+        val cardDx = param.scoresLatest.map { CardI3.render(MaiCards.scoreToCardI3(it, assets)) }
 
-        val standardHeight = max(ceil(standardCards.size / 5.0).toInt() * 150.0 - 20.0, 0.0)
-        val deluxeHeight = max(ceil(deluxeCards.size / 5.0).toInt() * 150.0 - 20.0, 0.0)
-        val deluxeOffset = if (standardCards.isNotEmpty() && deluxeCards.isNotEmpty()) 80.0 else 0.0
+        val sdHeight = max(ceil(cardSd.size / 5.0).toInt() * 150.0 - 20.0, 0.0)
+        val dxHeight = max(ceil(cardDx.size / 5.0).toInt() * 150.0 - 20.0, 0.0)
+        val dxOffset = if (cardSd.isNotEmpty() && cardDx.isNotEmpty()) 80.0 else 0.0
 
-        val cardHeight = standardHeight + deluxeOffset + deluxeHeight + 80.0
+        val cardHeight = sdHeight + dxOffset + dxHeight + 80.0
         val panelHeight = cardHeight + 290.0
 
         var svg = Svg.removeXmlDeclaration(Templates.read("Panel_MA.svg"))
@@ -108,19 +111,19 @@ object PanelMA {
 
         svg = Svg.setText(svg, panelName(param), MARK_INDEX)
 
-        val standardBodies = standardCards.mapIndexed { index, card ->
+        val stringSd = cardSd.mapIndexed { index, card ->
             Svg.group(40.0 + 372.0 * (index % 5), 330.0 + 150.0 * (index / 5), card)
         }.joinToString("\n")
-        val deluxeBodies = deluxeCards.mapIndexed { index, card ->
+        val stringDx = cardDx.mapIndexed { index, card ->
             Svg.group(
                 40.0 + 372.0 * (index % 5),
-                330.0 + 150.0 * (index / 5) + standardHeight + deluxeOffset,
+                330.0 + 150.0 * (index / 5) + sdHeight + dxOffset,
                 card,
             )
         }.joinToString("\n")
 
-        val sectionBackground = buildString {
-            if (standardHeight > 0 && param.panel == "MB") {
+        val sectionRrects = buildString {
+            if (sdHeight > 0 && param.panel == "MB") {
                 append(
                     PanelDrawGradient.linearGradientRect(
                         0.0, 290.0, 1920.0, cardHeight, 20.0, ColorArray.darkBlue,
@@ -128,11 +131,11 @@ object PanelMA {
                     ),
                 )
             }
-            if (deluxeHeight > 0 && param.panel == "MB") {
-                val y = 290.0 + 40.0 + standardHeight + deluxeOffset - 40.0
+            if (dxHeight > 0 && param.panel == "MB") {
+                val y = 290.0 + 40.0 + sdHeight + dxOffset - 40.0
                 append(
                     PanelDrawGradient.linearGradientRect(
-                        0.0, y, 1920.0, deluxeHeight + 80.0, 20.0, ColorArray.darkRed,
+                        0.0, y, 1920.0, dxHeight + 80.0, 20.0, ColorArray.darkRed,
                         listOf(100, 0), listOf(80, 20), 1.0,
                     ),
                 )
@@ -140,7 +143,7 @@ object PanelMA {
         }
 
         val sectionTitles = buildString {
-            if (standardHeight > 0 && param.panel == "MB") {
+            if (sdHeight > 0 && param.panel == "MB") {
                 append(
                     Fonts.torusBold.textPath(
                         "Best 35", 960.0, 290.0 + 40.0 - 15.0,
@@ -148,11 +151,11 @@ object PanelMA {
                     ),
                 )
             }
-            if (deluxeHeight > 0 && param.panel == "MB") {
+            if (dxHeight > 0 && param.panel == "MB") {
                 append(
                     Fonts.torusBold.textPath(
                         "New 15", 960.0,
-                        290.0 + 40.0 + standardHeight + deluxeOffset - 15.0,
+                        290.0 + 40.0 + sdHeight + dxOffset - 15.0,
                         18.0, "center baseline",
                     ),
                 )
@@ -168,12 +171,12 @@ object PanelMA {
             ""
         }
 
-        svg = Svg.setTexts(svg, listOf(standardBodies, deluxeBodies, sectionTitles, sectionBackground, page), MARK_CARD_I)
+        svg = Svg.setTexts(svg, listOf(stringSd, stringDx, sectionTitles, sectionRrects, page), MARK_CARD_I)
 
         val cardA1 = MaiCardA1.render(param.user, param.statistics, assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
 
-        val banner = MaiAssets(assets).randomBanner()
+        val banner = mai.randomBanner()
         svg = Svg.setText(
             svg,
             banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) },

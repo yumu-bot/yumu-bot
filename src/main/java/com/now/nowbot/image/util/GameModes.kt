@@ -131,11 +131,12 @@ object GameModes {
         if (beatmap == null) return ""
         var difficultyText = beatmap.difficultyName
         if (beatmap.modeInt == 3) {
-            val startPattern = Regex("""^[\s\[/\\_\-]*(\d+\s?k)(ey)?[\s\]/\\_\-]*.*""", RegexOption.IGNORE_CASE)
-            if (!startPattern.matches(difficultyText)) {
-                val key = Numbers.jsRound((beatmap.cs ?: 0f).legacy()).toLong()
+            val startPattern = Regex("""^[\s\[/\\_\-]*\d+\s?k""", RegexOption.IGNORE_CASE)
+            if (!startPattern.containsMatchIn(difficultyText)) {
+                val key = beatmap.cs?.let { Numbers.jsRound(it.legacy()).toLong().toString() } ?: "NaN"
+                // JS 的 RegExp 字符串中 \] 被解析成 ], 提前结束了末尾字符组.
                 val removePattern = Regex(
-                    """[\s\[/\\_-]*${key}k\s?(ey)?[\s\]/\\_-]*""",
+                    """[\s\[/\\_-]*${key}k\s?(ey)?\s/\\_-\]*""",
                     RegexOption.IGNORE_CASE,
                 )
                 difficultyText = "[${key}K] " + removePattern.replace(difficultyText, " ").trim()
@@ -145,7 +146,7 @@ object GameModes {
     }
 
     fun removeGuest(difficultyName: String?): String {
-        return (difficultyName ?: "").replace(
+        return (difficultyName ?: "").replaceFirst(
             Regex("""(\[[0-9]+K]\s*)?[^'\]]+('s?)""", RegexOption.IGNORE_CASE),
             "${'$'}1...${'$'}2",
         )

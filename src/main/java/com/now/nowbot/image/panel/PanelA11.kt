@@ -80,13 +80,13 @@ object PanelA11 {
         )
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, mainCard), MARK_MAIN)
 
-        val guestCards = guests.mapIndexed { index, guest ->
+        val stringA1s = guests.mapIndexed { index, guest ->
             val card = CardA1.render(UserListCards.guest(guest, assets, param.bannerIndex), assets)
             Svg.group(40.0 + 470.0 * (index % 4), 330.0 + 250.0 * (index / 4), card)
         }
-        svg = Svg.setText(svg, guestCards.joinToString("\n"), MARK_BODY)
+        svg = Svg.setText(svg, stringA1s.joinToString("\n"), MARK_BODY)
 
-        val banner = assets.resolveRef(param.banner) ?: assets.randomBanner(index = param.bannerIndex)
+        val banner = assets.withFallback { assets.resolveRef(param.banner) ?: assets.randomBanner(index = param.bannerIndex) }
         return Svg.setText(svg, banner?.let { Svg.image(0.0, 0.0, 1920.0, 320.0, it, 0.7) }, MARK_BANNER)
     }
 

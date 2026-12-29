@@ -155,7 +155,7 @@ object PanelK {
 
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, CardA1.render(data.user, null, assets)), MARK_MAIN)
 
-        var body = ""
+        var stringBody = ""
         if (isVs) {
             svg = Svg.setText(
                 svg,
@@ -163,10 +163,10 @@ object PanelK {
                 MARK_MAIN,
             )
         } else {
-            val cards = skills.map { score ->
+            val cardKs = skills.map { score ->
                 CardK.render(CardK.fromScore(score.score, score.skill, score.skillSum, assets), assets)
             }
-            body += cards.mapIndexed { index, card ->
+            stringBody += cardKs.mapIndexed { index, card ->
                 val x = index % 2
                 val y = index / 2
                 Svg.group(1370.0 + x * 255, 350.0 + y * 138, card)
@@ -180,12 +180,12 @@ object PanelK {
         val vsHexagonValues = HEXAGON_ORDER.map { (vsValueMap[it] ?: 0.0) / 10 }
         val vsValues = LABEL_ORDER.map { vsValueMap[it] ?: 0.0 }
 
-        val leftCards = mutableListOf<String>()
-        val rightCards = mutableListOf<String>()
+        val cardB6s = mutableListOf<String>()
+        val cardB6v = mutableListOf<String>()
         for (index in 0 until 6) {
             val abbr = LABEL_ORDER[index]
             val value = values[index]
-            leftCards += CardB6.render(
+            cardB6s += CardB6.render(
                 CardB6Data(
                     label = LabelMM.of(abbr),
                     value = value,
@@ -208,7 +208,7 @@ object PanelK {
             for (index in 0 until 6) {
                 val abbr = LABEL_ORDER[index]
                 val value = vsValues.getOrNull(index) ?: 0.0
-                rightCards += CardB6.render(
+                cardB6v += CardB6.render(
                     CardB6Data(
                         label = LabelMM.of(abbr),
                         value = value,
@@ -226,19 +226,19 @@ object PanelK {
                 MARK_HEXAGON,
             )
             for (index in 0 until 6) {
-                body += Svg.group(1350.0, 340.0 + index * 115, rightCards[index])
+                stringBody += Svg.group(1350.0, 340.0 + index * 115, cardB6v[index])
             }
         }
 
         for (index in 0 until 6) {
-            body += Svg.group(40.0, 340.0 + index * 115, leftCards[index])
+            stringBody += Svg.group(40.0, 340.0 + index * 115, cardB6s[index])
         }
 
-        val centerCards = mutableListOf<String>()
+        val cardB7s = mutableListOf<String>()
         if (isVs) {
             val myDan = highestDan(data.dan)
             val myDanLevel = myDan?.level ?: 0.0
-            centerCards += CardB7.render(
+            cardB7s += CardB7.render(
                 CardB7Data(
                     label = myDan?.name?.let { MAPPER[it] } ?: LabelMM.DN,
                     value = myDanLevel,
@@ -253,7 +253,7 @@ object PanelK {
 
             val otherDan = highestDan(data.vsDan)
             val otherDanLevel = otherDan?.level ?: 0.0
-            centerCards += CardB7.render(
+            cardB7s += CardB7.render(
                 CardB7Data(
                     label = otherDan?.name?.let { MAPPER[it] } ?: LabelMM.DN,
                     value = otherDanLevel,
@@ -269,7 +269,7 @@ object PanelK {
             val reform = data.dan["reform"] as? DanResult
             val danRc = reform ?: data.dan["regular"] as? DanResult
             val rcLabel = if (reform != null) LabelMM.RF else LabelMM.RG
-            centerCards += CardB7.render(
+            cardB7s += CardB7.render(
                 CardB7Data(
                     label = rcLabel,
                     value = danRc?.level ?: 11.4514,
@@ -285,7 +285,7 @@ object PanelK {
             val underjoy = data.dan["underjoy"] as? DanResult
             val danLn = underjoy ?: data.dan["ln"] as? DanResult
             val lnLabel = if (underjoy != null) LabelMM.UJ else LabelMM.JL
-            centerCards += CardB7.render(
+            cardB7s += CardB7.render(
                 CardB7Data(
                     label = lnLabel,
                     value = danLn?.level ?: 11.4514,
@@ -299,8 +299,8 @@ object PanelK {
             )
         }
 
-        body += Svg.group(630.0, 890.0, centerCards[0]) + Svg.group(970.0, 890.0, centerCards[1])
-        svg = Svg.setText(svg, body, MARK_BODY)
+        stringBody += Svg.group(630.0, 890.0, cardB7s[0]) + Svg.group(970.0, 890.0, cardB7s[1])
+        svg = Svg.setText(svg, stringBody, MARK_BODY)
         svg = Svg.setText(
             svg,
             assets.local("object-hexagon.png")?.let { Svg.image(718.0, 384.0, 484.0, 433.0, it) },

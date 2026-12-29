@@ -7,7 +7,6 @@ import com.now.nowbot.image.anim.EpsilonAnimator
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderAssetRegistry
-import com.now.nowbot.image.draw.RenderReport
 import com.now.nowbot.image.draw.VERSION_QUERY
 import com.now.nowbot.image.draw.avatar
 import com.now.nowbot.image.draw.avatarRef
@@ -106,6 +105,7 @@ object PanelEpsilon {
         lease: RenderResourceLease,
         remote: RemoteImageSource?,
         htmlRenderer: HtmlRenderer,
+        timeoutMillis: Long? = null,
     ): ByteArray {
         val assets = assets(lease, remote)
         val svg = buildBackgroundSvg(user, assets)
@@ -118,10 +118,12 @@ object PanelEpsilon {
                 format = ScreenshotType.WEBP,
                 jpegQuality = 90,
                 allowedResourceUrls = lease.resourceUrls(),
+                resourceLease = lease,
+                timeoutMillis = timeoutMillis,
             ),
         )
         val avatarBytes = avatarBytes(user, assets, remote)
-            ?: throw IllegalStateException("缺少头像素材: ${user.avatarUrl}")
+            ?: throw IllegalStateException("缺少头像素材")
         return EpsilonAnimator.compose(background, avatarBytes)
     }
 
@@ -136,7 +138,7 @@ object PanelEpsilon {
         if (user.groups.isNotEmpty() || user.title != null) 560 else 515
 
     private fun assets(lease: RenderResourceLease, remote: RemoteImageSource?): ImageAssets =
-        ImageAssets(RenderAssetRegistry { bytes -> lease.registerImage(bytes).url }, remote, report = RenderReport())
+        ImageAssets(RenderAssetRegistry { bytes -> lease.registerImage(bytes).url }, remote, report = lease.report)
 
     private fun avatarBytes(user: OsuUser, assets: ImageAssets, remote: RemoteImageSource?): ByteArray? {
         val value = avatarRef(user.avatarUrl, null)

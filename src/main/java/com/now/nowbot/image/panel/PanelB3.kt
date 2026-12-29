@@ -396,6 +396,6 @@ object PanelB3 {
 
     private fun userBanner(assets: ImageAssets, user: OsuUser?): String? {
         val url = user?.coverUrl.orEmpty()
-        return assets.resolveRef(url) ?: if (url.startsWith("http")) assets.localBanner() else null
+        return assets.withFallback { assets.resolveRef(url) ?: if (url.startsWith("http")) assets.localBanner() else null }
     }
 }

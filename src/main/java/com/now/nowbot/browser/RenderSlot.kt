@@ -18,36 +18,48 @@ import java.util.function.Predicate
 import javax.imageio.ImageIO
 
 internal class RenderSlot(
-    private val slotIndex: Int,
+    val slotIndex: Int,
     private val config: BrowserConfig,
+    private val onClosed: (RenderSlot, Boolean) -> Unit,
 ) {
     companion object {
         private val log = LoggerFactory.getLogger(RenderSlot::class.java)
         private val DUMP_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")
+        private val DUMP_URL = Regex("""(?i)\b(?:https?|wss?)://[^\s"'<>()]+""")
     }
 
     private var playwright: Playwright? = null
     private var browser: Browser? = null
     private var context: BrowserContext? = null
     private var page: Page? = null
+    private var activeDiagnostics: PageDiagnostics? = null
+    private var worker: Thread? = null
 
     val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread({
             try {
                 runnable.run()
             } finally {
-                // shutdownNow 可能丢弃排队的清理任务, Playwright 仍须由所属线程关闭.
-                if (playwright != null) {
-                    Thread.interrupted()
-                    closeResources()
-                }
+                // 即使已隔离, Playwright 也只能由所属线程关闭.
+                Thread.interrupted()
+                onClosed(this@RenderSlot, closeResources())
             }
-        }, "html-renderer-slot-$slotIndex").apply { isDaemon = true }
+        }, "html-renderer-slot-$slotIndex").apply { isDaemon = true }.also { worker = it }
     }
 
-    fun execute(html: String, options: ScreenshotOptions): ByteArray {
+    fun shutdown(interrupt: Boolean) {
+        executor.shutdown()
+        val thread = worker
+        if (thread == null || !thread.isAlive) {
+            onClosed(this, true)
+        } else if (interrupt) {
+            thread.interrupt()
+        }
+    }
+
+    fun execute(html: String, options: ScreenshotOptions, deadline: RenderDeadline): ByteArray {
         val startedAt = System.nanoTime()
-        val deadline = RenderDeadline(config.renderTimeoutMillis)
+        deadline.timeout("初始化浏览器")
         val activePage = ensurePage(deadline)
         var diagnostics: PageDiagnostics? = null
         var result: ByteArray? = null
@@ -57,6 +69,7 @@ internal class RenderSlot(
         try {
             val task = PageDiagnostics(activePage, options.allowedResourceUrls)
             diagnostics = task
+            activeDiagnostics = task
             task.install()
 
             activePage.setViewportSize(options.width, options.height)
@@ -72,23 +85,25 @@ internal class RenderSlot(
                     Page.WaitForLoadStateOptions().setTimeout(deadline.timeout("等待 load 事件")),
                 )
             } catch (e: PlaywrightException) {
-                throw RenderException("等待 load 事件失败: ${e.message}", e)
+                throw RenderException("等待 load 事件失败: ${safeMessage(e)}")
             }
-            awaitReady(activePage, deadline)
+            val missing = awaitReady(activePage, deadline, options.optionalSvgImages)
             task.requireHealthy()
             if (options.viewportFit != ViewportFit.FIXED) fitViewport(activePage, options, deadline)
             result = capture(activePage, options, deadline)
             task.requireHealthy()
+            if (missing > 0) log.warn("跳过解码失败的可选 SVG 图片 slot={} 数量={}", slotIndex, missing)
         } catch (t: Throwable) {
             failure = t
             // close() 会把页面导航到 about:blank，所以必须在 finally 之前抓 DOM 证据。
             // 只在已有页面诊断时扫描，避免超时场景再阻塞一个 evaluate 超时。
-            if (diagnostics?.summary()?.isNotBlank() == true) {
+            if (deadline.remainingMillis() > 0 && diagnostics?.summary()?.isNotBlank() == true) {
                 geometryEvidence = runCatching { diagnostics?.geometryReport().orEmpty() }.getOrDefault("")
             }
         } finally {
+            activeDiagnostics = null
             val cleanupOk = diagnostics?.let { task ->
-                runCatching { task.close() }.getOrDefault(false)
+                runCatching { task.close(deadline) }.getOrDefault(false)
             } ?: true
             if (!cleanupOk) {
                 resetPage()
@@ -100,7 +115,7 @@ internal class RenderSlot(
             val issueSummary = joinDiagnostics(diagnostics?.summary().orEmpty(), geometryEvidence)
             val dumpFile = dumpFailedHtml(html, issueSummary)
             resetPage()
-            logFailure(cause, options, issueSummary, dumpFile)
+            logFailure(cause, options, issueSummary, dumpFile, deadline.totalMillis)
             if (cause is Error) {
                 throw cause
             }
@@ -119,71 +134,12 @@ internal class RenderSlot(
         return rendered
     }
 
-    fun close(timeoutMillis: Long): Boolean {
-        var interrupted = false
-        var clean = true
-        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        val cleanup = try {
-            executor.submit(Callable { closeResources() })
-        } catch (_: RejectedExecutionException) {
-            null
-        }
-        if (cleanup == null) {
-            clean = false
-        } else {
-            while (true) {
-                val remaining = deadlineNanos - System.nanoTime()
-                if (remaining <= 0L) {
-                    executor.shutdownNow()
-                    clean = false
-                    break
-                }
-                try {
-                    if (!cleanup.get(remaining, TimeUnit.NANOSECONDS)) {
-                        clean = false
-                    }
-                    break
-                } catch (_: InterruptedException) {
-                    interrupted = true
-                } catch (_: ExecutionException) {
-                    clean = false
-                    break
-                } catch (_: TimeoutException) {
-                    executor.shutdownNow()
-                    clean = false
-                    break
-                }
-            }
-        }
-        executor.shutdown()
-        val remaining = deadlineNanos - System.nanoTime()
-        if (remaining > 0L) {
-            try {
-                if (!executor.awaitTermination(remaining, TimeUnit.NANOSECONDS)) {
-                    executor.shutdownNow()
-                    clean = false
-                }
-            } catch (_: InterruptedException) {
-                interrupted = true
-                executor.shutdownNow()
-                clean = false
-            }
-        } else if (!executor.isTerminated) {
-            executor.shutdownNow()
-            clean = false
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt()
-        }
-        return clean
-    }
-
-    private fun awaitReady(page: Page, deadline: RenderDeadline) {
+    private fun awaitReady(page: Page, deadline: RenderDeadline, optionalSvgImages: Boolean): Int {
         val timeoutMillis = deadline.timeout("等待页面就绪")
         try {
-            page.evaluate(READY_SCRIPT, timeoutMillis)
+            return (page.evaluate(READY_SCRIPT, listOf(timeoutMillis, optionalSvgImages)) as Number).toInt()
         } catch (e: PlaywrightException) {
-            throw RenderException("等待页面就绪失败: ${e.message}", e)
+            throw RenderException("等待页面就绪失败: ${safeMessage(e)}")
         }
     }
 
@@ -222,12 +178,12 @@ internal class RenderSlot(
         return try {
             screenshot(options.format)
         } catch (e: PlaywrightException) {
-            if (options.format != ScreenshotType.WEBP || !WebPCodec.isAvailable()) {
-                throw RenderException("截图失败: ${e.message}", e)
+            if (e is TimeoutError || options.format != ScreenshotType.WEBP || !WebPCodec.isAvailable()) {
+                throw RenderException("截图失败: ${safeMessage(e)}")
             }
-            log.warn("WebP 截图失败, 改用 PNG 转码: {}", e.message)
+            log.warn("WebP 截图失败, 改用 PNG 转码: {}", e.javaClass.simpleName)
             val image = ImageIO.read(screenshot(ScreenshotType.PNG).inputStream())
-                ?: throw RenderException("无法解码 PNG 截图", e)
+                ?: throw RenderException("无法解码 PNG 截图")
             WebPCodec.encodeImage(image, options.jpegQuality.toFloat(), false, false)
         }
     }
@@ -252,6 +208,11 @@ internal class RenderSlot(
                         .setLocale(config.locale)
                         .setTimezoneId(config.timezone),
                 )
+                // unrouteAll 不清理 WebSocket 路由, 每个 context 只安装一次.
+                context!!.routeWebSocket(Predicate<String> { true }) { socket ->
+                    activeDiagnostics?.recordBlockedRequest()
+                    socket.close()
+                }
             }
             val current = page
             if (current == null || current.isClosed()) {
@@ -263,20 +224,16 @@ internal class RenderSlot(
             if (e is RenderException) {
                 throw e
             }
-            throw RenderException("初始化浏览器失败: ${e.message}", e)
+            throw RenderException("初始化浏览器失败: ${safeMessage(e)}")
         }
     }
 
     private fun launchBrowser(playwright: Playwright, deadline: RenderDeadline): Browser {
-        val remaining = deadline.remainingMillis()
-        if (remaining <= 0L) {
-            throw RenderException("渲染超时: 启动浏览器")
-        }
-        val launchTimeout = minOf(config.launchTimeoutMillis, remaining)
+        val launchTimeout = minOf(config.launchTimeoutMillis.toDouble(), deadline.timeout("启动浏览器"))
         val launchOptions = BrowserType.LaunchOptions()
             .setHeadless(true)
             .setChromiumSandbox(config.chromiumSandbox)
-            .setTimeout(launchTimeout.toDouble())
+            .setTimeout(launchTimeout)
         if (config.executablePath.isNotBlank()) {
             val executable = Path.of(config.executablePath)
             if (!Files.isRegularFile(executable)) {
@@ -312,25 +269,29 @@ internal class RenderSlot(
         return clean
     }
 
-    private fun renderFailure(cause: Throwable, issueSummary: String): RenderException {
-        val message = cause.message ?: cause::class.simpleName ?: "渲染失败"
-        if (issueSummary.isBlank()) {
-            return if (cause is RenderException) cause else RenderException(message, cause)
-        }
-        return RenderException(message + "\n" + issueSummary, cause)
+    // Playwright 异常和页面消息可能携带私有资源地址, 不能透传给上层日志.
+    private fun safeMessage(cause: Throwable): String = when {
+        cause is RenderException -> cause.message.orEmpty()
+        cause is TimeoutError || cause is TimeoutException || cause is InterruptedException -> "渲染超时"
+        isTimeoutMessage(cause.message) -> "渲染超时"
+        else -> cause.javaClass.simpleName
     }
+
+    private fun renderFailure(cause: Throwable, issueSummary: String): RenderException =
+        RenderException(joinDiagnostics(safeMessage(cause), issueSummary))
 
     private fun joinDiagnostics(vararg parts: String): String =
         parts.filter { it.isNotBlank() }.joinToString("\n")
 
-    private fun logFailure(cause: Throwable, options: ScreenshotOptions, summary: String, dump: Path?) {
+    private fun logFailure(cause: Throwable, options: ScreenshotOptions, summary: String, dump: Path?, timeout: Long) {
         log.warn(
-            "渲染失败 slot={} {}x{} {}: {}",
+            "渲染失败 slot={} {}x{} {} 上限={}ms: {}",
             slotIndex,
             options.width,
             options.height,
             options.format,
-            cause.message,
+            timeout,
+            safeMessage(cause),
         )
         if (summary.isNotBlank()) {
             log.warn("页面诊断 slot={}:\n{}", slotIndex, summary)
@@ -338,13 +299,8 @@ internal class RenderSlot(
         if (dump != null) {
             log.warn("失败 HTML 已保存 slot={}: {}", slotIndex, dump)
         }
-        log.debug("渲染失败堆栈 slot={}", slotIndex, cause)
     }
 
-    /**
-     * 失败时把实际送进浏览器的 HTML 落盘。控制台里的负宽 rect 错误不带元素信息，
-     * 落盘后可以直接用 Chrome DevTools 打开、定位并复现。
-     */
     private fun dumpFailedHtml(html: String, summary: String): Path? {
         if (!config.dumpFailedHtml) return null
         return runCatching {
@@ -359,28 +315,18 @@ internal class RenderSlot(
                 if (summary.isNotBlank()) append(summary).append('\n')
                 append("-->\n")
             }
-            Files.writeString(file, header + html, StandardCharsets.UTF_8)
+            Files.writeString(file, header + DUMP_URL.replace(html, "about:blank"), StandardCharsets.UTF_8)
             file
         }.onFailure {
-            log.warn("保存失败 HTML 失败 slot={}", slotIndex, it)
+            log.warn("保存失败 HTML 失败 slot={}: {}", slotIndex, it.javaClass.simpleName)
         }.getOrNull()
     }
 }
 
-private class RenderDeadline(totalMillis: Long) {
-    private val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalMillis)
-
-    fun remainingMillis(): Long =
-        TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
-
-    fun timeout(stage: String): Double {
-        val remaining = remainingMillis()
-        if (remaining <= 0L) {
-            throw RenderException("渲染超时: $stage")
-        }
-        return remaining.toDouble()
-    }
-}
+private fun isTimeoutMessage(message: String?): Boolean = message != null && (
+    message.contains("超时") || message.contains("timeout", ignoreCase = true) ||
+        message.contains("timed out", ignoreCase = true) || message.contains("ERR_TIMED_OUT")
+    )
 
 private class PageDiagnostics(
     private val page: Page,
@@ -388,40 +334,35 @@ private class PageDiagnostics(
 ) {
     private val context = page.context()
     private val allowedResourceUrls = RenderResourceAccessPolicy.normalizeAll(allowedUrls)
-    private val pageErrors = CopyOnWriteArrayList<String>()
-    private val consoleErrors = CopyOnWriteArrayList<String>()
-    private val requestFailures = CopyOnWriteArrayList<String>()
-    private val badResponses = CopyOnWriteArrayList<String>()
-    private val blockedRequests = CopyOnWriteArrayList<String>()
-    private val crashes = CopyOnWriteArrayList<String>()
+    private val issues = linkedMapOf<String, Int>()
 
-    private val pageErrorHandler = java.util.function.Consumer<String> { pageErrors += it }
-    private val consoleHandler = java.util.function.Consumer<ConsoleMessage> { message ->
-        if (message.type() == "error") {
-            consoleErrors += message.text() + " (" + message.location() + ")"
-        }
+    private fun record(label: String) {
+        issues[label] = (issues[label] ?: 0) + 1
     }
-    private val requestFailedHandler = java.util.function.Consumer<Request> { request ->
-        requestFailures += request.url() + " " + (request.failure() ?: "请求失败")
+
+    fun recordBlockedRequest() = record("已阻断外部请求")
+
+    private val pageErrorHandler = java.util.function.Consumer<String> {
+        record(if (isTimeoutMessage(it)) "页面脚本超时" else "页面脚本错误")
+    }
+    private val consoleHandler = java.util.function.Consumer<ConsoleMessage> { message ->
+        if (message.type() == "error") record(if (isTimeoutMessage(message.text())) "控制台超时" else "控制台错误")
+    }
+    private val requestFailedHandler = java.util.function.Consumer<Request> {
+        record(if (isTimeoutMessage(it.failure())) "资源加载超时" else "资源加载失败")
     }
     private val responseHandler = java.util.function.Consumer<Response> { response ->
-        if (response.status() >= 400) {
-            badResponses += response.status().toString() + " " + response.url()
-        }
+        if (response.status() >= 400) record("HTTP ${response.status()}")
     }
-    private val crashHandler = java.util.function.Consumer<Page> { crashes += "页面崩溃" }
+    private val crashHandler = java.util.function.Consumer<Page> { record("页面崩溃") }
     private val routeHandler = java.util.function.Consumer<Route> { route ->
         val url = route.request().url()
         if (RenderResourceAccessPolicy.isAllowed(url, allowedResourceUrls)) {
             route.resume()
         } else {
-            blockedRequests += url
+            recordBlockedRequest()
             route.abort()
         }
-    }
-    private val webSocketHandler = java.util.function.Consumer<WebSocketRoute> { socket ->
-        blockedRequests += socket.url()
-        socket.close()
     }
 
     fun install() {
@@ -431,58 +372,28 @@ private class PageDiagnostics(
         page.onResponse(responseHandler)
         page.onCrash(crashHandler)
         context.route("**/*", routeHandler)
-        context.routeWebSocket(Predicate<String> { true }, webSocketHandler)
     }
 
     fun requireHealthy() {
-        if (issues().isNotEmpty()) {
-            throw RenderException("页面存在脚本、控制台或资源错误")
-        }
+        if (issues.isNotEmpty()) throw RenderException("页面存在脚本, 控制台或资源错误")
     }
 
-    fun issues(): List<String> = buildList {
-        if (crashes.isNotEmpty()) {
-            add("页面崩溃")
-        }
-        addAll(pageErrors.summarize("页面脚本错误", 5))
-        addAll(consoleErrors.summarize("控制台错误", 10))
-        addAll(blockedRequests.summarize("已阻断外部请求", 5))
-        addAll(requestFailures.summarize("资源加载失败", 5))
-        addAll(badResponses.summarize("HTTP 错误", 5))
-    }
+    fun summary(): String = issues.entries.joinToString(", ") { (label, count) -> "$label: $count" }
 
-    /**
-     * 按内容去重并标注出现次数：原来 `take(4)` 会把同一条错误打印 4 遍，反而丢掉其他证据。
-     */
-    private fun List<String>.summarize(label: String, limit: Int): List<String> {
-        if (isEmpty()) return emptyList()
-        return groupingBy { it }.eachCount().entries.take(limit).map { (message, count) ->
-            if (count > 1) "$label (×$count): $message" else "$label: $message"
-        }
-    }
-
-    fun summary(): String {
-        val issues = issues()
-        return if (issues.isEmpty()) "" else "页面诊断:\n" + issues.joinToString("\n")
-    }
-
-    /**
-     * 扫描 DOM 里已经非法（负宽/负高/负半径）的 SVG 节点。浏览器只会说
-     * “A negative value is not valid”，不会告诉你是哪一个节点，这里补上元素路径和 outerHTML。
-     */
     fun geometryReport(): String =
         runCatching {
             (page.evaluate(GEOMETRY_SCRIPT) as? String).orEmpty()
         }.getOrElse {
-            "几何扫描失败: ${it.message}"
+            "几何扫描失败: ${it.javaClass.simpleName}"
         }.trim()
 
-    fun close(): Boolean {
+    fun close(deadline: RenderDeadline): Boolean {
         var clean = true
         clean = runCatching {
             page.navigate(
                 "about:blank",
                 Page.NavigateOptions()
+                    .setTimeout(deadline.timeout("清空页面"))
                     .setWaitUntil(WaitUntilState.DOMCONTENTLOADED),
             )
         }.isSuccess && clean
@@ -497,7 +408,7 @@ private class PageDiagnostics(
     }
 }
 
-private const val READY_SCRIPT = """async (timeoutMs) => {
+private const val READY_SCRIPT = """async ([timeoutMs, optionalSvgImages]) => {
   const deadline = Date.now() + Math.max(0, timeoutMs);
   const remaining = () => Math.max(0, deadline - Date.now());
   const withDeadline = (promise, label) => new Promise((resolve, reject) => {
@@ -516,7 +427,7 @@ private const val READY_SCRIPT = """async (timeoutMs) => {
     await withDeadline(document.fonts.ready, 'document.fonts.ready');
     const failedFont = Array.from(document.fonts).find(face => face.status === 'error');
     if (failedFont) {
-      throw new Error('字体加载失败: ' + (failedFont.family || '未知字体'));
+      throw new Error('字体加载失败');
     }
   }
 
@@ -525,11 +436,11 @@ private const val READY_SCRIPT = """async (timeoutMs) => {
     if (!image.complete) {
       await withDeadline(new Promise((resolve, reject) => {
         image.addEventListener('load', resolve, { once: true });
-        image.addEventListener('error', () => reject(new Error('图片加载失败: ' + (image.currentSrc || image.src))), { once: true });
+        image.addEventListener('error', () => reject(new Error('图片加载失败')), { once: true });
       }), '图片加载');
     }
     if (!image.naturalWidth || !image.naturalHeight) {
-      throw new Error('图片尺寸无效: ' + (image.currentSrc || image.src));
+      throw new Error('图片尺寸无效');
     }
     if (typeof image.decode === 'function') {
       await withDeadline(image.decode(), '图片解码');
@@ -545,13 +456,15 @@ private const val READY_SCRIPT = """async (timeoutMs) => {
       svgImageHrefs.add(href);
     }
   });
+  let missing = 0;
   await Promise.all(Array.from(svgImageHrefs).map(async href => {
     const image = new Image();
     image.src = href;
     try {
       await withDeadline(image.decode(), 'SVG 图片解码');
     } catch (error) {
-      throw new Error('SVG 图片解码失败: ' + href.slice(0, 96));
+      if (!optionalSvgImages || error.name !== 'EncodingError') throw error;
+      missing++;
     }
   }));
 
@@ -559,52 +472,24 @@ private const val READY_SCRIPT = """async (timeoutMs) => {
     new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     '布局刷新'
   );
-  return true;
+  return missing;
 }
 """
 
 private const val GEOMETRY_SCRIPT = """() => {
   const issues = [];
   const limit = 10;
-  const negative = (raw) => {
-    if (raw == null || raw === '') return false;
-    const value = Number.parseFloat(raw);
-    return Number.isFinite(value) && value < 0;
-  };
-  const describe = (element) => {
-    const parts = [];
-    let node = element;
-    for (let depth = 0; node && depth < 3; depth++, node = node.parentElement) {
-      const attrs = Array.from(node.attributes || [])
-        .slice(0, 6)
-        .map(attr => attr.name + '="' + attr.value + '"')
-        .join(' ');
-      parts.unshift('<' + node.tagName.toLowerCase() + (attrs ? ' ' + attrs : '') + '>');
-    }
-    return parts.join(' > ');
-  };
-  const push = (element, detail) => {
-    if (issues.length >= limit) return;
-    issues.push((issues.length + 1) + '. ' + detail +
-      '\n   路径: ' + describe(element) +
-      '\n   节点: ' + element.outerHTML.replace(/\s+/g, ' ').slice(0, 400));
-  };
-  for (const element of document.querySelectorAll('rect, image, use')) {
-    const width = element.getAttribute('width');
-    const height = element.getAttribute('height');
-    if (negative(width) || negative(height)) {
-      push(element, '<' + element.tagName.toLowerCase() + '> width=' + width + ' height=' + height +
-        ' x=' + element.getAttribute('x') + ' y=' + element.getAttribute('y'));
-    }
-  }
-  for (const element of document.querySelectorAll('circle, ellipse')) {
-    for (const name of ['r', 'rx', 'ry']) {
-      const value = element.getAttribute(name);
-      if (negative(value)) {
-        push(element, '<' + element.tagName.toLowerCase() + '> ' + name + '=' + value);
+  for (const tag of ['rect', 'image', 'use', 'circle', 'ellipse']) {
+    const names = tag === 'circle' || tag === 'ellipse' ? ['r', 'rx', 'ry'] : ['width', 'height'];
+    for (const [index, element] of document.querySelectorAll(tag).entries()) {
+      for (const name of names) {
+        const value = Number.parseFloat(element.getAttribute(name));
+        if (Number.isFinite(value) && value < 0) {
+          issues.push(tag + '[' + index + '] ' + name + '=' + value);
+          if (issues.length >= limit) return issues.join(', ');
+        }
       }
     }
   }
-  if (!issues.length) return '';
-  return '无效 SVG 几何 (' + issues.length + (issues.length >= limit ? '+' : '') + '):\n' + issues.join('\n');
+  return issues.join(', ');
 }"""

@@ -110,7 +110,7 @@ object UserListCards {
     }
 
     fun banner(user: MicroUser, assets: ImageAssets): String? {
-        return assets.resolveRef(user.coverUrl) ?: assets.resolveRef(user.cover?.url) ?: assets.localBanner()
+        return assets.withFallback { assets.resolveRef(user.coverUrl) ?: assets.resolveRef(user.cover?.url) ?: assets.localBanner() }
     }
 
     fun typeText(user: MicroUser, type: String?): String {

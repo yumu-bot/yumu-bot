@@ -47,8 +47,8 @@ object PanelMS {
     ): String {
         val song = param.songs.firstOrNull()
             ?: throw IllegalArgumentException("MS 需要至少一首歌曲")
-        val cards = applyScore(song, param.scores, assets)
-        val length = cards.size.coerceAtLeast(1)
+        val cardGs = applyScore(song, param.scores, assets)
+        val length = cardGs.size.coerceAtLeast(1)
         val interval = if (length == 5) 22.0 else 30.0
         val x = (1920.0 + interval - (interval + 350.0) * length) / 2.0
 
@@ -61,10 +61,10 @@ object PanelMS {
             MARK_INDEX,
         )
 
-        val cardBodies = cards.mapIndexed { index, card ->
+        val stringGs = cardGs.mapIndexed { index, card ->
             Svg.group(x + index * (interval + 350.0), 330.0, card)
         }.joinToString("\n")
-        svg = Svg.setText(svg, cardBodies, MARK_CARD_G)
+        svg = Svg.setText(svg, stringGs, MARK_CARD_G)
 
         val cardA2 = CardA2.render(MaiMS.songToCardA2(song, param.cabinet.name, assets), assets)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA2), MARK_CARD_A2)

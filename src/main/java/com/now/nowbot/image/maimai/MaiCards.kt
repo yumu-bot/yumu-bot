@@ -43,22 +43,22 @@ object MaiCardA1 {
         val mai = MaiAssets(assets)
         if (user == null || isEmptyUser(user)) return data(user, null, assets)
 
-        val plate = mai.plate(user.plateID)
-        val hasPlate = !plate.isNullOrBlank()
+        val plateImage = mai.plate(user.plateID)
+        val hasPlate = !plateImage.isNullOrBlank()
         val rating = user.rating ?: 0
         val percent = if (size > 0) Math.round(count.toDouble() / size * 100) else 0
-        val target = distRating ?: 0
+        val distributionRating = distRating ?: 0
         return CardA1Data(
-            background = mai.ratingBackground(if (target > 0) target else rating),
+            background = mai.ratingBackground(if (distributionRating > 0) distributionRating else rating),
             avatar = mai.avatarGuest(),
-            subBanner = plate,
+            subBanner = plateImage,
             top1 = user.name.orEmpty(),
             top2 = if (hasPlate) "" else user.proberName.orEmpty(),
             left1 = if (hasPlate) user.proberName.orEmpty() else "",
             left2 = danText(user.dan),
             right1 = "Harder: $count ($percent%)",
-            right2 = if (target > 0) "Rating: $rating (${target - rating})" else "Rating:",
-            right3b = (if (target > 0) target else rating).toString(),
+            right2 = if (distributionRating > 0) "Rating: $rating (${distributionRating - rating})" else "Rating:",
+            right3b = (if (distributionRating > 0) distributionRating else rating).toString(),
             right3m = "",
         )
     }
@@ -94,15 +94,15 @@ object MaiCardA1 {
             )
         }
 
-        val plate = mai.plate(user.plateID)
-        val hasPlate = !plate.isNullOrBlank()
+        val plateImage = mai.plate(user.plateID)
+        val hasPlate = !plateImage.isNullOrBlank()
         val dan = danText(user.dan)
         val base = user.base ?: 0
 
         return CardA1Data(
             background = mai.ratingBackground(user.rating ?: 0),
             avatar = mai.avatarGuest(),
-            subBanner = plate,
+            subBanner = plateImage,
             top1 = user.name.orEmpty(),
             top2 = if (hasPlate) "" else user.proberName.orEmpty(),
             left1 = if (hasPlate) user.proberName.orEmpty() else "",
@@ -151,10 +151,10 @@ object MaiCards {
             Svg.number(score.star)
         }
 
-        val combo = mai.comboIcon(score.combo)
+        val comboImage = mai.comboIcon(score.combo)
             ?.let { Svg.image(0.0, 0.0, 27.0, 30.0, it) }
             .orEmpty()
-        val sync = mai.syncIcon(score.sync)
+        val syncImage = mai.syncIcon(score.sync)
             ?.let { Svg.image(0.0, 0.0, 27.0, 30.0, it) }
             .orEmpty()
 
@@ -187,8 +187,8 @@ object MaiCards {
             colorRrect1 = difficultyColor,
             colorRrect2 = difficultyColor,
             colorRrect3 = difficultyColor,
-            component1 = combo,
-            component2 = sync,
+            component1 = comboImage,
+            component2 = syncImage,
             component3 = "",
             left3IsRight = false,
         )
@@ -197,7 +197,7 @@ object MaiCards {
 
 fun chuScoreToCardI3(score: com.now.nowbot.model.maimai.ChuScore, assets: ImageAssets): CardI3Data {
     val mai = MaiAssets(assets)
-    val scoreParts = Numbers.roundParts(score.score, -4, 0)
+    val scoreRound = Numbers.roundParts(score.score, -4, 0)
     val difficultyColor = MaiAssets.chunithmDifficultyColor(score.index)
     val rating = score.rating
     val ratingMax = score.star + 2.15
@@ -208,7 +208,7 @@ fun chuScoreToCardI3(score: com.now.nowbot.model.maimai.ChuScore, assets: ImageA
     }
     val difficulty = if (score.star <= 0.0) score.level.ifBlank { "?" } else Svg.number(score.star)
     val tooBright = score.index == 1
-    val chain = mai.chunithmChainIcon(score.combo)
+    val comboImage = mai.chunithmChainIcon(score.combo)
         ?.let { Svg.image(0.0, 0.0, 105.0, 15.0, it) }
         .orEmpty()
 
@@ -224,8 +224,8 @@ fun chuScoreToCardI3(score: com.now.nowbot.model.maimai.ChuScore, assets: ImageA
         left2 = score.charter,
         left3 = Numbers.round(rating, 2),
         left4 = ratingMaxText,
-        indexB = scoreParts.integer,
-        indexM = scoreParts.decimal,
+        indexB = scoreRound.integer,
+        indexM = scoreRound.decimal,
         indexR = "",
         indexBSize = 32.0,
         indexMSize = 20.0,
@@ -243,7 +243,7 @@ fun chuScoreToCardI3(score: com.now.nowbot.model.maimai.ChuScore, assets: ImageA
         colorRrect3 = difficultyColor,
         component1 = "",
         component2 = "",
-        component3 = chain,
+        component3 = comboImage,
         left3IsRight = true,
     )
 }

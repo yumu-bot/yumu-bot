@@ -45,14 +45,14 @@ object PanelC {
 
         val vsRow = max(red.size, blue.size)
         val totalRow = vsRow + ceil(none.size.toDouble() / 2).toInt()
-        val cards = mutableListOf<String>()
+        val cardCs = mutableListOf<String>()
 
         if (rating.isTeamVs) {
             red.forEachIndexed { index, player ->
-                cards += playerCard(player, true, assets, avatars, index + 1, 1, 2)
+                cardCs += playerCard(player, true, assets, avatars, index + 1, 1, 2)
             }
             blue.forEachIndexed { index, player ->
-                cards += playerCard(player, true, assets, avatars, index + 1, 2, 2)
+                cardCs += playerCard(player, true, assets, avatars, index + 1, 2, 2)
             }
         } else {
             val noneRow = floor(none.size.toDouble() / 2).toInt() + 1
@@ -60,12 +60,12 @@ object PanelC {
             var index = 0
             while (index < none.size) {
                 for (column in 0..1) {
-                    cards += playerCard(none[index + column], false, assets, avatars, vsRow + index / 2 + 1, column + 1, 2)
+                    cardCs += playerCard(none[index + column], false, assets, avatars, vsRow + index / 2 + 1, column + 1, 2)
                 }
                 index += 2
             }
             if (luckyDog != null) {
-                cards += playerCard(luckyDog, false, assets, avatars, vsRow + noneRow, 1, 1)
+                cardCs += playerCard(luckyDog, false, assets, avatars, vsRow + noneRow, 1, 1)
             }
         }
 
@@ -82,7 +82,7 @@ object PanelC {
             ScoreListLayout.MARK_BANNER_C,
         )
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, statA2), ScoreListLayout.MARK_MAIN)
-        svg = Svg.setText(svg, cards.joinToString("\n"), ScoreListLayout.MARK_MAIN)
+        svg = Svg.setText(svg, cardCs.joinToString("\n"), ScoreListLayout.MARK_MAIN)
         return svg
     }
 

@@ -1,6 +1,5 @@
 package com.now.nowbot.image.panel
 
-import com.now.nowbot.image.card.CardA1
 import com.now.nowbot.image.component.LabelE5
 import com.now.nowbot.image.component.LabelE5Data
 import com.now.nowbot.image.component.LabelSpec
@@ -15,6 +14,7 @@ import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.font.TextPart
 import com.now.nowbot.image.font.Typography
 import com.now.nowbot.image.resource.RenderResourceLease
+import com.now.nowbot.image.scorelist.ScoreListImages
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.util.ColorArray
 import com.now.nowbot.image.util.Colors
@@ -81,11 +81,11 @@ object PanelS {
             mm.firstOrNull()
         } ?: OsuUser.MatchmakingStats(provisional = false)
 
-        val title = PanelBatchSupport.panelName("Ranked Play Info", "RI")
+        val panelName = PanelBatchSupport.panelName("Ranked Play Info", "RI")
         var svg = template(hue)
-        svg = Svg.setText(svg, title, MARK_INDEX)
+        svg = Svg.setText(svg, panelName, MARK_INDEX)
 
-        val s1 = componentS1(
+        val componentS1 = componentS1(
             rank = mmFirst.rank,
             totalPlayers = param.totalPlayers,
             mode = param.mode,
@@ -93,23 +93,23 @@ object PanelS {
             provisional = mmFirst.provisional,
             hue = hue,
         )
-        val s2 = componentS2(param.rating, mmFirst.rating, hue)
-        val s4 = componentS4(param.recently, user.userID, assets, hue)
-        val s5 = componentS5(mmFirst.firstPlacements, mmFirst.plays, hue)
-        val s6 = componentS6(param.surrounding, assets, hue)
-        val s3 = componentS3(param.stats, mmFirst.plays, assets, hue)
+        val componentS2 = componentS2(param.rating, mmFirst.rating, hue)
+        val componentS4 = componentS4(param.recently, user.userID, assets, hue)
+        val componentS5 = componentS5(mmFirst.firstPlacements, mmFirst.plays, hue)
+        val componentS6 = componentS6(param.surrounding, assets, hue)
+        val componentS3 = componentS3(param.stats, mmFirst.plays, assets, hue)
 
-        val cardA1 = cardA1(user, assets, param.bannerIndex)
+        val cardA1 = ScoreListImages.userCard(user, null, assets, param.bannerIndex)
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), MARK_CARD_A1)
         svg = Svg.setTexts(
             svg,
             listOf(
-                Svg.group(40.0, 330.0, s1),
-                Svg.group(40.0, 700.0, s2),
-                Svg.group(500.0, 330.0, s3),
-                Svg.group(500.0, 560.0, s4),
-                Svg.group(1450.0, 330.0, s5),
-                Svg.group(1450.0, 500.0, s6),
+                Svg.group(40.0, 330.0, componentS1),
+                Svg.group(40.0, 700.0, componentS2),
+                Svg.group(500.0, 330.0, componentS3),
+                Svg.group(500.0, 560.0, componentS4),
+                Svg.group(1450.0, 330.0, componentS5),
+                Svg.group(1450.0, 500.0, componentS6),
             ),
             MARK_COMPONENT,
         )
@@ -170,17 +170,6 @@ object PanelS {
     <g id="Index">
     </g>
 </svg>""".trimIndent()
-    }
-
-    private fun cardA1(user: OsuUser, assets: ImageAssets, bannerIndex: Int?): String {
-        val data = CardA1.factory(user, null, assets)
-        return CardA1.render(
-            data.copy(
-                background = assets.resolveRef(data.background) ?: assets.localBanner(bannerIndex),
-                avatar = assets.resolveRef(data.avatar) ?: assets.local("avatar-guest.png"),
-            ),
-            assets,
-        )
     }
 
     private fun componentS1(

@@ -37,11 +37,11 @@ object PanelM {
     fun render(body: Map<String, Any?>, assets: ImageAssets): String {
         val input = LegacyPanelUser(body["user"])
         val user = requireNotNull(input.user) { "M 需要 user" }
-        val index = PanelBatchSupport.panelName("I'm Mapper (!ymim)", "IM")
-        val card = CardA1.render(UserListCards.mapper(user, assets, input.card), assets)
+        val panelName = PanelBatchSupport.panelName("I'm Mapper (!ymim)", "IM")
+        val cardA1 = CardA1.render(UserListCards.mapper(user, assets, input.card), assets)
         val fallback = assets.localBanner()
         val info = IM1Data(
-            background = assets.resolveRef(user.coverUrl.ifEmpty { user.cover?.url }) ?: fallback,
+            background = assets.withFallback { assets.resolveRef(user.coverUrl.ifEmpty { user.cover?.url }) ?: fallback },
             avatar = assets.avatar(user.avatarUrl, user.userID),
             name = user.username.ifEmpty { if (user.userID != 0L) "ID: ${user.userID}" else "Unknown" },
             groups = user.groups,
@@ -52,9 +52,9 @@ object PanelM {
         val guest = readSet(body["most_recent_ranked_guest_diff"])
         val genres = legacyCounts(body["genre"])
         ScoreListImages.prefetchCovers(popular.filterNotNull(), assets, compact = true)
-        var svg = Svg.setText(Templates.read("Panel_M.svg"), index, "<g id=\"Index_PM\">")
+        var svg = Svg.setText(Templates.read("Panel_M.svg"), panelName, "<g id=\"Index_PM\">")
         svg = Svg.setTexts(svg, titles(user), "<g id=\"Index_PM\">")
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, card), "<g id=\"Me_Card_A1\">")
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), "<g id=\"Me_Card_A1\">")
         svg = Svg.setText(svg, Svg.group(60.0, 350.0, IM1Component.render(info, assets)), "<g id=\"Me_PM\">")
         val popularCards = if (popular.isEmpty()) {
             assets.local("sticker_qiqi_oh.png")?.let { Svg.image(867.5, 410.0, 185.0, 185.0, it) }

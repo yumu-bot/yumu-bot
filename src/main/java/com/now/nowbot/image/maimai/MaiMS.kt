@@ -19,20 +19,20 @@ object MaiMS {
     fun songToCardA2(song: MaiSong, version: String?, assets: ImageAssets): CardA2Data {
         val mai = MaiAssets(assets)
         val background = mai.cover(song.songID.toLong())
-        var rawID = song.songID
+        var songID = song.songID
         val right3b: String
         if (version == "ANY") {
-            if (rawID >= 10000) rawID %= 10000
+            if (songID >= 10000) songID %= 10000
             right3b = when {
-                rawID >= 1000 -> "(1)"
-                rawID >= 100 -> "(10)"
-                rawID >= 10 -> "(100)"
+                songID >= 1000 -> "(1)"
+                songID >= 100 -> "(10)"
+                songID >= 10 -> "(100)"
                 else -> "(1000)"
             }
         } else {
             right3b = ""
         }
-        val versionText = song.info.version
+        val left2 = song.info.version
             .replace("でらっくす", "DX")
             .replace(" PLUS", "+")
 
@@ -43,12 +43,12 @@ object MaiMS {
             title2 = song.info.artist.ifEmpty { "-" },
             title3 = "",
             left1 = song.alias.orEmpty(),
-            left2 = versionText.ifEmpty { "-" },
+            left2 = left2.ifEmpty { "-" },
             left3 = MaiAssets.category(song.info.genre),
             right1 = if (song.info.bpm != 0) "BPM ${song.info.bpm}" else "",
             right2 = "songID:",
             right3b = right3b,
-            right3m = rawID.toString(),
+            right3m = songID.toString(),
             right3bSize = 36.0,
             right3mSize = 60.0,
         )
@@ -66,8 +66,8 @@ object MaiMS {
         val rating = score?.rating ?: 0
         val isUtage = song.isUtage
         val diffColors = MaiAssets.difficultyColors(index, isUtage)
-        val comboIcon = mai.comboIcon(score?.combo)
-        val syncIcon = mai.syncIcon(score?.sync)
+        val combo = mai.comboIcon(score?.combo)
+        val sync = mai.syncIcon(score?.sync)
         val rankImage = if (hasScore) mai.rankImage(rank) else null
         val achievementsText = MaiCards.achievementText(achievements)
         val mainB = if (hasScore) achievementsText.dropLast(3) else "-"
@@ -88,8 +88,8 @@ object MaiMS {
             cover = mai.cover(song.songID.toLong()),
             overlay = if (rank == "sssp") mai.overlayFoil() else null,
             type = mai.typeImage(song.type),
-            icon1 = comboIcon,
-            icon2 = syncIcon,
+            icon1 = combo,
+            icon2 = sync,
             icon3 = rankImage,
             label1 = MaiAssets.difficultyName(index, isUtage),
             label1Colors = diffColors,
@@ -160,10 +160,10 @@ object MaiMS {
         val level = MaiAssets.starLevel(dx, max)
         if (level <= 0) return ""
         val color = MaiAssets.starColor(level)
-        val delta = if (level >= 5) 14.0 else 16.0
+        val yDelta = if (level >= 5) 14.0 else 16.0
         return buildString {
             for (index in 0 until level) {
-                append(PanelDraw.diamond(-12.0, -12.0 - delta * index, 12.0, 12.0, color))
+                append(PanelDraw.diamond(-12.0, -12.0 - yDelta * index, 12.0, 12.0, color))
             }
         }
     }
@@ -253,12 +253,12 @@ object MaiMS {
             achievements > 0 -> max(27 * (achievements / double - 95) / 3, 10.0)
             else -> 0.0
         }
-        val progressRect = if (achievements > 0) {
+        val progressRrect = if (achievements > 0) {
             PanelDraw.linearGradientRect(10.0, 80.0, rrectWidth, 10.0, 5.0, colors)
         } else {
             ""
         }
-        val progressBase = PanelDraw.linearGradientRect(
+        val progressBaseRrect = PanelDraw.linearGradientRect(
             10.0, 80.0, 270.0, 10.0, 5.0, colors,
             listOf(0, 100), listOf(0, 0), 0.2,
         )
@@ -266,8 +266,8 @@ object MaiMS {
         return buildString {
             append("<g id=\"Base_LG1\">")
             append(Svg.rect(0.0, 0.0, 290.0, 210.0, 20.0, "#382E32", 1.0))
-            append(progressBase)
-            append(progressRect)
+            append(progressBaseRrect)
+            append(progressRrect)
             append("</g>")
             append("<g id=\"Icon_LG1\">")
             append(Svg.image(17.0, 30.0, 40.0, 25.0, noteIcon(mai, "tap").orEmpty()))
@@ -312,8 +312,8 @@ object MaiMS {
     private fun judgeScore(score: Double): String {
         if (score.isNaN()) return ""
         val sign = if (score > 0) "+" else if (score < 0) "-" else ""
-        val parts = Numbers.floorParts(kotlin.math.abs(score), 4)
-        return sign + parts.integer + parts.decimal
+        val scoreNumber = Numbers.floorParts(kotlin.math.abs(score), 4)
+        return sign + scoreNumber.integer + scoreNumber.decimal
     }
 
     private data class Progress(

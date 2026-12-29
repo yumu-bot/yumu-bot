@@ -3,27 +3,20 @@ package com.now.nowbot.image.anim
 import dev.matrixlab.webp4j.gif.GifDecoderJava
 import java.awt.AlphaComposite
 import java.awt.image.BufferedImage
+import java.io.DataInputStream
 
 object GifAnimatedReader {
-    private const val MAX_FRAMES = 512
-    private const val MAX_DIMENSION = 8_192
-    private const val MAX_TOTAL_PIXELS = 64_000_000L
-
     fun read(bytes: ByteArray): AnimatedImage {
+        // GifDecoderJava 返回首帧尺寸, 局部首帧不一定覆盖整个逻辑画布.
+        val input = DataInputStream(bytes.inputStream())
+        input.skipNBytes(6)
+        val width = input.readShortLe()
+        val height = input.readShortLe()
+        checkAvatarSize("GIF", width, height)
+        val count = countFrames(input, width, height)
         val data = GifDecoderJava.decodeGif(bytes)
         val frames = data.frames
-        if (frames.isEmpty()) throw IllegalArgumentException("GIF 没有帧")
-        if (frames.size > MAX_FRAMES) throw IllegalArgumentException("GIF 帧数超出上限: ${frames.size}")
-
-        // GifDecoderJava 返回首帧尺寸, 局部首帧不一定覆盖整个逻辑画布.
-        val width = (bytes[6].toInt() and 0xFF) or ((bytes[7].toInt() and 0xFF) shl 8)
-        val height = (bytes[8].toInt() and 0xFF) or ((bytes[9].toInt() and 0xFF) shl 8)
-        if (width !in 1..MAX_DIMENSION || height !in 1..MAX_DIMENSION) {
-            throw IllegalArgumentException("GIF 画布尺寸超出上限: ${width}x$height")
-        }
-        if (width.toLong() * height > MAX_TOTAL_PIXELS) {
-            throw IllegalArgumentException("GIF 画布像素数超出上限")
-        }
+        require(frames.size == count) { "GIF 解码帧数不一致: ${frames.size}/$count" }
 
         val canvas = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
         val output = ArrayList<BufferedImage>(frames.size)
@@ -84,6 +77,45 @@ object GifAnimatedReader {
             loopCount = data.loopCount,
             hasAlpha = hasAlpha,
         )
+    }
+
+    private fun countFrames(input: DataInputStream, width: Int, height: Int): Int {
+        val flags = input.readUnsignedByte()
+        input.skipNBytes(2)
+        input.skipColorTable(flags)
+        var count = 0
+        while (true) {
+            when (input.readUnsignedByte()) {
+                0x3B -> {
+                    require(count > 0) { "GIF 没有帧" }
+                    return count
+                }
+                0x21 -> input.skipNBytes(1)
+                0x2C -> {
+                    checkAvatarSize("GIF", width, height, ++count)
+                    val x = input.readShortLe()
+                    val y = input.readShortLe()
+                    val w = input.readShortLe()
+                    val h = input.readShortLe()
+                    require(w > 0 && h > 0 && x + w <= width && y + h <= height) { "GIF 帧超出画布" }
+                    input.skipColorTable(input.readUnsignedByte())
+                    input.skipNBytes(1)
+                }
+                else -> throw IllegalArgumentException("GIF 块类型非法")
+            }
+            // 扩展块和 LZW 数据都以长度为 0 的子块结束.
+            while (true) {
+                val size = input.readUnsignedByte()
+                if (size == 0) break
+                input.skipNBytes(size.toLong())
+            }
+        }
+    }
+
+    private fun DataInputStream.readShortLe() = readUnsignedByte() or (readUnsignedByte() shl 8)
+
+    private fun DataInputStream.skipColorTable(flags: Int) {
+        if (flags and 0x80 != 0) skipNBytes(3L shl ((flags and 7) + 1))
     }
 
     private fun copyOf(image: BufferedImage): BufferedImage {

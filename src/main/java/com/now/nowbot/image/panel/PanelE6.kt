@@ -51,11 +51,11 @@ object PanelE6 {
         val banner = assets.mapBackground(beatmap, "cover")
         val time = set.rankedDate?.let { "ranked time: ${TimeFormat.formatted(it)} (${TimeFormat.difference(it)})" }
             ?: "updated time: ${TimeFormat.formatted(beatmap.lastUpdated)} (${TimeFormat.difference(beatmap.lastUpdated)})"
-        val title = PanelBatchSupport.panelName("Map Statistics (!ymm)", "M", "$time // request time: ${TimeFormat.nowTimestamp()}")
-        var svg = Svg.setText(Templates.read("Panel_E.svg"), title, "<g id=\"Index\">")
-        val card = CardA1.factory(input.user, null, assets, input.card)
-        val user = if (input.qq != null) card.copy(right1 = "QQ: ${input.qq}") else card
-        svg = Svg.setText(svg, Svg.group(40.0, 40.0, CardA1.render(user, assets)), "<g id=\"Card_A1\">")
+        val panelName = PanelBatchSupport.panelName("Map Statistics (!ymm)", "M", "$time // request time: ${TimeFormat.nowTimestamp()}")
+        var svg = Svg.setText(Templates.read("Panel_E.svg"), panelName, "<g id=\"Index\">")
+        val cardA1Data = CardA1.factory(input.user, null, assets, input.card)
+        val cardA1 = CardA1.render(if (input.qq != null) cardA1Data.copy(right1 = "QQ: ${input.qq}") else cardA1Data, assets)
+        svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA1), "<g id=\"Card_A1\">")
         svg = Svg.setTexts(svg, listOf(
             Svg.group(40.0, 330.0, E1Component.render(beatmap, ruleset, emptyList(), originalStar = 0.0)),
             Svg.group(40.0, 500.0, E7Components.e2(E2Data(density, beatmap, rank))),

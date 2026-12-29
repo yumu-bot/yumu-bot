@@ -536,7 +536,7 @@ class PanelRenderDispatcher(
             "EPSILON" -> {
                 val user = epsilonUser(payload, key)
                 context.renderBytes {
-                    PanelEpsilon.render(user, context.lease, context.remoteImageSource, htmlRenderer)
+                    PanelEpsilon.render(user, context.lease, context.remoteImageSource, htmlRenderer, policy.svgScreenshotTimeoutMillis)
                 }
             }
 
@@ -544,7 +544,7 @@ class PanelRenderDispatcher(
                 val user = epsilonUser(payload, key)
                 context.renderBytes {
                     PanelEpsilon2.renderImage(
-                        user, context.lease, context.remoteImageSource, htmlRenderer, policy.defaultFormat,
+                        user, context.lease, context.remoteImageSource, htmlRenderer, policy,
                     )
                 }
             }
@@ -553,7 +553,7 @@ class PanelRenderDispatcher(
                 val user = zetaUser(payload, key)
                 context.renderBytes {
                     PanelZeta.render(
-                        user, context.lease, context.remoteImageSource, htmlRenderer, policy.defaultFormat,
+                        user, context.lease, context.remoteImageSource, htmlRenderer, policy,
                     )
                 }
             }

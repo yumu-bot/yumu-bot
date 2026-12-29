@@ -105,7 +105,8 @@ object PanelN {
         svg = Svg.setText(svg, Svg.group(40.0, 40.0, cardA2), MARK_BEATMAP_A2)
 
         val host = set.creatorData
-        svg = Svg.setText(svg, Svg.group(60.0, 350.0, IM1Component.render(IM1Data.fromUser(host, assets), assets)), MARK_ME)
+        val cardO1 = IM1Component.render(IM1Data.fromUser(host, assets), assets)
+        svg = Svg.setText(svg, Svg.group(60.0, 350.0, cardO1), MARK_ME)
 
         val guestTitle = Fonts.torus.textPath("Guest Mappers", 60.0, 730.0, 30.0, "left baseline", "#fff")
         val tagTitle = Fonts.torus.textPath("Tags", 60.0, 910.0, 30.0, "left baseline", "#fff")

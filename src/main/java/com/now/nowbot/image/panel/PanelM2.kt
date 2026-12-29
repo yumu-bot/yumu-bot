@@ -17,6 +17,7 @@ import com.now.nowbot.image.draw.randomBanner
 import com.now.nowbot.image.font.Fonts
 import com.now.nowbot.image.maimai.maiImageAssets
 import com.now.nowbot.image.resource.RenderResourceLease
+import com.now.nowbot.image.scorelist.ScoreListImages
 import com.now.nowbot.image.svg.Svg
 import com.now.nowbot.image.userlist.UserListCards
 import com.now.nowbot.image.util.ColorArray
@@ -71,11 +72,13 @@ object PanelM2 {
         val averageDifficulty = (body["average_difficulty"] as? Number)?.toDouble() ?: 0.0
         val covers = mutableMapOf<Long, String?>()
         fun cover(id: Long, url: String = ""): String? = covers.getOrPut(id) {
-            assets.remote(url.ifBlank { "https://assets.ppy.sh/beatmaps/$id/covers/list@2x.jpg" }) ?: assets.local("card-default.webp")
+            assets.withFallback {
+                assets.remote(url.ifBlank { "https://assets.ppy.sh/beatmaps/$id/covers/list@2x.jpg" }) ?: assets.local("card-default.webp")
+            }
         }
 
-        val m1 = statistics(user, body, assets)
-        val m2 = buildString {
+        val componentM1 = statistics(user, body, assets)
+        val componentM2 = buildString {
             append(base("Most Popular Beatmaps", 490.0, 300.0, hue))
             popular.forEachIndexed { i, item ->
                 val rating = item.rating.toString().toDouble()
@@ -92,9 +95,9 @@ object PanelM2 {
                 append(Svg.group(10.0 + i % 3 * 160, 40.0 + i / 3 * 130, CardD2.render(card, card.background)))
             }
         }
-        val m3 = piePanel(readIntArray(body, "genre"), false, hue, assets)
-        val m4 = piePanel(readIntArray(body, "language"), true, hue, assets)
-        val m6 = buildString {
+        val componentM3 = piePanel(readIntArray(body, "genre"), false, hue, assets)
+        val componentM4 = piePanel(readIntArray(body, "language"), true, hue, assets)
+        val componentM6 = buildString {
             append(base("Recently Ranked Maps", 330.0, 300.0, hue))
             recentRanked.forEachIndexed { i, set ->
                 val title = set.title + if (set.type == "guest") " [${set.creator}]" else ""
@@ -102,7 +105,7 @@ object PanelM2 {
                 append(Svg.group(15.0, 40.0 + i * 52, mapLabel(cover(set.beatmapsetID, set.covers.list2x), title, 300.0, hue, bars = bars)))
             }
         }
-        val m5 = buildString {
+        val componentM5 = buildString {
             append(base("Recently Activities", 470.0, 300.0, hue))
             val full = activities.size <= 5
             val columns = if (full) 1 else 2
@@ -117,12 +120,14 @@ object PanelM2 {
                 append(Svg.group(15.0 + i % columns * 225, 40.0 + i / columns * 52, label))
             }
         }
-        val m7 = distribution("Difficulty", readIntArray(body, "difficulty_arr"), "${Numbers.round(averageDifficulty, 2)}*",
+        val componentM7 = distribution("Difficulty", readIntArray(body, "difficulty_arr"), "${Numbers.round(averageDifficulty, 2)}*",
             listOf("0", "2", "2.8", "4", "5.3", "6.5", "8", "10", "..."), hue)
-        val m8 = distribution("Length", readIntArray(body, "length_arr"), "${averageLength / 60}:${(averageLength % 60).toString().padStart(2, '0')}",
+        val componentM8 = distribution("Length", readIntArray(body, "length_arr"), "${averageLength / 60}:${(averageLength % 60).toString().padStart(2, '0')}",
             listOf("0", "1:00", "1:40", "2:20", "3:00", "3:40", "4:20", "5:00", "..."), hue)
-        val m9 = cooperation(guests, hue, assets)
-        val banner = assets.resolveRef(assets.profile(user)?.banner) ?: assets.randomBanner()
+        val componentM9 = cooperation(guests, hue, assets)
+        val banner = assets.withFallback { assets.resolveRef(assets.profile(user)?.banner) ?: assets.randomBanner() }
+        val background = ScoreListImages.userBackground(user, assets)
+        val cardA1 = CardA1.render(UserListCards.mapper(user, assets, background), assets)
         return buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
             append("<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"1920\" height=\"1080\" viewBox=\"0 0 1920 1080\">")
@@ -131,16 +136,16 @@ object PanelM2 {
             append(bannerBase)
             if (banner != null) append("<g clip-path=\"url(#clippath-PM2-1)\">${Svg.image(0.0, 0.0, 1920.0, 320.0, banner, 0.7)}</g>")
             append(PanelDraw.rect(0.0, 290.0, 1920.0, 790.0, 30.0, PanelColor.bottom(hue)))
-            append(Svg.group(1390.0, 740.0, m9))
-            append(Svg.group(1390.0, 535.0, m8))
-            append(Svg.group(1390.0, 330.0, m7))
-            append(Svg.group(1040.0, 740.0, m6))
-            append(Svg.group(550.0, 740.0, m5))
-            append(Svg.group(970.0, 330.0, m4))
-            append(Svg.group(550.0, 330.0, m3))
-            append(Svg.group(40.0, 740.0, m2))
-            append(Svg.group(40.0, 330.0, m1))
-            append(Svg.group(40.0, 40.0, CardA1.render(UserListCards.mapper(user, assets), assets)))
+            append(Svg.group(1390.0, 740.0, componentM9))
+            append(Svg.group(1390.0, 535.0, componentM8))
+            append(Svg.group(1390.0, 330.0, componentM7))
+            append(Svg.group(1040.0, 740.0, componentM6))
+            append(Svg.group(550.0, 740.0, componentM5))
+            append(Svg.group(970.0, 330.0, componentM4))
+            append(Svg.group(550.0, 330.0, componentM3))
+            append(Svg.group(40.0, 740.0, componentM2))
+            append(Svg.group(40.0, 330.0, componentM1))
+            append(Svg.group(40.0, 40.0, cardA1))
             append(PanelDraw.rect(510.0, 40.0, 195.0, 60.0, 15.0, PanelColor.middle(hue)))
             append(PanelBatchSupport.panelName("I'm Mapper v2", "IM"))
             append("</svg>")

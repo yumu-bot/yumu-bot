@@ -45,7 +45,7 @@ data class CardMSData(
 object CardMS {
     fun render(data: CardMSData): String {
         val label1Width = Fonts.berlinBold.width(data.label1, 36.0)
-        val label1Rect = PanelDraw.linearGradientRect(
+        val label1Rrect = PanelDraw.linearGradientRect(
             20.0, 20.0, label1Width + 40.0, 50.0, 25.0,
             data.label1Colors, listOf(100, 0), listOf(80, 20), 1.0,
         )
@@ -55,7 +55,7 @@ object CardMS {
         )
 
         val label2Width = Fonts.berlinBold.width(data.label2, 48.0)
-        val label2Rect = PanelDraw.linearGradientRect(
+        val label2Rrect = PanelDraw.linearGradientRect(
             310.0 - label2Width - 40.0, 255.0, label2Width + 40.0, 50.0, 25.0,
             data.label2Colors, listOf(100, 0), listOf(80, 20), 1.0,
         )
@@ -92,20 +92,20 @@ object CardMS {
             135.0, 445.0, "left baseline",
         )
 
-        val colors = if (data.rrect1Color1.isNotEmpty() && data.rrect1Color2.isNotEmpty()) {
+        val colorArray = if (data.rrect1Color1.isNotEmpty() && data.rrect1Color2.isNotEmpty()) {
             listOf(data.rrect1Color1, data.rrect1Color2)
         } else {
             com.now.nowbot.image.util.ColorArray.cyan
         }
         val rrect1Top = if (data.rrect1Percent > 0) {
             PanelDraw.linearGradientRect(
-                130.0, 450.0, max(180.0 * data.rrect1Percent, 10.0), 10.0, 5.0, colors,
+                130.0, 450.0, max(180.0 * data.rrect1Percent, 10.0), 10.0, 5.0, colorArray,
             )
         } else {
             ""
         }
         val rrect1Base = PanelDraw.linearGradientRect(
-            130.0, 450.0, 180.0, 10.0, 5.0, colors,
+            130.0, 450.0, 180.0, 10.0, 5.0, colorArray,
             listOf(0, 100), listOf(0, 0),
             data.rrect1BaseOpacity.takeIf { it > 0 } ?: 0.1,
         )
@@ -137,8 +137,8 @@ object CardMS {
             append(Svg.image(30.0, 250.0, 90.0, 60.0, data.type.orEmpty()))
             append(rrect1Base)
             append(rrect1Top)
-            append(label2Rect)
-            append(label1Rect)
+            append(label2Rrect)
+            append(label1Rrect)
             append(Svg.group(30.0, 480.0, data.component))
             append("</g>")
             append("<g id=\"Text\">")
