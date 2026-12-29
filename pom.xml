@@ -67,6 +67,9 @@
         <java.version>25</java.version>
         <skipTests>false</skipTests>
         <kotlin.version>2.4.10</kotlin.version>
+        <kotlin.compiler.daemon>false</kotlin.compiler.daemon>
+        <kotlin.compiler.incremental>true</kotlin.compiler.incremental>
+        <maven.compiler.fork>false</maven.compiler.fork>
     </properties>
     <dependencyManagement>
         <dependencies>

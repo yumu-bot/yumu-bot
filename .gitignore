@@ -5,7 +5,8 @@ target/
 !**/src/test/**/target/
 src/main/resources/*.yaml
 src/test/
-.mvn/
+**/.mvn/*
+!/.mvn/jvm.config
 
 ### STS ###
 .apt_generated

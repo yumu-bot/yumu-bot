@@ -124,6 +124,20 @@ render:
 - 图片下载直连, 不读取旧 `USE_PROXY`, 也不使用 osu! API 的代理配置. 需要代理的环境应先配置可用的网络出口或预置本地素材. 普通外链及重定向必须解析到公网地址. LXNS 被限流或返回 HTML 时回退默认图, 不向素材站发送开发者令牌.
 - 用 `yumu.mirror.url` 和 `yumu.mirror.endpoint.background` 配置可信镜像及路径, 例如 `/api/beatmaps/{bid}/background`. 仅该镜像可使用内网地址. `yumu.mirror.token` 为空时读取 `API_TOKEN`, 自动去除已有的 `Authentication:` 和 `Bearer` 前缀, 再发送一次 `Authentication: Bearer ...`. 旧 `DIFF_AUTH=xxx` 会自动补 `admin`, 迁移时应填 `admin xxx`. 原有 Kotlin 裸令牌不会自动加 `admin`. 镜像返回的二跳地址仍按公网规则下载, 不转发认证头.
 
+### 小内存源码构建
+
+从项目根目录执行 `mvn clean compile` 全量编译主代码. 日常修改后运行 `mvn compile`, 不要清除 `target/kotlin-ic`. Kotlin 增量编译在当前 Maven 插件中仍标为实验性, 遇到缓存异常可执行 `mvn -Dkotlin.compiler.incremental=false clean compile`.
+
+项目的 `.mvn/jvm.config` 设置 Maven 初始堆 128 MiB, 最大堆 2 GiB. Kotlin 和 javac 默认在 Maven 进程内编译, 不再分别分配 JVM 堆. 这不限制运行时服务, 也不是进程总内存上限. 还需为元空间, 代码缓存和其他原生内存留余量.
+
+构建容器内存紧张时可单次覆盖, 不必修改全局配置:
+
+```bash
+MAVEN_OPTS="-Xmx1536m -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=128m" mvn clean compile
+```
+
+以上命令适用于 HotSpot 系 JVM 和标准 `mvn` 启动脚本. 低内存模式可能延长全量编译时间. IDE, `mvnd`, 测试和打包的内存需求需单独评估.
+
 ### 配置文件
 
 项目使用 spring boot 开发, 默认文件配置在 [application.yaml](src/main/resources/application.yaml), 根据注释进行修改.
