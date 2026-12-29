@@ -60,8 +60,10 @@ class YearSummaryService(
                 timeline, sessions, retries, start, cutoff, asOf, previousTop[mode] ?: 0.0,
             )
         }
-        val evidenceIDs = modes.flatMap { it.candidates }.flatMap { it.evidenceScoreIDs }.toHashSet()
-        val evidenceScores = (timeline + history).distinctBy { it.id }.filter { it.id in evidenceIDs }.map { score ->
+        val evidenceIDs = modes.flatMap { it.selectedStories }.flatMap { it.evidenceScoreIDs }.toHashSet()
+        val evidence = (timeline.asSequence() + history.asSequence())
+            .filter { it.id in evidenceIDs }.distinctBy { it.id }
+        val evidenceScores = evidence.map { score ->
             YearSummaryEvidenceScore(
                 scoreID = score.id,
                 beatmapID = score.beatmapID,
@@ -76,7 +78,7 @@ class YearSummaryService(
                 perfect = score.perfect,
                 beatmap = score.beatmap,
             )
-        }
+        }.toList()
         return YearSummary(
             userID,
             profile.username,
@@ -286,13 +288,25 @@ class YearSummaryService(
         val retained = candidates.values.flatten()
             .sortedWith(compareByDescending<YearStory> { it.quality }.thenBy { it.type.ordinal }
                 .thenByDescending { storyTieBreak(it) }.thenBy { it.lastScoreEndedAt })
-        val selected = selectStories(retained)
+        // 先用完整成绩去重, 展示时只保留有代表性的记录.
+        val selected = selectStories(retained).map { story ->
+            val ids = story.evidenceScoreIDs
+            val samples = when (story.type) {
+                YearStoryType.CLOCK_OUT, YearStoryType.LAST_TRY_BEST -> listOf(ids.last())
+                YearStoryType.COMEBACK, YearStoryType.REVENGE, YearStoryType.FORMER_LIMIT -> ids.takeLast(2)
+                else -> if (ids.size > 2) listOf(ids.first(), ids.last()) else ids
+            }
+            story.copy(evidenceScoreIDs = samples)
+        }
+        val dailyCounts = scores.groupingBy { it.day() }.eachCount().toSortedMap()
+        val beatmapCount = scores.map { it.beatmapID }.distinct().size
         return YearModeSummary(
-            mode, scores.size, scores.count { it.passed }, scores.map { it.beatmapID }.distinct().size,
-            scores.map { it.day() }.distinct().size, modeSessions.size, retries.size,
-            comment(scores), retained, selected,
+            mode, scores.size, scores.count { it.passed }, beatmapCount,
+            dailyCounts.size, modeSessions.size, retries.size,
+            "${scores.size} 条成绩, $beatmapCount 张谱面, ${dailyCounts.size} 个活跃日.",
+            activity(dailyCounts, cutoff), selected,
             listOf(
-                "日期均为北京时间; 年内至少 $MIN_SCORES 条成绩",
+                "活跃日按北京时间自然日统计; 年内至少 $MIN_SCORES 条成绩; 每项最多展示两条成绩",
                 "游玩段和 RE 段按结束时间推断, 空开始时间不按 0 处理; 跨年段仅计年内成绩",
                 "少 miss: 判定至少 100, miss 占比不超过 1%, 准确率至少 95%(catch 99%); 不保证消除 miss 即可 FC",
                 "切换模式打断 RE 和连续纪录; 段末纪录后的无成绩时段检查所有模式, 观察至少 6 小时",
@@ -605,10 +619,27 @@ class YearSummaryService(
         return selected
     }
 
-    private fun comment(scores: List<YearSummaryScore>): String =
-        "${scores.size} 条成绩, ${scores.map { it.beatmapID }.distinct().size} 张谱面, ${
-            scores.map { it.day() }.distinct().size
-        } 个活跃日."
+    private fun activity(dailyCounts: Map<LocalDate, Int>, cutoff: Instant): YearActivity {
+        val monthly = IntArray(cutoff.minusNanos(1).atZone(ZONE).monthValue)
+        val busiest = dailyCounts.maxBy { it.value }
+        var previous: LocalDate? = null
+        var streak = 0
+        var longest = 0
+        var end = busiest.key
+        for ((day, count) in dailyCounts) {
+            monthly[day.monthValue - 1] += count
+            streak = if (previous?.plusDays(1) == day) streak + 1 else 1
+            if (streak > longest) {
+                longest = streak
+                end = day
+            }
+            previous = day
+        }
+        return YearActivity(
+            monthly.toList(), busiest.key.format(DATE_FORMAT), busiest.value, longest,
+            end.minusDays(longest - 1L).format(DATE_FORMAT), end.format(DATE_FORMAT),
+        )
+    }
 
     private fun YearSummaryScore.key() = beatmapID to modsKey
     private fun YearSummaryScore.day() = endedAt.atZone(ZONE).toLocalDate()

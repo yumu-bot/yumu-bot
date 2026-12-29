@@ -35,9 +35,19 @@ data class YearModeSummary(
     val sessionCount: Int,
     val retrySessionCount: Int,
     val comment: String,
-    val candidates: List<YearStory>,
+    val activity: YearActivity,
     val selectedStories: List<YearStory>,
     val notes: List<String>,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearActivity(
+    val monthlyCounts: List<Int>,
+    val busiestDay: String,
+    val busiestDayCount: Int,
+    val streakDays: Int,
+    val streakStart: String,
+    val streakEnd: String,
 )
 
 enum class YearStoryCategory {
