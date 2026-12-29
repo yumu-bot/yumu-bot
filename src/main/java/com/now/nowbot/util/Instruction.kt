@@ -882,7 +882,13 @@ enum class Instruction(val pattern: Pattern) {
         appendIgnore()
         appendSpace()
         appendBID()
-        appendMod()
+        appendGroup(MAYBE) {
+            append("($PATTERN_PLUS|(mods?|模组)$PATTERN_EQUAL)?")
+            appendSpace()
+            appendCaptureGroup(FLAG_MOD, PATTERN_MOD, EXIST, EXIST)
+            appendCaptureGroup("position", PATTERN_NUMBER, MORE)
+            append("(?=\\s|$)")
+        }
         appendSpace()
         appendCaptureGroup("round", "[\\w\\s]", MORE)
     }),

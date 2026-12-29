@@ -46,7 +46,11 @@ object PanelA8 {
                 colorLabelText = if (entry.star < 4) "#1c1719" else "#fff",
                 blur = if (entry.revealed) 5.0 else 30.0,
             )
-            val x = if ((index + 1) % 2 == 1) 40.0 else 980.0
+            val x = when {
+                index % 2 == 1 -> 980.0
+                index == cards.lastIndex -> 510.0
+                else -> 40.0
+            }
             val y = 330.0 + (index / 2) * 150.0
             Svg.group(x, y, CardC3.render(card, assets))
         }.joinToString("\n")

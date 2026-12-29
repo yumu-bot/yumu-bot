@@ -40,22 +40,15 @@ class KitaService(
 
     @Throws(Throwable::class)
     override fun handleMessage(event: MessageEvent, param: Matcher): ServiceCallStatistic? {
-        val mod: String
-        val position: Short
         val beatmap: Beatmap
         val hasBG = param.group("noBG") == null
         val bidStr: String? = param.group(FLAG_BID)
 
         val bid: Long = bidStr?.toLongOrNull() ?: throw IllegalArgumentException.WrongException.BeatmapID()
 
-        if (param.group(FLAG_MOD) == null) {
-            mod = "NM"
-            position = 1
-        } else {
-            val modStr = param.group("mod")?.uppercase()?.substring(0, 2) ?: throw IllegalArgumentException.WrongException.Mod()
-            mod = modStr.take(2)
-            position = modStr.substring(2).toShortOrNull() ?: throw IllegalArgumentException.WrongException("请输入正确的位置！")
-        }
+        val mod = param.group(FLAG_MOD)?.uppercase() ?: "NM"
+        val position = (param.group("position") ?: "1").toShortOrNull()
+            ?: throw IllegalArgumentException.WrongException("请输入正确的位置")
 
         val round =
             if (param.group("round") == null) {

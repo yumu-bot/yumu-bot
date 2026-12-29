@@ -11,6 +11,7 @@ import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ThreadLocalRandom
 
 fun interface RenderAssetRegistry {
@@ -264,7 +265,12 @@ class ImageAssets(
 }
 
 object Templates {
-    fun read(name: String): String {
+    private val svgTemplates = ConcurrentHashMap<String, String>()
+
+    fun read(name: String): String =
+        if (name.endsWith(".svg")) svgTemplates.computeIfAbsent(name, ::load) else load(name)
+
+    private fun load(name: String): String {
         val stream = Templates::class.java.getResourceAsStream("/templates/draw/$name")
             ?: throw IllegalStateException("template not found: $name")
         return stream.use { it.readBytes().toString(Charsets.UTF_8) }
