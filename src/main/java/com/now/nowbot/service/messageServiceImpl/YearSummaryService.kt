@@ -61,7 +61,8 @@ class YearSummaryService(
             )
         }
         val evidenceIDs = modes.flatMap { it.selectedStories }.flatMap { it.evidenceScoreIDs }.toHashSet()
-        val evidence = (timeline.asSequence() + history.asSequence())
+        // 证据成绩必须全部来自当年, 历史成绩只用于纪录等基线计算.
+        val evidence = annual.asSequence()
             .filter { it.id in evidenceIDs }.distinctBy { it.id }
         val evidenceScores = evidence.map { score ->
             YearSummaryEvidenceScore(
@@ -107,6 +108,7 @@ class YearSummaryService(
         asOf: Instant,
         previousTop: Double,
     ): YearModeSummary {
+        val annualIDs = scores.mapTo(mutableSetOf()) { it.id }
         val candidates = mutableMapOf<YearStoryType, MutableList<YearStory>>()
         val modeSessions =
             sessions.map { segment -> segment.filter { it.mode == mode && it.endedAt >= start && it.endedAt < cutoff } }
@@ -131,6 +133,8 @@ class YearSummaryService(
             notes: List<String> = emptyList(),
         ) {
             if (evidence.isEmpty()) return
+            // 每项故事的证据都必须是当年成绩, 不能引用跨年历史成绩.
+            if (evidence.any { it.id !in annualIDs }) return
             val bucket = candidates.getOrPut(type) { mutableListOf() }
             if (bucket.size == 3 && quality < bucket.minOf { it.quality }) return
             val ordered = evidence.distinctBy { it.id }.sortedWith(SCORE_ORDER)
@@ -311,7 +315,7 @@ class YearSummaryService(
                 "少 miss: 判定至少 100, miss 占比不超过 1%, 准确率至少 95%(catch 99%); 不保证消除 miss 即可 FC",
                 "切换模式打断 RE 和连续纪录; 段末纪录后的无成绩时段检查所有模式, 观察至少 6 小时",
                 "单日 PP 为同谱面最高 PP 正向增量合计, 未加权, 非账户 PP 净增",
-                "个人纪录仅限库内历史; 包含相关谱面年初前成绩",
+                "个人纪录基线参考库内历史, 包含相关谱面年初前成绩; 但仅展示年内证据成绩",
             ),
         )
     }

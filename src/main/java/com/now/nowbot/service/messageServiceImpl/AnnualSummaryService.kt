@@ -5,6 +5,7 @@ import com.now.nowbot.entity.ServiceCallStatistic
 import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
 import com.now.nowbot.qq.event.MessageEvent
+import com.now.nowbot.restrict.RestrictUtils.isSuperAdmin
 import com.now.nowbot.service.ImageService
 import com.now.nowbot.service.MessageService
 import com.now.nowbot.service.MessageService.DataValue
@@ -16,6 +17,8 @@ import com.now.nowbot.util.command.FLAG_DATA
 import com.now.nowbot.util.command.OsuModeExtractor
 import com.now.nowbot.util.command.StripPipeline
 import org.springframework.stereotype.Service
+import java.time.LocalDate
+import java.time.ZoneId
 
 @Service("ANNUAL_SUMMARY")
 class AnnualSummaryService(
@@ -28,6 +31,10 @@ class AnnualSummaryService(
     override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<AnnualSummaryParam>): Boolean {
         val matcher = Instruction.ANNUAL_SUMMARY.matcher(messageText)
         if (!matcher.matches()) return false
+        val now = LocalDate.now(ZONE)
+        if (!isOpen(event, now)) {
+            throw TipsException("年度总结仅在每年 1 月 (UTC+8) 开放, 当前暂不可用.")
+        }
 
         val user = bindDao.getBindFromQQOrNull(event.sender.contactID)
             ?: throw TipsException("未绑定账号, 年度总结不可用.")
@@ -51,7 +58,14 @@ class AnnualSummaryService(
     }
 
     override fun handleMessage(event: MessageEvent, param: AnnualSummaryParam): ServiceCallStatistic? {
-        val summary = yearSummaryService.summarize(param.userID, mode = param.mode)
+        // 每年 1 月正式开放, 统计刚结束的上一整年; 每年 12 月仅超级管理员可提前预览当年的数据.
+        val now = LocalDate.now(ZONE)
+        val year = if (now.monthValue == 1) now.year - 1 else now.year
+        val summary = yearSummaryService.summarize(
+            param.userID,
+            year = year,
+            mode = param.mode,
+        )
         if (summary.modes.isEmpty()) {
             val reason = summary.skippedModes.firstOrNull { it.mode == param.mode.modeValue }?.reason
                 ?: "没有可用的年度统计数据"
@@ -65,5 +79,15 @@ class AnnualSummaryService(
         }
         images.forEach { event.reply(it) }
         return ServiceCallStatistic.build(event, userID = param.userID, mode = param.mode)
+    }
+
+    companion object {
+        private val ZONE = ZoneId.of("Asia/Shanghai")
+
+        private fun isOpen(event: MessageEvent, now: LocalDate): Boolean =
+            now.monthValue == 1 || isAdminPreview(event, now)
+
+        private fun isAdminPreview(event: MessageEvent, now: LocalDate): Boolean =
+            now.monthValue == 12 && event.isSuperAdmin()
     }
 }
