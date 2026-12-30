@@ -1,13 +1,16 @@
 package com.now.nowbot.mapper
 
 import com.now.nowbot.model.YearSummaryBeatmap
+import com.now.nowbot.model.YearBotCall
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Repository
 import java.sql.ResultSet
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import javax.sql.DataSource
 
@@ -89,6 +92,37 @@ class YearSummaryRepository(dataSource: DataSource) {
         MapSqlParameterSource("userID", userID).addValue("before", before.atOffset(ZoneOffset.UTC)),
         RowMapper { rs, _ -> rs.getByte("mode") to rs.getDouble("pp") },
     ).toMap()
+
+    /**
+     * 读取玩家当年在新表 service_call_stat 的调用记录.
+     *
+     * 只取统计需要的四列, 避免把 param JSONB 拉进内存. 表里的 time 是按
+     * 服务器默认时区写入的 LocalDateTime, 这里按同一时区还原成 Instant,
+     * 后续展示再统一换成北京时间.
+     */
+    fun findBotCalls(contactID: Long, from: Instant, to: Instant): List<YearBotCall> {
+        require(from < to)
+        val zone = ZoneId.systemDefault()
+        return jdbc.query(
+            """
+            SELECT name, time, duration, group_id
+            FROM service_call_stat
+            WHERE user_id = :contactID AND time >= :from AND time < :to
+            ORDER BY time, id
+            """.trimIndent(),
+            MapSqlParameterSource("contactID", contactID)
+                .addValue("from", LocalDateTime.ofInstant(from, zone))
+                .addValue("to", LocalDateTime.ofInstant(to, zone)),
+            RowMapper { rs, _ ->
+                YearBotCall(
+                    name = rs.getString("name") ?: "UNKNOWN",
+                    time = rs.getObject("time", LocalDateTime::class.java).atZone(zone).toInstant(),
+                    duration = (rs.getObject("duration") as? Number)?.toLong() ?: -1L,
+                    groupID = (rs.getObject("group_id") as? Number)?.toLong() ?: -1L,
+                )
+            },
+        )
+    }
 
     private fun totalHits(alias: String): String = """
         CASE s.mode

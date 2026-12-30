@@ -65,6 +65,7 @@ class AnnualSummaryService(
             param.userID,
             year = year,
             mode = param.mode,
+            contactID = event.sender.contactID,
         )
         if (summary.modes.isEmpty()) {
             val reason = summary.skippedModes.firstOrNull { it.mode == param.mode.modeValue }?.reason

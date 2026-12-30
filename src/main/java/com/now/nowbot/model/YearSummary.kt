@@ -2,6 +2,7 @@ package com.now.nowbot.model
 
 import com.fasterxml.jackson.annotation.JsonFormat
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.now.nowbot.model.osu.OsuUser
 import tools.jackson.databind.PropertyNamingStrategies
 import tools.jackson.databind.annotation.JsonNaming
 import java.time.Instant
@@ -20,10 +21,81 @@ data class YearSummary(
     val modes: List<YearModeSummary>,
     val skippedModes: List<YearSummarySkippedMode>,
     val scores: List<YearSummaryEvidenceScore> = emptyList(),
+    val bot: YearBotUsage = YearBotUsage(),
+    val botStories: List<YearBotStory> = emptyList(),
+    val botSummary: YearBotStory? = null,
+    val user: OsuUser? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class YearSummarySkippedMode(val mode: Byte, val scoreCount: Int, val reason: String)
+
+/**
+ * 玩家当年使用 Bot 的轻量统计, 数据来自 service_call_stat (新表) 中 user_id 为调用者的记录.
+ */
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearBotUsage(
+    val totalCalls: Int = 0,
+    val activeDays: Int = 0,
+    val busiestDay: String? = null,
+    val busiestDayCount: Int = 0,
+    val longestStreakDays: Int = 0,
+    val streakStart: String? = null,
+    val streakEnd: String? = null,
+    val averageDurationMs: Long = 0,
+    val distinctServices: Int = 0,
+    val distinctSessions: Int = 0,
+    val monthlyCounts: List<Int> = emptyList(),
+    val hourlyCounts: List<Int> = emptyList(),
+    val topServices: List<YearBotServiceUsage> = emptyList(),
+    val notes: List<String> = emptyList(),
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearBotServiceUsage(
+    val name: String,
+    val count: Int,
+    val averageDurationMs: Long,
+)
+
+enum class YearBotStoryType(val title: String, val category: YearStoryCategory) {
+    BOT_USAGE("Bot 使用概况", YearStoryCategory.PERSISTENCE),
+    MOST_USED_SERVICE("最常用的 Bot 功能", YearStoryCategory.PERSISTENCE),
+    BUSIEST_BOT_DAY("最活跃的 Bot 使用日", YearStoryCategory.RECORD),
+    BOT_STREAK("连续使用 Bot 最长天数", YearStoryCategory.PERSISTENCE),
+    BOT_PEAK_HOUR("最常用的使用时段", YearStoryCategory.TIME),
+    BOT_NIGHT_OWL("深夜还在使用 Bot", YearStoryCategory.TIME),
+    BOT_SERVICE_EXPLORER("使用过的 Bot 功能数", YearStoryCategory.BREAKTHROUGH),
+    BOT_SESSION_COMPANION("最常使用的会话", YearStoryCategory.PERSISTENCE),
+    BOT_RETURN_AFTER_GAP("长时间停用后的回归", YearStoryCategory.PERSISTENCE),
+    BOT_MONTHLY_CHAMPION("最活跃的 Bot 使用月份", YearStoryCategory.RECORD),
+}
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearBotStory(
+    val type: YearBotStoryType,
+    val description: String,
+    val metrics: Map<String, Double>,
+    val quality: Double,
+    @get:JsonFormat(shape = JsonFormat.Shape.STRING)
+    val firstCallAt: Instant? = null,
+    @get:JsonFormat(shape = JsonFormat.Shape.STRING)
+    val lastCallAt: Instant? = null,
+    val notes: List<String> = emptyList(),
+) {
+    val title: String get() = type.title
+    val category: YearStoryCategory get() = type.category
+}
+
+/**
+ * 单次 Bot 功能调用所需的最小字段, 不加载 param JSONB.
+ */
+data class YearBotCall(
+    val name: String,
+    val time: Instant,
+    val duration: Long,
+    val groupID: Long,
+)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class YearModeSummary(

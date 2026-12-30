@@ -30,14 +30,16 @@ class YearSummaryService(
         year: Int = LocalDate.now(ZONE).year,
         asOf: Instant = Instant.now(),
         mode: OsuMode? = null,
+        contactID: Long? = null,
     ): YearSummary {
         require(userID > 0) { "userID must be positive" }
         require(mode == null || mode.modeValue.toInt() in 0..3) { "mode must be explicit" }
         val requestedModes = mode?.let { listOf(it.modeValue) } ?: (0..3).map { it.toByte() }
         require(year in 2007..asOf.atZone(ZONE).year) { "year must be between 2007 and the cutoff year" }
-        val profile = userApi.getMicroUsers(listOf(userID))
-            .firstOrNull { it.userID == userID && it.username.isNotBlank() }
-            ?: throw NoSuchElementException.Player(userID.toString())
+        val profile = userApi.getOsuUser(userID, mode ?: OsuMode.DEFAULT)
+        if (profile.userID != userID || profile.username.isBlank()) {
+            throw NoSuchElementException.Player(userID.toString())
+        }
         val start = LocalDate.of(year, 1, 1).atStartOfDay(ZONE).toInstant()
         val end = LocalDate.of(year + 1, 1, 1).atStartOfDay(ZONE).toInstant()
         val cutoff = minOf(end, asOf)
@@ -80,6 +82,12 @@ class YearSummaryService(
                 beatmap = score.beatmap,
             )
         }.toList()
+        // Bot 使用记录按调用者账号 (QQ/频道联系人) 统计, 与 osu! 账号无关.
+        val botSummary = if (contactID == null) {
+            YearBotStatistics.summarize(emptyList(), start, cutoff)
+        } else {
+            YearBotStatistics.summarize(repository.findBotCalls(contactID, start, cutoff), start, cutoff)
+        }
         return YearSummary(
             userID,
             profile.username,
@@ -93,6 +101,10 @@ class YearSummaryService(
                 YearSummarySkippedMode(mode, annual.count { it.mode == mode }, "年内成绩不足 $MIN_SCORES 条")
             },
             scores = evidenceScores,
+            bot = botSummary.usage,
+            botStories = botSummary.stories,
+            botSummary = botSummary.summary,
+            user = profile,
         )
     }
 
@@ -160,12 +172,13 @@ class YearSummaryService(
         }
         scores.maxByOrNull { (it.endedAt.atZone(ZONE).toLocalTime().toSecondOfDay() + 64800) % 86400 }?.let { latest ->
             val time = latest.endedAt.atZone(ZONE).toLocalTime()
-            val night = time.hour < 6
+            val shifted = (time.toSecondOfDay() + 64800) % 86400
+            val night = shifted >= 43200
             add(
                 YearStoryType.LATEST_PLAY, listOf(latest), mapOf("localSecondOfDay" to time.toSecondOfDay().toDouble()),
                 "最晚成绩结束时间: ${latest.endedAt.atZone(ZONE).format(TIME_FORMAT)}.",
-                if (night) 55.0 + time.hour * 4 else 25.0,
-                notes = listOf("游戏日以北京时间 06:00 为界; 成绩结束时间不代表入睡时间")
+                if (night) 55.0 + (shifted - 43200) / 43200.0 * 40.0 else 25.0,
+                notes = listOf("深夜按北京时间 18:00 至次日 06:00 计算; 成绩结束时间不代表入睡时间")
             )
         }
         scores.filter { it.competitive() && it.nearFullCombo() && it.pp >= ppThreshold }.forEach { score ->
@@ -679,7 +692,7 @@ class YearSummaryService(
         private val ASSISTED_MODS = setOf("AT", "RX", "AP", "CN")
         private const val MIN_SCORES = 50
         private const val REST_SECONDS = 21600L
-        private const val RULE_VERSION = 1
+        private const val RULE_VERSION = 2
         private const val EPSILON = 0.01
     }
 }
