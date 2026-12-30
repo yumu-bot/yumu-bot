@@ -24,6 +24,7 @@ data class YearSummary(
     val bot: YearBotUsage = YearBotUsage(),
     val botStories: List<YearBotStory> = emptyList(),
     val botSummary: YearBotStory? = null,
+    val botTotals: YearBotTotals = YearBotTotals(),
     val user: OsuUser? = null,
 )
 
@@ -56,6 +57,24 @@ data class YearBotServiceUsage(
     val name: String,
     val count: Int,
     val averageDurationMs: Long,
+)
+
+/**
+ * 整个 Bot 的年度总计. 只保留最高/最常用的聚合数据, 不包含首次、末次成绩等时序信息.
+ */
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearBotTotals(
+    val totalCalls: Int = 0,
+    val activeDays: Int = 0,
+    val busiestDay: String? = null,
+    val busiestDayCount: Int = 0,
+    val longestStreakDays: Int = 0,
+    val averageDurationMs: Long = 0,
+    val distinctServices: Int = 0,
+    val distinctSessions: Int = 0,
+    val monthlyCounts: List<Int> = emptyList(),
+    val hourlyCounts: List<Int> = emptyList(),
+    val topServices: List<YearBotServiceUsage> = emptyList(),
 )
 
 enum class YearBotStoryType(val title: String, val category: YearStoryCategory) {

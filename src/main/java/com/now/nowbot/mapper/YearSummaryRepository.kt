@@ -124,6 +124,33 @@ class YearSummaryRepository(dataSource: DataSource) {
         )
     }
 
+    /**
+     * 读取整个 Bot 在指定时间段内的全部调用记录, 用于 Bot 总计统计.
+     */
+    fun findAllBotCalls(from: Instant, to: Instant): List<YearBotCall> {
+        require(from < to)
+        val zone = ZoneId.systemDefault()
+        return jdbc.query(
+            """
+            SELECT name, time, duration, group_id
+            FROM service_call_stat
+            WHERE time >= :from AND time < :to
+            ORDER BY time, id
+            """.trimIndent(),
+            MapSqlParameterSource()
+                .addValue("from", LocalDateTime.ofInstant(from, zone))
+                .addValue("to", LocalDateTime.ofInstant(to, zone)),
+            RowMapper { rs, _ ->
+                YearBotCall(
+                    name = rs.getString("name") ?: "UNKNOWN",
+                    time = rs.getObject("time", LocalDateTime::class.java).atZone(zone).toInstant(),
+                    duration = (rs.getObject("duration") as? Number)?.toLong() ?: -1L,
+                    groupID = (rs.getObject("group_id") as? Number)?.toLong() ?: -1L,
+                )
+            },
+        )
+    }
+
     private fun totalHits(alias: String): String = """
         CASE s.mode
             WHEN 0 THEN $alias.great::bigint + $alias.ok + $alias.meh + $alias.miss

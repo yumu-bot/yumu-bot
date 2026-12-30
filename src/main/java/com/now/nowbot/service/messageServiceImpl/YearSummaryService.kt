@@ -1,10 +1,12 @@
 package com.now.nowbot.service.messageServiceImpl
 
+import com.now.nowbot.dao.ScoreDao
 import com.now.nowbot.mapper.YearSummaryMapKey
 import com.now.nowbot.mapper.YearSummaryRepository
 import com.now.nowbot.mapper.YearSummaryScore
 import com.now.nowbot.model.*
 import com.now.nowbot.model.enums.OsuMode
+import com.now.nowbot.service.osuApiService.OsuCalculateApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import org.springframework.stereotype.Service
@@ -24,6 +26,9 @@ private typealias YearStorySink = (YearStoryType, List<YearSummaryScore>, Map<St
 class YearSummaryService(
     private val repository: YearSummaryRepository,
     private val userApi: OsuUserApiService,
+    private val botTotalsService: YearBotTotalsService,
+    private val scoreDao: ScoreDao,
+    private val calculateApiService: OsuCalculateApiService,
 ) {
     fun summarize(
         userID: Long,
@@ -43,16 +48,23 @@ class YearSummaryService(
         val start = LocalDate.of(year, 1, 1).atStartOfDay(ZONE).toInstant()
         val end = LocalDate.of(year + 1, 1, 1).atStartOfDay(ZONE).toInstant()
         val cutoff = minOf(end, asOf)
-        val timeline =
+        val rawTimeline =
             repository.findScores(userID, start.minusSeconds(86400), minOf(end.plusSeconds(REST_SECONDS), asOf))
                 .filter { it.mode.toInt() in 0..3 }
                 .distinctBy { it.id }
                 .sortedWith(SCORE_ORDER)
-        val annual = timeline.filter { it.endedAt >= start && it.endedAt < cutoff }
-        val eligibleModes = requestedModes.filter { requested -> annual.count { it.mode == requested } >= MIN_SCORES }
+        val rawAnnual = rawTimeline.filter { it.endedAt >= start && it.endedAt < cutoff }
+        val eligibleModes = requestedModes.filter { requested -> rawAnnual.count { it.mode == requested } >= MIN_SCORES }
         val keys =
-            annual.filter { it.mode in eligibleModes }.map { YearSummaryMapKey(it.beatmapID, it.mode) }.distinct()
-        val history = if (keys.isEmpty()) emptyList() else repository.findHistory(userID, start, keys)
+            rawAnnual.filter { it.mode in eligibleModes }.map { YearSummaryMapKey(it.beatmapID, it.mode) }.distinct()
+        val rawHistory = if (keys.isEmpty()) emptyList() else repository.findHistory(userID, start, keys)
+        // 库里 tachyon_score.pp 是 API 写入时的原始值, 可能缺失或与当前 PP 算法不一致.
+        // 年度总结里的 PP 纪录/提升全部依赖它, 所以这里强制重算一遍, 重算失败才回退库内值.
+        val recalculatedPP =
+            recalculatePP((rawTimeline + rawHistory).distinctBy { it.id })
+        val timeline = rawTimeline.reapply(recalculatedPP)
+        val annual = rawAnnual.reapply(recalculatedPP)
+        val history = rawHistory.reapply(recalculatedPP)
         val previousTop = if (keys.isEmpty()) emptyMap() else repository.findPreviousTopPp(userID, start)
         val sessions = split(timeline, false)
         val retries = split(timeline, true)
@@ -88,6 +100,7 @@ class YearSummaryService(
         } else {
             YearBotStatistics.summarize(repository.findBotCalls(contactID, start, cutoff), start, cutoff)
         }
+        val botTotals = botTotalsService.get(year, asOf)
         return YearSummary(
             userID,
             profile.username,
@@ -104,6 +117,7 @@ class YearSummaryService(
             bot = botSummary.usage,
             botStories = botSummary.stories,
             botSummary = botSummary.summary,
+            botTotals = botTotals,
             user = profile,
         )
     }
@@ -215,22 +229,21 @@ class YearSummaryService(
                 )
             }
             if (best != null) {
-                val baseline = segment.firstOrNull { it.validPass() }
                 val failedBefore = segment.takeWhile { it.id != best.id }.count { !it.passed }
                 val gain =
-                    if (baseline != null && baseline.endedAt < best.endedAt) best.accuracy - baseline.accuracy else 0.0
+                    if (first.endedAt < best.endedAt) best.accuracy - first.accuracy else 0.0
                 if ((!first.passed && failedBefore >= 2) || gain >= 0.02) {
                     val description = if (!first.passed && failedBefore >= 2) {
                         "本段最高准确率通关前失败 $failedBefore 次, 通关准确率 ${number(best.accuracy * 100)}%."
                     } else {
-                        "本段通关准确率 ${number((baseline?.accuracy ?: best.accuracy) * 100)}% -> ${
+                        "本段准确率 ${number(first.accuracy * 100)}% -> ${
                             number(
                                 best.accuracy * 100
                             )
                         }%."
                     }
                     add(
-                        YearStoryType.COMEBACK, listOfNotNull(first, baseline, best),
+                        YearStoryType.COMEBACK, listOf(first, best),
                         mapOf("failedBeforeBest" to failedBefore.toDouble(), "accuracyGain" to gain), description,
                         55 + strength(failedBefore.toDouble(), 10.0) * 20 + strength(gain, 0.08) * 25
                     )
@@ -581,6 +594,32 @@ class YearSummaryService(
         beatmapID: Long? = evidence.firstOrNull()?.beatmapID,
         notes: List<String> = emptyList(),
     ) = add(type, evidence, metrics, description, quality, beatmapID, notes)
+
+    /**
+     * applyPP 只在 pp <= 1e-4 时才会计算, 而库里的 pp 可能已经有一个旧的或错误的非零值.
+     * 这里先清空再按谱面分组调用, 强制走一遍计算; 没有算出正 PP 的成绩不放进结果, 调用方回退库内值.
+     */
+    private fun recalculatePP(scores: List<YearSummaryScore>): Map<Long, Double> {
+        val ids = scores.filter { it.validPass() }.map { it.id }.distinct()
+        if (ids.isEmpty()) return emptyMap()
+
+        val result = mutableMapOf<Long, Double>()
+        ids.chunked(1000).forEach { chunk ->
+            val lazerScores = scoreDao.getScoresFromIDs(chunk)
+            lazerScores.forEach { it.pp = 0.0 }
+            lazerScores.groupBy { it.beatmapID }.values.forEach { sameBeatmap ->
+                calculateApiService.applyPPToScoresWithSameBeatmap(sameBeatmap)
+            }
+            lazerScores.forEach { score ->
+                val pp = score.pp
+                if (pp.isFinite() && pp > 0.0) result[score.scoreID] = pp
+            }
+        }
+        return result
+    }
+
+    private fun List<YearSummaryScore>.reapply(pp: Map<Long, Double>) =
+        map { score -> pp[score.id]?.let { score.copy(pp = it) } ?: score }
 
     private fun split(scores: List<YearSummaryScore>, retry: Boolean): List<List<YearSummaryScore>> {
         val segments = mutableListOf<MutableList<YearSummaryScore>>()
