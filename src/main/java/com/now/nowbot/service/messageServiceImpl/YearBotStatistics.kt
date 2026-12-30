@@ -26,6 +26,8 @@ data class YearBotSummaryResult(
 data class YearBotRecords(
     val maxServiceCalls: Int = 0,
     val maxDailyCalls: Int = 0,
+    val maxNightCalls: Int = 0,
+    val maxSessionCalls: Int = 0,
 )
 
 /**
@@ -104,6 +106,7 @@ object YearBotStatistics {
 
     /**
      * 所有玩家中, 单个玩家对单个功能的最高调用次数, 以及单个玩家单日的最高调用次数.
+     * 同时统计单个玩家深夜调用次数和单个群聊/单聊调用次数的最高值.
      */
     fun records(calls: List<YearBotCall>, start: Instant, cutoff: Instant): YearBotRecords {
         val annual = calls.filter { it.time >= start && it.time < cutoff && it.userID >= 0L }
@@ -112,7 +115,23 @@ object YearBotStatistics {
         val maxDailyCalls = annual
             .groupBy { it.userID to it.time.atZone(ZONE).toLocalDate() }
             .values.maxOf { it.size }
-        return YearBotRecords(maxServiceCalls = maxServiceCalls, maxDailyCalls = maxDailyCalls)
+        val maxNightCalls = annual
+            .filter {
+                val hour = it.time.atZone(ZONE).hour
+                hour >= 18 || hour < 6
+            }
+            .groupBy { it.userID }
+            .values.maxOfOrNull { it.size } ?: 0
+        val maxSessionCalls = annual
+            .filter { it.groupID != -1L }
+            .groupBy { it.userID to it.groupID }
+            .values.maxOfOrNull { it.size } ?: 0
+        return YearBotRecords(
+            maxServiceCalls = maxServiceCalls,
+            maxDailyCalls = maxDailyCalls,
+            maxNightCalls = maxNightCalls,
+            maxSessionCalls = maxSessionCalls,
+        )
     }
 
     /**

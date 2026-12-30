@@ -78,6 +78,10 @@ data class YearBotTotals(
     val maxServiceCalls: Int = 0,
     /** 所有玩家中, 单个玩家单日调用次数的最高值. */
     val maxDailyCalls: Int = 0,
+    /** 所有玩家中, 单个玩家深夜 (18 点至次日 6 点) 调用次数的最高值. */
+    val maxNightCalls: Int = 0,
+    /** 所有玩家中, 单个玩家单个群聊/单聊 (会话) 调用次数的最高值. */
+    val maxSessionCalls: Int = 0,
     val monthlyCounts: List<Int> = emptyList(),
     val hourlyCounts: List<Int> = emptyList(),
     val topServices: List<YearBotServiceUsage> = emptyList(),
@@ -240,6 +244,7 @@ data class YearSummaryEvidenceScore(
 data class YearBestScores(
     val title: String = "今年新增最佳成绩",
     val description: String = "目标年内取得、目前仍在个人最佳中的成绩, 按 PP 降序取前 20 条.",
+    val count: Int = 0,
     val scores: List<YearSummaryEvidenceScore> = emptyList(),
 )
 

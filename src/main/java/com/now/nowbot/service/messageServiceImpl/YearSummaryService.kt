@@ -116,7 +116,7 @@ class YearSummaryService(
                 beatmap = score.beatmap,
             )
         }.toList()
-        val bestScores = fetchBestScores(userID, eligibleModes, start, cutoff)
+        val (bestScoreCount, bestScores) = fetchBestScores(userID, eligibleModes, start, cutoff)
         // Bot 使用记录按调用者账号 (QQ/频道联系人) 统计, 与 osu! 账号无关.
         val botSummary = if (contactID == null) {
             YearBotStatistics.summarize(emptyList(), start, cutoff)
@@ -137,7 +137,7 @@ class YearSummaryService(
                 YearSummarySkippedMode(mode, annual.count { it.mode == mode }, "年内成绩不足 $MIN_SCORES 条")
             },
             scores = evidenceScores,
-            bestScores = YearBestScores(scores = bestScores),
+            bestScores = YearBestScores(count = bestScoreCount, scores = bestScores),
             bot = botSummary.usage,
             botStories = botSummary.stories,
             botSummary = botSummary.summary,
@@ -605,8 +605,8 @@ class YearSummaryService(
         modes: List<Byte>,
         start: Instant,
         cutoff: Instant,
-    ): List<YearSummaryEvidenceScore> =
-        modes.flatMap { mode ->
+    ): Pair<Int, List<YearSummaryEvidenceScore>> {
+        val best = modes.flatMap { mode ->
             runCatching {
                 scoreApiService.getBestScores(userID, mode.toOsuMode(), 0, BEST_FETCH_LIMIT)
             }.onFailure {
@@ -619,8 +619,10 @@ class YearSummaryService(
         }
             .sortedByDescending { it.pp }
             .distinctBy { it.scoreID }
+        return best.size to best
             .take(BEST_SCORE_LIMIT)
             .map { it.toYearSummaryEvidenceScore() }
+    }
 
     private fun LazerScore.toYearSummaryEvidenceScore(): YearSummaryEvidenceScore {
         val bmap = beatmap

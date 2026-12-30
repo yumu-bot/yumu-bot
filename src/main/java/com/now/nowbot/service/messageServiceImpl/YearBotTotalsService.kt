@@ -26,7 +26,7 @@ class YearBotTotalsService(
         .build()
 
     fun get(year: Int, asOf: Instant = Instant.now()): YearBotTotals {
-        return cache.get(year) { compute(year, asOf) } ?: YearBotTotals()
+        return cache.get(year) { compute(year, asOf) }
     }
 
     @EventListener(ApplicationReadyEvent::class)
@@ -61,6 +61,8 @@ class YearBotTotalsService(
             distinctSessions = usage.distinctSessions,
             maxServiceCalls = records.maxServiceCalls,
             maxDailyCalls = records.maxDailyCalls,
+            maxNightCalls = records.maxNightCalls,
+            maxSessionCalls = records.maxSessionCalls,
             monthlyCounts = usage.monthlyCounts,
             hourlyCounts = usage.hourlyCounts,
             topServices = usage.topServices,
