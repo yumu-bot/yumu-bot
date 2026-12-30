@@ -19,6 +19,10 @@ class NewbieDao(private val newbieRestrictRepository: NewbieRestrictRepository) 
             ?.map { NewbieRestrict().fromLite(it) } ?: emptyList()
     }
 
+    fun getAllRestrictedQQ(): Set<Long> {
+        return newbieRestrictRepository.findAllQQ().toSet()
+    }
+
     /**
      * 获取从现在到之前这段时间内超星了多少次
      * @param time: 毫秒

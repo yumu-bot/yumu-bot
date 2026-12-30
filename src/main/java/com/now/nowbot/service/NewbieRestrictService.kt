@@ -5,8 +5,6 @@ import com.mikuac.shiro.core.BotContainer
 import com.now.nowbot.config.NewbieConfig
 import com.now.nowbot.dao.BindDao
 import com.now.nowbot.dao.NewbieDao
-import com.now.nowbot.dao.OsuUserInfoDao
-import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.osu.LazerMod.Companion.isNotAffectStarRating
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.qq.event.MessageEvent
@@ -16,10 +14,12 @@ import com.now.nowbot.qq.onebot.contact.Group
 import com.now.nowbot.restrict.RestrictUtils.isGroupAdmin
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.util.ContextUtil
+import jakarta.annotation.PostConstruct
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.text.DecimalFormat
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 import kotlin.math.roundToLong
 import kotlin.time.Duration
@@ -27,14 +27,12 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 @Service("NEWBIE_RESTRICT")
 class NewbieRestrictService(
     private val beatmapApiService: OsuBeatmapApiService,
     private val bindDao: BindDao,
     private val newbieDao: NewbieDao,
-    private val osuUserInfoDao: OsuUserInfoDao,
     private val botContainer: BotContainer,
     config: NewbieConfig,
 ) {
@@ -46,7 +44,18 @@ class NewbieRestrictService(
     // 赦免图：No title，竹取飞翔，C type
     private val remitBIDs = config.remitBIDs.toSet()
 
-    var lastTime = TimeSource.Monotonic.markNow()
+    // 已经触发过超星禁言（或首次豁免）的 QQ，启动时从数据库恢复
+    private val restrictedUsers: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
+    @PostConstruct
+    fun initRestrictedUsers() {
+        try {
+            restrictedUsers.addAll(newbieDao.getAllRestrictedQQ())
+            log.info("新人群超星：已从数据库加载 {} 个已触发过的用户", restrictedUsers.size)
+        } catch (e: Exception) {
+            log.error("新人群超星：加载数据库记录失败：${e.message}", e)
+        }
+    }
 
     data class NewbieFilterResult(
         val scores: Map<Int, LazerScore>,
@@ -125,17 +134,7 @@ class NewbieRestrictService(
         return maxScore
     }
 
-    /**
-     * 粗略认为 3000 pp 以内都是主群成员, 不然还的挑 bot 查询
-     */
-    private fun isNewbiePlayer(score: LazerScore): Boolean {
-        val uid = score.user.userID
-        return osuUserInfoDao.getPlayerLastPP(uid, OsuMode.OSU)?.let { it <= 3000f } ?: false
-    }
-
     private fun check(event: MessageEvent, score: LazerScore) {
-        val isInNewbiePlayer = isNewbiePlayer(score)
-
         val beatmap = beatmapApiService.getBeatmap(score.beatmapID)
         beatmapApiService.applyBeatmapExtend(score, beatmap)
 
@@ -150,16 +149,8 @@ class NewbieRestrictService(
         val count = t.size
         val duration = getTime(t.sumOf { it.duration ?: 0L }.milliseconds)
 
-        if (t.isEmpty() && !isInNewbiePlayer) run {
-            // 对第一次且查的是群外的人, 进行一次扣球豁免
-
-            val before = lastTime
-            lastTime = TimeSource.Monotonic.markNow()
-            if (lastTime - before < 30.seconds) {
-                // 小于 30 秒直接扣球, 看到警告了还犯属于不可饶恕, 不进行豁免
-                return@run
-            }
-
+        if (restrictedUsers.add(criminal.contactID)) {
+            // 第一次超星，进行豁免
             try {
                 newbieDao.saveRestricted(
                     criminal.contactID, sr, System.currentTimeMillis(),
@@ -181,7 +172,7 @@ class NewbieRestrictService(
             }.getOrNull() == true
             val playerTip = MessageChain.builder()
                 .addAt(event.sender.contactID)
-                .addText("本次查询已经超星, 本群内严禁超星, 具体规则请查看群公告!\n本次暂不进行禁言, 下次查询超星成绩将不再进行提示, 直接禁言!!!")
+                .addText("本次查询已经超星，本群内严禁超星，具体规则请查看群公告！\n本次仅作提醒，暂不禁言，下次查询超星成绩将按群规处理，不再单独提示。")
                 .build()
             event.reply(playerTip)
             report(isReportable, executorBot, killerTip)
@@ -279,7 +270,7 @@ class NewbieRestrictService(
         }
         val playerTip = MessageChain.builder()
             .addAt(event.sender.contactID)
-            .addText("本次查询已经超星, 本群内严禁超星, 具体规则请查看群公告!")
+            .addText("本次查询已经超星，本群内严禁超星，具体规则请查看群公告！")
             .build()
         event.reply(playerTip)
         ContextUtil.setContext(ContextUtil.BREAK_SEND_MESSAGE, true)

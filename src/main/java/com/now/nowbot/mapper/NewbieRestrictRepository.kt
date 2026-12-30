@@ -10,4 +10,9 @@ interface NewbieRestrictRepository : JpaRepository<NewbieRestrictLite, Long> {
         select * from newbie_restrict where qq = :qq
         """, nativeQuery = true)
     fun findByQQ(qq: Long): List<NewbieRestrictLite>?
+
+    @Query("""
+        select distinct qq from newbie_restrict where qq is not null
+        """, nativeQuery = true)
+    fun findAllQQ(): List<Long>
 }
