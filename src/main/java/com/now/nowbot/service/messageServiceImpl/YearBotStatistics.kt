@@ -21,6 +21,14 @@ data class YearBotSummaryResult(
 )
 
 /**
+ * 全 Bot 范围内玩家之间的最高纪录, 用于年度总结与个人数据对照.
+ */
+data class YearBotRecords(
+    val maxServiceCalls: Int = 0,
+    val maxDailyCalls: Int = 0,
+)
+
+/**
  * 把当年的 service_call_stat 轻量记录聚合成年度总结可展示的 Bot 使用统计.
  *
  * 这里只做纯计算, 方便单独测试; 数据读取由 YearSummaryRepository 负责.
@@ -92,6 +100,19 @@ object YearBotStatistics {
             ),
             summary = summaryStory(usage, sorted.first().time, sorted.last().time),
         )
+    }
+
+    /**
+     * 所有玩家中, 单个玩家对单个功能的最高调用次数, 以及单个玩家单日的最高调用次数.
+     */
+    fun records(calls: List<YearBotCall>, start: Instant, cutoff: Instant): YearBotRecords {
+        val annual = calls.filter { it.time >= start && it.time < cutoff && it.userID >= 0L }
+        if (annual.isEmpty()) return YearBotRecords()
+        val maxServiceCalls = annual.groupBy { it.userID to it.name }.values.maxOf { it.size }
+        val maxDailyCalls = annual
+            .groupBy { it.userID to it.time.atZone(ZONE).toLocalDate() }
+            .values.maxOf { it.size }
+        return YearBotRecords(maxServiceCalls = maxServiceCalls, maxDailyCalls = maxDailyCalls)
     }
 
     /**

@@ -12,7 +12,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
-import kotlin.math.min
 
 /**
  * 整个 Bot 的年度调用总计. 结果按年份缓存在 Caffeine 中, 启动完成后预加载当前年度.
@@ -47,7 +46,9 @@ class YearBotTotalsService(
         val end = LocalDate.of(year + 1, 1, 1).atStartOfDay(ZONE).toInstant()
         val cutoff = minOf(end, asOf)
         if (cutoff <= start) return YearBotTotals()
-        val result = YearBotStatistics.summarize(repository.findAllBotCalls(start, cutoff), start, cutoff)
+        val calls = repository.findAllBotCalls(start, cutoff)
+        val result = YearBotStatistics.summarize(calls, start, cutoff)
+        val records = YearBotStatistics.records(calls, start, cutoff)
         val usage = result.usage
         return YearBotTotals(
             totalCalls = usage.totalCalls,
@@ -58,6 +59,8 @@ class YearBotTotalsService(
             averageDurationMs = usage.averageDurationMs,
             distinctServices = usage.distinctServices,
             distinctSessions = usage.distinctSessions,
+            maxServiceCalls = records.maxServiceCalls,
+            maxDailyCalls = records.maxDailyCalls,
             monthlyCounts = usage.monthlyCounts,
             hourlyCounts = usage.hourlyCounts,
             topServices = usage.topServices,

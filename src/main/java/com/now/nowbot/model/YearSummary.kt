@@ -3,6 +3,7 @@ package com.now.nowbot.model
 import com.fasterxml.jackson.annotation.JsonFormat
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.now.nowbot.model.osu.OsuUser
+import com.now.nowbot.model.osu.LazerMod
 import tools.jackson.databind.PropertyNamingStrategies
 import tools.jackson.databind.annotation.JsonNaming
 import java.time.Instant
@@ -21,6 +22,7 @@ data class YearSummary(
     val modes: List<YearModeSummary>,
     val skippedModes: List<YearSummarySkippedMode>,
     val scores: List<YearSummaryEvidenceScore> = emptyList(),
+    val bestScores: YearBestScores = YearBestScores(),
     val bot: YearBotUsage = YearBotUsage(),
     val botStories: List<YearBotStory> = emptyList(),
     val botSummary: YearBotStory? = null,
@@ -72,6 +74,10 @@ data class YearBotTotals(
     val averageDurationMs: Long = 0,
     val distinctServices: Int = 0,
     val distinctSessions: Int = 0,
+    /** 所有玩家中, 单个玩家对单个功能年调用次数的最高值. */
+    val maxServiceCalls: Int = 0,
+    /** 所有玩家中, 单个玩家单日调用次数的最高值. */
+    val maxDailyCalls: Int = 0,
     val monthlyCounts: List<Int> = emptyList(),
     val hourlyCounts: List<Int> = emptyList(),
     val topServices: List<YearBotServiceUsage> = emptyList(),
@@ -114,6 +120,7 @@ data class YearBotCall(
     val time: Instant,
     val duration: Long,
     val groupID: Long,
+    val userID: Long = -1L,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -129,6 +136,24 @@ data class YearModeSummary(
     val activity: YearActivity,
     val selectedStories: List<YearStory>,
     val notes: List<String>,
+    val daily: List<YearDailyStats> = emptyList(),
+)
+
+/**
+ * 年度总结中某一天的历史快照.
+ *
+ * 数据来自 user_statistics / user_rank / user_rank_percent, 日期使用数据库中的
+ * 每日快照日期 (UTC). 当天没有数据时各项均为 0.
+ */
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearDailyStats(
+    val date: String,
+    val pp: Double,
+    val playCount: Long,
+    val playTime: Long,
+    val globalRank: Long,
+    val countryRank: Long,
+    val globalRankPercent: Double,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -150,7 +175,6 @@ enum class YearStoryType(val title: String, val category: YearStoryCategory) {
     MOST_RETRIES("连续重试最多", YearStoryCategory.PERSISTENCE),
     LATEST_PLAY("最晚游玩时间", YearStoryCategory.TIME),
     MOST_REGRETFUL("高 PP 少 Miss 成绩", YearStoryCategory.REGRET),
-    BEST_PP_DAY("单日谱面 PP 提升", YearStoryCategory.BREAKTHROUGH),
     CLOCK_OUT("结束前刷新纪录", YearStoryCategory.BREAKTHROUGH),
     IMMEDIATE_RETRY("少 Miss 后重试", YearStoryCategory.PERSISTENCE),
     COMEBACK("连续游玩提升", YearStoryCategory.BREAKTHROUGH),
@@ -197,7 +221,7 @@ data class YearSummaryEvidenceScore(
     val mode: Byte,
     @get:JsonFormat(shape = JsonFormat.Shape.STRING)
     val endedAt: Instant,
-    val mods: List<String>,
+    val mods: List<LazerMod>,
     val pp: Double?,
     val accuracy: Double?,
     val combo: Int,
@@ -205,6 +229,18 @@ data class YearSummaryEvidenceScore(
     val passed: Boolean,
     val perfect: Boolean,
     val beatmap: YearSummaryBeatmap,
+)
+
+/**
+ * 年度总结里的「今年新增最佳成绩」章节.
+ *
+ * 成绩来自 score API 的当前个人最佳, 只保留目标年内取得的成绩, 按 PP 降序取前 20 条.
+ */
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearBestScores(
+    val title: String = "今年新增最佳成绩",
+    val description: String = "目标年内取得、目前仍在个人最佳中的成绩, 按 PP 降序取前 20 条.",
+    val scores: List<YearSummaryEvidenceScore> = emptyList(),
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
