@@ -172,6 +172,10 @@ class YearSummaryRepository(dataSource: DataSource) {
      * user_statistics 存的是 [created_at, updated_at] 区间内的快照, 因此用
      * generate_series 补齐每一天, 再取覆盖当天的最近一条记录. 排名表按日期
      * 精确匹配. 任意一天没有数据时该日各项返回 0.
+     *
+     * 同一天可能被多条快照重叠覆盖 (历史导入或旧记录被 extend 到以后的日期),
+     * 此时取 created_at 最新的一条: updated_at 大只代表这条记录一直"沿用"到
+     * 那天, 不代表它是那天真正的快照, 否则会被一条很老的记录抢走整天.
      */
     fun findDailyStats(
         userID: Long,
@@ -196,7 +200,7 @@ class YearSummaryRepository(dataSource: DataSource) {
                     FROM user_statistics s
                     WHERE s.user_id = :userID AND s.mode = :mode
                       AND s.created_at <= d.day AND s.updated_at >= d.day
-                    ORDER BY s.updated_at DESC, s.id DESC
+                    ORDER BY s.created_at DESC, s.updated_at DESC, s.id DESC
                     LIMIT 1
                 ) s ON true
             )

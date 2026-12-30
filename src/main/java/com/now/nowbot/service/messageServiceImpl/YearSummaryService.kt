@@ -8,6 +8,7 @@ import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
+import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
@@ -32,6 +33,7 @@ class YearSummaryService(
     private val botTotalsService: YearBotTotalsService,
     private val calculateApiService: OsuCalculateApiService,
     private val scoreApiService: OsuScoreApiService,
+    private val beatmapApiService: OsuBeatmapApiService,
 ) {
     private val log = LoggerFactory.getLogger(YearSummaryService::class.java)
 
@@ -98,6 +100,9 @@ class YearSummaryService(
         val evidenceScores = evidence.map { it.toLazerScore() }
         recalculateDisplayedPP(evidenceScores)
         val (bestScoreCount, bestScores) = fetchBestScores(userID, eligibleModes, start, cutoff)
+        // 绘图模块会展示谱面别名, 传出去的 LazerScore 需要先补上 alias.
+        beatmapApiService.applyAlias(evidenceScores)
+        beatmapApiService.applyAlias(bestScores)
         // Bot 使用记录按调用者账号 (QQ/频道联系人) 统计, 与 osu! 账号无关.
         val botSummary = if (contactID == null) {
             YearBotStatistics.summarize(emptyList(), start, cutoff)
@@ -105,6 +110,7 @@ class YearSummaryService(
             YearBotStatistics.summarize(repository.findBotCalls(contactID, start, cutoff), start, cutoff)
         }
         val botTotals = botTotalsService.get(year, asOf)
+        val dailyMaxIncreases = dailyMaxIncreases(dailyByMode)
         return YearSummary(
             userID,
             profile.username,
@@ -117,6 +123,7 @@ class YearSummaryService(
             requestedModes.filterNot { it in eligibleModes }.map { mode ->
                 YearSummarySkippedMode(mode, annual.count { it.mode == mode }, "年内成绩不足 $MIN_SCORES 条")
             },
+            dailyMaxIncreases = dailyMaxIncreases,
             scores = evidenceScores,
             bestScores = YearBestScores(count = bestScoreCount, scores = bestScores),
             bot = botSummary.usage,
@@ -124,6 +131,46 @@ class YearSummaryService(
             botSummary = botSummary.summary,
             botTotals = botTotals,
             user = profile,
+        )
+    }
+
+    /**
+     * 按绘图模块的展示口径计算四个每日指标的最大单日变化及发生日期.
+     *
+     * 缺失或为 0 的数据沿用前一个有效值, 因此只比较相邻的有效快照; 开头没有有效值时忽略.
+     * 多个模式合并比较, 与绘图模块原先跨所有曲线取最大增量保持一致.
+     */
+    private fun dailyMaxIncreases(dailyByMode: Map<Byte, List<YearDailyStats>>): YearDailyMaxIncreases {
+        fun maxDelta(selector: (YearDailyStats) -> Double?, decrease: Boolean): YearDailyDelta {
+            var max: Double? = null
+            var date: String? = null
+            var hasData = false
+            dailyByMode.values.forEach { daily ->
+                var previous: Double? = null
+                val snapshots = daily.associateBy { it.date }.values.sortedBy { it.date }
+                for (snapshot in snapshots) {
+                    val current = selector(snapshot)?.takeIf { it.isFinite() && it > 0.0 } ?: continue
+                    hasData = true
+                    val last = previous
+                    if (last != null) {
+                        val change = if (decrease) last - current else current - last
+                        val currentMax = max
+                        if (change > 0.0 && (currentMax == null || change > currentMax)) {
+                            max = change
+                            date = snapshot.date
+                        }
+                    }
+                    previous = current
+                }
+            }
+            return if (!hasData) YearDailyDelta() else YearDailyDelta(max ?: 0.0, date)
+        }
+
+        return YearDailyMaxIncreases(
+            pp = maxDelta({ it.pp }, false),
+            playCount = maxDelta({ it.playCount?.toDouble() }, false),
+            playTime = maxDelta({ it.playTime?.takeIf { time -> time > 0 }?.div(3600.0) }, false),
+            globalRank = maxDelta({ it.globalRank?.toDouble() }, true),
         )
     }
 

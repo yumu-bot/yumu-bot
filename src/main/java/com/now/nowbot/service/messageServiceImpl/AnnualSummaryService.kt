@@ -35,7 +35,12 @@ class AnnualSummaryService(
     private val imageService: ImageService,
     private val commandUtil: CommandUtil,
 ) : MessageService<AnnualSummaryParam> {
-    data class AnnualSummaryParam(val userID: Long, val username: String, val mode: OsuMode)
+    data class AnnualSummaryParam(
+        val userID: Long,
+        val username: String,
+        val mode: OsuMode,
+        val botContactID: Long?,
+    )
 
     override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<AnnualSummaryParam>): Boolean {
         val matcher = Instruction.ANNUAL_SUMMARY.matcher(messageText)
@@ -90,9 +95,16 @@ class AnnualSummaryService(
             bindDao.getBindUserOrNull(targetID)
         }
         val targetUsername = target?.username ?: requestedName.ifBlank { targetID.toString() }
+        // Bot 使用统计按调用者的 QQ/频道联系人记录, 与 osu! 账号无关.
+        // 查自己时用发送者 contactID; 查别人时要换成目标玩家绑定的 QQ, 否则会统计到管理员自己头上.
+        val botContactID = if (self?.userID == targetID) {
+            event.sender.contactID
+        } else {
+            bindDao.getQQOrNull(targetID)
+        }
         // 默认模式同样走 CommandUtil.getMode：显式模式 > 群组默认模式 > 玩家绑定模式 > OSU。
         val mode = commandUtil.getMode(context, event, targetID)
-        data.value = AnnualSummaryParam(targetID, targetUsername, mode)
+        data.value = AnnualSummaryParam(targetID, targetUsername, mode, botContactID)
         return true
     }
 
@@ -104,7 +116,7 @@ class AnnualSummaryService(
             param.userID,
             year = year,
             mode = param.mode,
-            contactID = event.sender.contactID,
+            contactID = param.botContactID,
         )
         if (summary.modes.isEmpty()) {
             val reason = summary.skippedModes.firstOrNull { it.mode == param.mode.modeValue }?.reason

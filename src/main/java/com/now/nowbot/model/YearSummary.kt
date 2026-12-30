@@ -21,6 +21,7 @@ data class YearSummary(
     val ruleVersion: Int,
     val modes: List<YearModeSummary>,
     val skippedModes: List<YearSummarySkippedMode>,
+    val dailyMaxIncreases: YearDailyMaxIncreases = YearDailyMaxIncreases(),
     val scores: List<LazerScore> = emptyList(),
     val bestScores: YearBestScores = YearBestScores(),
     val bot: YearBotUsage = YearBotUsage(),
@@ -158,6 +159,28 @@ data class YearDailyStats(
     val globalRank: Long?,
     val countryRank: Long?,
     val globalRankPercent: Double?,
+)
+
+/**
+ * 某个每日指标在全年中的最大单日变化: value 为变化量, date 为变化发生的那一天.
+ * 没有任何可用数据时两者都为 null; 有数据但没有正向变化时 value 为 0.
+ */
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearDailyDelta(
+    val value: Double? = null,
+    val date: String? = null,
+)
+
+/**
+ * 每日 PP、游玩次数、游玩时长与全球排名的最大单日变化, 供绘图模块直接展示.
+ * 排名使用名次数值减少量 (提升), 其余指标使用数值增加量.
+ */
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearDailyMaxIncreases(
+    val pp: YearDailyDelta = YearDailyDelta(),
+    val playCount: YearDailyDelta = YearDailyDelta(),
+    val playTime: YearDailyDelta = YearDailyDelta(),
+    val globalRank: YearDailyDelta = YearDailyDelta(),
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
