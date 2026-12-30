@@ -143,17 +143,17 @@ data class YearModeSummary(
  * 年度总结中某一天的历史快照.
  *
  * 数据来自 user_statistics / user_rank / user_rank_percent, 日期使用数据库中的
- * 每日快照日期 (UTC). 当天没有数据时各项均为 0.
+ * 每日快照日期 (UTC). 当天没有数据时对应字段为 null, 表示该天该项数据不可用.
  */
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class YearDailyStats(
     val date: String,
-    val pp: Double,
-    val playCount: Long,
-    val playTime: Long,
-    val globalRank: Long,
-    val countryRank: Long,
-    val globalRankPercent: Double,
+    val pp: Double?,
+    val playCount: Long?,
+    val playTime: Long?,
+    val globalRank: Long?,
+    val countryRank: Long?,
+    val globalRankPercent: Double?,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

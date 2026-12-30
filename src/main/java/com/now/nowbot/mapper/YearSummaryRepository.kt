@@ -40,12 +40,12 @@ data class YearSummaryMapKey(val beatmapID: Long, val mode: Byte)
 
 data class YearDailySnapshot(
     val date: LocalDate,
-    val pp: Double,
-    val playCount: Long,
-    val playTime: Long,
-    val globalRank: Long,
-    val countryRank: Long,
-    val globalRankPercent: Double,
+    val pp: Double?,
+    val playCount: Long?,
+    val playTime: Long?,
+    val globalRank: Long?,
+    val countryRank: Long?,
+    val globalRankPercent: Double?,
 )
 
 @Repository
@@ -104,8 +104,7 @@ class YearSummaryRepository(dataSource: DataSource) {
         GROUP BY s.mode
         """.trimIndent(),
         MapSqlParameterSource("userID", userID).addValue("before", before.atOffset(ZoneOffset.UTC)),
-        RowMapper { rs, _ -> rs.getByte("mode") to rs.getDouble("pp") },
-    ).toMap()
+    ) { rs, _ -> rs.getByte("mode") to rs.getDouble("pp") }.toMap()
 
     /**
      * 按天读取玩家一年内的历史统计.
@@ -127,10 +126,10 @@ class YearSummaryRepository(dataSource: DataSource) {
                 SELECT generate_series(CAST(:from AS date), CAST(:to AS date), INTERVAL '1 day')::date AS day
             ), stats AS (
                 SELECT d.day,
-                       COALESCE(CASE WHEN s.pp > '-Infinity'::real AND s.pp < 'Infinity'::real
-                                     THEN s.pp ELSE 0 END, 0)::double precision AS pp,
-                       COALESCE(s.play_count, 0) AS play_count,
-                       COALESCE(s.play_time, 0) AS play_time
+                       CASE WHEN s.pp > '-Infinity'::real AND s.pp < 'Infinity'::real
+                            THEN s.pp::double precision END AS pp,
+                       s.play_count,
+                       s.play_time
                 FROM days d
                 LEFT JOIN LATERAL (
                     SELECT s.pp, s.play_count, s.play_time
@@ -143,11 +142,11 @@ class YearSummaryRepository(dataSource: DataSource) {
             )
             SELECT stats.day,
                    stats.pp, stats.play_count, stats.play_time,
-                   COALESCE(r.rank, 0) AS global_rank,
-                   COALESCE(p.country_rank, 0) AS country_rank,
-                   COALESCE(CASE WHEN p.rank_percent > '-Infinity'::double precision
-                                      AND p.rank_percent < 'Infinity'::double precision
-                                 THEN p.rank_percent ELSE 0 END, 0) AS global_rank_percent
+                   r.rank AS global_rank,
+                   p.country_rank AS country_rank,
+                   CASE WHEN p.rank_percent > '-Infinity'::double precision
+                             AND p.rank_percent < 'Infinity'::double precision
+                        THEN p.rank_percent END AS global_rank_percent
             FROM stats
             LEFT JOIN user_rank r
                 ON r.user_id = :userID AND r.mode = :mode AND r.date = stats.day
@@ -162,12 +161,12 @@ class YearSummaryRepository(dataSource: DataSource) {
         ) { rs, _ ->
             YearDailySnapshot(
                 date = rs.getObject("day", LocalDate::class.java),
-                pp = rs.getDouble("pp"),
-                playCount = rs.getLong("play_count"),
-                playTime = rs.getLong("play_time"),
-                globalRank = rs.getLong("global_rank"),
-                countryRank = rs.getLong("country_rank"),
-                globalRankPercent = rs.getDouble("global_rank_percent"),
+                pp = (rs.getObject("pp") as? Number)?.toDouble(),
+                playCount = (rs.getObject("play_count") as? Number)?.toLong(),
+                playTime = (rs.getObject("play_time") as? Number)?.toLong(),
+                globalRank = (rs.getObject("global_rank") as? Number)?.toLong(),
+                countryRank = (rs.getObject("country_rank") as? Number)?.toLong(),
+                globalRankPercent = (rs.getObject("global_rank_percent") as? Number)?.toDouble(),
             )
         }
     }
