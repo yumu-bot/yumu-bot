@@ -3,7 +3,7 @@ package com.now.nowbot.model
 import com.fasterxml.jackson.annotation.JsonFormat
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.now.nowbot.model.osu.OsuUser
-import com.now.nowbot.model.osu.LazerMod
+import com.now.nowbot.model.osu.LazerScore
 import tools.jackson.databind.PropertyNamingStrategies
 import tools.jackson.databind.annotation.JsonNaming
 import java.time.Instant
@@ -21,7 +21,7 @@ data class YearSummary(
     val ruleVersion: Int,
     val modes: List<YearModeSummary>,
     val skippedModes: List<YearSummarySkippedMode>,
-    val scores: List<YearSummaryEvidenceScore> = emptyList(),
+    val scores: List<LazerScore> = emptyList(),
     val bestScores: YearBestScores = YearBestScores(),
     val bot: YearBotUsage = YearBotUsage(),
     val botStories: List<YearBotStory> = emptyList(),
@@ -216,25 +216,6 @@ data class YearStory(
     val category: YearStoryCategory get() = type.category
 }
 
-@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class YearSummaryEvidenceScore(
-    @get:JsonProperty("score_id")
-    val scoreID: Long,
-    @get:JsonProperty("beatmap_id")
-    val beatmapID: Long,
-    val mode: Byte,
-    @get:JsonFormat(shape = JsonFormat.Shape.STRING)
-    val endedAt: Instant,
-    val mods: List<LazerMod>,
-    val pp: Double?,
-    val accuracy: Double?,
-    val combo: Int,
-    val misses: Int?,
-    val passed: Boolean,
-    val perfect: Boolean,
-    val beatmap: YearSummaryBeatmap,
-)
-
 /**
  * 年度总结里的「今年新增最佳成绩」章节.
  *
@@ -245,7 +226,7 @@ data class YearBestScores(
     val title: String = "今年新增最佳成绩",
     val description: String = "目标年内取得、目前仍在个人最佳中的成绩, 按 PP 降序取前 20 条.",
     val count: Int = 0,
-    val scores: List<YearSummaryEvidenceScore> = emptyList(),
+    val scores: List<LazerScore> = emptyList(),
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

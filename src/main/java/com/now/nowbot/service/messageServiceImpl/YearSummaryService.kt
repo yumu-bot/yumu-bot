@@ -1,6 +1,5 @@
 package com.now.nowbot.service.messageServiceImpl
 
-import com.now.nowbot.dao.ScoreDao
 import com.now.nowbot.mapper.YearSummaryMapKey
 import com.now.nowbot.mapper.YearSummaryRepository
 import com.now.nowbot.mapper.YearSummaryScore
@@ -31,7 +30,6 @@ class YearSummaryService(
     private val repository: YearSummaryRepository,
     private val userApi: OsuUserApiService,
     private val botTotalsService: YearBotTotalsService,
-    private val scoreDao: ScoreDao,
     private val calculateApiService: OsuCalculateApiService,
     private val scoreApiService: OsuScoreApiService,
 ) {
@@ -97,25 +95,8 @@ class YearSummaryService(
         val evidence = annual.asSequence()
             .filter { it.id in evidenceIDs }.distinctBy { it.id }.toList()
         // 只重算即将展出的证据成绩; 故事选择和统计仍使用库内 PP, 不改变整体计算成本.
-        val displayedPP = recalculateDisplayedPP(
-            if (evidence.isEmpty()) emptyList() else scoreDao.getScoresFromIDs(evidence.map { it.id })
-        )
-        val evidenceScores = evidence.map { score ->
-            YearSummaryEvidenceScore(
-                scoreID = score.id,
-                beatmapID = score.beatmapID,
-                mode = score.mode,
-                endedAt = score.endedAt,
-                mods = score.mods,
-                pp = (displayedPP[score.id] ?: score.pp).takeIf { it.isFinite() },
-                accuracy = score.accuracy.takeIf { it.isFinite() },
-                combo = score.combo,
-                misses = score.misses,
-                passed = score.passed,
-                perfect = score.perfect,
-                beatmap = score.beatmap,
-            )
-        }.toList()
+        val evidenceScores = evidence.map { it.toLazerScore() }
+        recalculateDisplayedPP(evidenceScores)
         val (bestScoreCount, bestScores) = fetchBestScores(userID, eligibleModes, start, cutoff)
         // Bot 使用记录按调用者账号 (QQ/频道联系人) 统计, 与 osu! 账号无关.
         val botSummary = if (contactID == null) {
@@ -605,7 +586,7 @@ class YearSummaryService(
         modes: List<Byte>,
         start: Instant,
         cutoff: Instant,
-    ): Pair<Int, List<YearSummaryEvidenceScore>> {
+    ): Pair<Int, List<LazerScore>> {
         val best = modes.flatMap { mode ->
             runCatching {
                 scoreApiService.getBestScores(userID, mode.toOsuMode(), 0, BEST_FETCH_LIMIT)
@@ -621,37 +602,6 @@ class YearSummaryService(
             .distinctBy { it.scoreID }
         return best.size to best
             .take(BEST_SCORE_LIMIT)
-            .map { it.toYearSummaryEvidenceScore() }
-    }
-
-    private fun LazerScore.toYearSummaryEvidenceScore(): YearSummaryEvidenceScore {
-        val bmap = beatmap
-        val setInfo = beatmapset
-        val mapID = bmap.beatmapID.takeIf { it > 0 } ?: beatmapID
-        return YearSummaryEvidenceScore(
-            scoreID = scoreID,
-            beatmapID = mapID,
-            mode = mode.modeValue,
-            endedAt = endedTime.toInstant(),
-            mods = mods,
-            pp = pp.takeIf { it.isFinite() },
-            accuracy = accuracy.takeIf { it.isFinite() },
-            combo = maxCombo,
-            misses = statistics.miss,
-            passed = passed,
-            perfect = fullCombo,
-            beatmap = YearSummaryBeatmap(
-                beatmapID = mapID,
-                beatmapsetID = setInfo.beatmapsetID.takeIf { it > 0 },
-                title = setInfo.title.takeIf { it.isNotBlank() },
-                artist = setInfo.artist.takeIf { it.isNotBlank() },
-                version = bmap.difficultyName.takeIf { it.isNotBlank() },
-                creator = setInfo.creator.takeIf { it.isNotBlank() },
-                starRating = bmap.starRating.takeIf { it.isFinite() && it > 0 },
-                coverUrl = setInfo.covers.list.takeIf { it.isNotBlank() },
-                url = "https://osu.ppy.sh/b/$mapID",
-            ),
-        )
     }
 
     /**
@@ -660,18 +610,17 @@ class YearSummaryService(
      * applyPP 只在 pp <= 1e-4 时才会计算, 所以先清空再按谱面分组调用;
      * 重算失败时恢复原值, 不影响展示.
      */
-    private fun recalculateDisplayedPP(scores: Collection<LazerScore>): Map<Long, Double> {
-        if (scores.isEmpty()) return emptyMap()
+    private fun recalculateDisplayedPP(scores: Collection<LazerScore>) {
+        if (scores.isEmpty()) return
 
         val original = scores.associate { it.scoreID to it.pp }
         scores.forEach { it.pp = 0.0 }
         scores.groupBy { it.beatmapID }.values.forEach { sameBeatmap ->
             calculateApiService.applyPPToScoresWithSameBeatmap(sameBeatmap)
         }
-        return scores.associate { score ->
-            val pp = score.pp.takeIf { it.isFinite() && it > 0.0 } ?: original[score.scoreID] ?: 0.0
-            score.pp = pp
-            score.scoreID to pp
+        scores.forEach { score ->
+            score.pp = score.pp.takeIf { it.isFinite() && it > 0.0 }
+                ?: original[score.scoreID] ?: 0.0
         }
     }
 

@@ -3,7 +3,13 @@ package com.now.nowbot.mapper
 import com.now.nowbot.model.YearSummaryBeatmap
 import com.now.nowbot.model.YearBotCall
 import com.now.nowbot.entity.TachyonScoreLite
+import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
+import com.now.nowbot.model.osu.Beatmap
+import com.now.nowbot.model.osu.Beatmapset
+import com.now.nowbot.model.osu.Covers
 import com.now.nowbot.model.osu.LazerMod
+import com.now.nowbot.model.osu.LazerScore
+import com.now.nowbot.model.osu.LazerStatistics
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
@@ -18,23 +24,77 @@ import java.time.ZoneOffset
 import javax.sql.DataSource
 
 data class YearSummaryScore(
-    val id: Long,
-    val beatmapID: Long,
-    val mode: Byte,
-    val endedAt: Instant,
-    val modsKey: String,
-    val mods: List<LazerMod>,
-    val pp: Double,
-    val accuracy: Double,
-    val combo: Int,
-    val passed: Boolean,
-    val perfect: Boolean,
+    val tachyon: TachyonScoreLite,
+    val statistics: LazerStatistics,
+    val maximumStatistics: LazerStatistics?,
     val misses: Int?,
     val totalHits: Long?,
     val mapLengthSeconds: Int?,
     val clockRate: Double?,
     val beatmap: YearSummaryBeatmap,
-)
+) {
+    val lazer: LazerScore by lazy {
+        tachyon.toLazerScore().apply {
+            this.statistics = this@YearSummaryScore.statistics
+            this.maximumStatistics = this@YearSummaryScore.maximumStatistics
+                ?: this@YearSummaryScore.statistics.constructMaxStatistics(tachyon.mode)
+            applyBeatmap(this@YearSummaryScore.beatmap, tachyon.mode)
+        }
+    }
+
+    fun toLazerScore(): LazerScore = lazer
+
+    val id: Long get() = tachyon.scoreID
+    val userID: Long get() = tachyon.userID
+    val beatmapID: Long get() = tachyon.beatmapID
+    val buildID: Int? get() = tachyon.buildID
+    val isLazer: Boolean get() = (tachyon.buildID ?: 0) > 0
+    val mode: Byte get() = tachyon.mode
+    val endedAt: Instant get() = tachyon.time.toInstant()
+    val mods: List<LazerMod> get() = lazer.mods
+    val modsKey: String
+        get() = tachyon.mods.orEmpty().distinct().sorted().joinToString(",") +
+                "|" + (tachyon.modsData ?: "{}")
+    val pp: Double get() = tachyon.pp.toDouble()
+    val accuracy: Double get() = tachyon.accuracy.toDouble()
+    val combo: Int get() = tachyon.maxCombo
+    val passed: Boolean get() = tachyon.passed
+    val perfect: Boolean get() = tachyon.perfect
+    val legacyScore: Int? get() = tachyon.legacy
+    val totalScore: Int get() = tachyon.score
+    val rank: String get() = lazer.rank
+}
+
+private fun LazerScore.applyBeatmap(source: YearSummaryBeatmap, mode: Byte) {
+    val cover = source.coverUrl ?: ""
+    val set = Beatmapset(
+        beatmapsetID = source.beatmapsetID ?: 0L,
+        title = source.title ?: "",
+        titleUnicode = source.title ?: "",
+        artist = source.artist ?: "",
+        creator = source.creator ?: "",
+        covers = Covers(
+            cover = cover,
+            cover2x = cover,
+            card = cover,
+            card2x = cover,
+            list = cover,
+            list2x = cover,
+            slimcover = cover,
+            slimcover2x = cover,
+        ),
+    )
+    beatmap = Beatmap(
+        beatmapID = source.beatmapID,
+        beatmapsetID = source.beatmapsetID ?: 0L,
+        difficultyName = source.version ?: "",
+        starRating = source.starRating ?: 0.0,
+        beatmapset = set,
+        url = source.url,
+        modeInt = mode.toInt(),
+    ).apply { this.mode = mode.toOsuMode() }
+    beatmapset = set
+}
 
 data class YearSummaryMapKey(val beatmapID: Long, val mode: Byte)
 
@@ -238,26 +298,25 @@ class YearSummaryRepository(dataSource: DataSource) {
         END
     """.trimIndent()
 
-    /**
-     * 数据库的 mods 列只存了两个字符的缩写, 具体参数 (DT 倍速、DA 设置等) 在 data JSON 里.
-     * mods_key 已经是 "缩写|settings" 的形式, 这里复用 TachyonScoreLite 的转换还原成 LazerMod.
-     */
-    private fun parseMods(modsKey: String): List<LazerMod> {
-        val acronyms = modsKey.substringBefore('|').split(',').filter { it.isNotBlank() }
-        if (acronyms.isEmpty()) return emptyList()
-        val settings = modsKey.substringAfter('|', "{}")
-        return with(TachyonScoreLite.Companion) { (acronyms to settings).toModel() }
-    }
+    private fun statisticsColumns(alias: String, prefix: String): String = listOf(
+        "perfect", "great", "good", "ok", "meh", "miss",
+        "ignore_hit", "ignore_miss",
+        "large_tick_hit", "large_tick_miss",
+        "small_tick_hit", "small_tick_miss",
+        "slider_tail_hit", "large_bonus", "small_bonus",
+        "legacy_combo_increase",
+    ).joinToString(",") { "$alias.$it AS $prefix$it" }
 
     private val scoreSelect = """
-        SELECT s.id, s.beatmap_id, s.mode, s.time, s.pp, s.accuracy, s.combo, s.pass, s.fc,
+        SELECT s.id, s.user_id, s.beatmap_id, s.build_id, s.mods,
+               COALESCE(NULLIF(s.data, 'null'::jsonb), '{}'::jsonb)::text AS data,
+               s.pp, s.accuracy, s.combo, s.time, s.fc, s.pass, s.legacy, s.score, s.mode, s.rank,
                b.map_id AS beatmapset_id, b.version, b.difficulty_rating AS star_rating,
                ms.title, ms.artist, ms.creator, ms.cover AS cover_url,
-               COALESCE((SELECT string_agg(acronym, ',' ORDER BY acronym COLLATE "C")
-                         FROM (SELECT DISTINCT btrim(mod) AS acronym FROM unnest(s.mods) AS mod) acronyms), '')
-                   || '|' || COALESCE(NULLIF(s.data, 'null'::jsonb), '{}'::jsonb)::text AS mods_key,
-               t.miss AS misses,
-               ${totalHits("t")} AS total_hits,
+               ${statisticsColumns("st", "s_")},
+               ${statisticsColumns("mt", "m_")},
+               st.miss AS misses,
+               ${totalHits("st")} AS total_hits,
                CASE WHEN b.total_length > 0 THEN b.total_length
                     WHEN b.hit_length > 0 THEN b.hit_length END AS map_length_seconds,
                CASE
@@ -269,7 +328,8 @@ class YearSummaryRepository(dataSource: DataSource) {
                    ELSE 1.0
                END AS clock_rate
         FROM tachyon_score s
-        LEFT JOIN tachyon_statistics t ON t.id = s.id AND t.mode = -1
+        LEFT JOIN tachyon_statistics st ON st.id = s.id AND st.mode = -1
+        LEFT JOIN tachyon_statistics mt ON mt.id = s.beatmap_id AND mt.mode = s.mode
         LEFT JOIN osu_beatmap b ON b.id = s.beatmap_id
         LEFT JOIN osu_mapset ms ON ms.map_id = b.map_id
         LEFT JOIN LATERAL (
@@ -285,20 +345,56 @@ class YearSummaryRepository(dataSource: DataSource) {
         ) rate ON true
     """.trimIndent()
 
+    private fun readStatistics(rs: ResultSet, prefix: String): LazerStatistics? {
+        if (rs.getObject(prefix + "great") == null) return null
+        fun value(column: String): Int = rs.getInt(prefix + column)
+        return LazerStatistics(
+            perfect = value("perfect"),
+            great = value("great"),
+            good = value("good"),
+            ok = value("ok"),
+            meh = value("meh"),
+            miss = value("miss"),
+            ignoreHit = value("ignore_hit"),
+            ignoreMiss = value("ignore_miss"),
+            largeTickHit = value("large_tick_hit"),
+            largeTickMiss = value("large_tick_miss"),
+            smallTickHit = value("small_tick_hit"),
+            smallTickMiss = value("small_tick_miss"),
+            sliderTailHit = value("slider_tail_hit"),
+            largeBonus = value("large_bonus"),
+            smallBonus = value("small_bonus"),
+            legacyComboIncrease = value("legacy_combo_increase"),
+        )
+    }
+
     private val scoreMapper = RowMapper { rs: ResultSet, _: Int ->
-        val modsKey = rs.getString("mods_key")
-        YearSummaryScore(
-            id = rs.getLong("id"),
+        val modsArray = (rs.getArray("mods")?.array as? Array<*>)?.mapNotNull { (it as? String)?.trim() }
+        val modsData = rs.getString("data")
+        val tachyon = TachyonScoreLite(
+            scoreID = rs.getLong("id"),
+            userID = rs.getLong("user_id"),
             beatmapID = rs.getLong("beatmap_id"),
-            mode = rs.getByte("mode"),
-            endedAt = rs.getObject("time", OffsetDateTime::class.java).toInstant(),
-            modsKey = modsKey,
-            mods = parseMods(modsKey),
-            pp = rs.getDouble("pp"),
-            accuracy = rs.getDouble("accuracy"),
-            combo = rs.getInt("combo"),
-            passed = rs.getBoolean("pass"),
+            buildID = (rs.getObject("build_id") as? Number)?.toInt(),
+            mods = modsArray,
+            modsData = modsData,
+            pp = rs.getFloat("pp"),
+            accuracy = rs.getFloat("accuracy"),
+            maxCombo = rs.getInt("combo"),
+            time = rs.getObject("time", OffsetDateTime::class.java),
             perfect = rs.getBoolean("fc"),
+            passed = rs.getBoolean("pass"),
+            legacy = (rs.getObject("legacy") as? Number)?.toInt(),
+            score = rs.getInt("score"),
+            mode = rs.getByte("mode"),
+            rank = rs.getByte("rank"),
+        )
+        val statistics = readStatistics(rs, "s_") ?: LazerStatistics()
+        val maximumStatistics = readStatistics(rs, "m_")
+        YearSummaryScore(
+            tachyon = tachyon,
+            statistics = statistics,
+            maximumStatistics = maximumStatistics,
             misses = (rs.getObject("misses") as? Number)?.toInt(),
             totalHits = (rs.getObject("total_hits") as? Number)?.toLong(),
             mapLengthSeconds = (rs.getObject("map_length_seconds") as? Number)?.toInt(),
