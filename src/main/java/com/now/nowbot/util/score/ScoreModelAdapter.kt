@@ -3,10 +3,8 @@ package com.now.nowbot.util.score
 import com.google.common.collect.ImmutableCollection
 import com.google.common.collect.ImmutableList
 import com.google.common.collect.ImmutableSet
-import com.now.nowbot.model.osu.Beatmap
-import com.now.nowbot.model.osu.LazerMod
-import com.now.nowbot.model.osu.LazerScore
-import com.now.nowbot.model.osu.MicroUser
+import com.now.nowbot.model.enums.OsuMode
+import com.now.nowbot.model.osu.*
 import dev.cel.common.types.*
 import dev.cel.common.values.NullValue
 import dev.cel.common.values.StructValue
@@ -41,7 +39,7 @@ class ScoreModelAdapter : CelTypeProvider {
         }
     }
 
-    private data class Property(val getter: KProperty1<Any, *>, val type: CelType)
+    private data class Property(val name: String, val type: CelType, val nullable: Boolean, val read: (Any) -> Any?)
     private data class Schema(val properties: Map<String, Property>, val type: StructType)
 
     private val modProperties = subclasses(LazerMod::class).associateWith { properties(it, false) }
@@ -60,7 +58,9 @@ class ScoreModelAdapter : CelTypeProvider {
         require(aliases.values.distinct().size == aliases.size) { "Duplicate alias for ${model.simpleName}" }
         aliases.forEach { (target, name) ->
             validateName(name)
-            require(model.memberProperties.none { it.name == name }) { "Alias shadows a direct property: $name" }
+            require(name !in direct && model.memberProperties.none { it.name == name }) {
+                "Alias shadows a direct property: $name"
+            }
             fields[name] = requireNotNull(direct[target]) { "Alias target is not an exposed direct property: $target" }
         }
         Schema(fields, StructType.create(model.java.name, ImmutableSet.copyOf(fields.keys)) { name ->
@@ -74,24 +74,31 @@ class ScoreModelAdapter : CelTypeProvider {
 
     internal fun rootType(name: String): CelType = schemas.getValue(name).type
 
+    internal fun isRankField(owner: CelType?, field: String): Boolean {
+        val score = schemas.getValue("s")
+        if (owner?.name() != score.type.name()) return false
+        val name = score.properties[field]?.name
+        return name == "rank" || name == "lazerRank"
+    }
+
     fun fields(): List<Field> = schemas.flatMap { (root, schema) ->
         schema.properties.map { (name, property) ->
             Field(
-                "$root.$name", render(property.type), property.getter.returnType.isMarkedNullable,
-                property.getter.name.takeIf { it != name }?.let { "$root.$it" })
+                "$root.$name", render(property.type), property.nullable,
+                property.name.takeIf { it != name }?.let { "$root.$it" })
         }
     }.plus(modFields.map { (name, candidates) ->
         Field(
             "s.mods[].$name",
             render(modType.findField(name).get().type()),
-            candidates.any { it.getter.returnType.isMarkedNullable },
+            candidates.any { it.nullable },
             availableOn = modProperties.filterValues { name in it }.keys.map { it.java.name }.toSet()
         )
     }).sortedBy { it.name }
 
     fun aliases(): Map<String, String> = schemas.flatMap { (root, schema) ->
-        schema.properties.filter { (name, property) -> name != property.getter.name }
-            .map { (name, property) -> "$root.$name" to "$root.${property.getter.name}" }
+        schema.properties.filter { (name, property) -> name != property.name }
+            .map { (name, property) -> "$root.$name" to "$root.${property.name}" }
     }.toMap()
 
     fun addAlias(name: String, target: String) {
@@ -103,7 +110,7 @@ class ScoreModelAdapter : CelTypeProvider {
             "Property or alias already exists: $name"
         }
         val property = schema.properties[targetField]
-        require(property != null && property.getter.name == targetField) { "Target must be an exposed direct property: $target" }
+        require(property != null && property.name == targetField) { "Target must be an exposed direct property: $target" }
         synchronized(alias) {
             val entries = alias.getOrPut(roots.getValue(root)) { mutableMapOf() }
             require(field !in entries.values) { "Alias already exists: $name" }
@@ -125,13 +132,39 @@ class ScoreModelAdapter : CelTypeProvider {
     internal fun adaptRoot(root: String, model: Any): Any =
         ModelValue(model, schemas.getValue(root).properties, schemas.getValue(root).type)
 
-    private fun properties(model: KClass<*>, allowMods: Boolean): Map<String, Property> = model.memberProperties
-        .filter { it.visibility == KVisibility.PUBLIC && it.getter.visibility == KVisibility.PUBLIC }
-        .mapNotNull { property ->
-            val type = supportedType(property.returnType, allowMods) ?: return@mapNotNull null
+    private fun properties(model: KClass<*>, allowMods: Boolean): Map<String, Property> = buildMap {
+        for (property in model.memberProperties) {
+            if (property.visibility != KVisibility.PUBLIC || property.getter.visibility != KVisibility.PUBLIC) continue
+            val type = supportedType(property.returnType, allowMods) ?: continue
             @Suppress("UNCHECKED_CAST")
-            property.name to Property(property as KProperty1<Any, *>, type)
-        }.toMap()
+            val getter = property as KProperty1<Any, *>
+            put(getter.name, Property(getter.name, type, getter.returnType.isMarkedNullable, getter))
+        }
+        if (model == LazerScore::class) addStatistics()
+    }
+
+    private fun MutableMap<String, Property>.addStatistics() {
+        for ((name, stat) in properties(LazerStatistics::class, false)) {
+            put(name, stat.copy(read = { stat.read((it as LazerScore).statistics) }))
+            val maximum = "max${name.replaceFirstChar(Char::uppercaseChar)}"
+            put(maximum, stat.copy(name = maximum, read = { stat.read((it as LazerScore).maximumStatistics) }))
+        }
+
+        fun count(name: String, read: (LazerScore) -> Int) {
+            put(name, Property(name, SimpleType.INT, false) { read(it as LazerScore) })
+        }
+        count("count50") {
+            when (it.mode) {
+                OsuMode.CATCH -> it.statistics.smallTickHit
+                OsuMode.TAIKO -> 0
+                else -> it.statistics.meh
+            }
+        }
+        count("count100") { if (it.mode == OsuMode.CATCH) it.statistics.largeTickHit else it.statistics.ok }
+        count("count200") { it.statistics.good }
+        count("count300") { it.statistics.great }
+        count("count320") { it.statistics.perfect }
+    }
 
     private fun scalarType(model: KClass<*>?): CelType? = when {
         model == Boolean::class -> SimpleType.BOOL
@@ -199,10 +232,10 @@ class ScoreModelAdapter : CelTypeProvider {
         override fun equals(other: Any?): Boolean = other is ModelValue && model == other.model
         override fun hashCode(): Int = model.hashCode()
         override fun select(field: String): Any =
-            adapt(requireNotNull(properties[field]) { "Unavailable property: $field" }.getter.get(model))
+            adapt(requireNotNull(properties[field]) { "Unavailable property: $field" }.read(model))
 
         override fun find(field: String): Optional<Any> =
-            Optional.ofNullable(properties[field]?.getter?.get(model)?.let(::adapt))
+            Optional.ofNullable(properties[field]?.read?.invoke(model)?.let(::adapt))
     }
 
     companion object {
@@ -212,6 +245,12 @@ class ScoreModelAdapter : CelTypeProvider {
                 "endedTime" to "time",
                 "totalCombo" to "combo",
                 "totalHit" to "tth",
+                "miss" to "countMiss",
+                "count50" to "n50",
+                "count100" to "n100",
+                "count200" to "n200",
+                "count300" to "n300",
+                "count320" to "n320",
             ),
             Beatmap::class to mutableMapOf("starRating" to "star"),
             MicroUser::class to mutableMapOf("username" to "name"),

@@ -277,10 +277,9 @@ object RankConverter {
 
     private val byteToRankTable = arrayOf("F", "D", "C", "B", "A", "S", "SH", "X", "XH")
 
-    fun rankToByte(rank: String): Byte {
-        val key = rank.trim().uppercase()
-        return rankToByteMap[key] ?: 0
-    }
+    fun rankToByteOrNull(rank: String): Byte? = rankToByteMap[rank.trim().uppercase()]
+
+    fun rankToByte(rank: String): Byte = rankToByteOrNull(rank) ?: 0
 
     fun byteToRank(byte: Byte): String {
         val index = byte.toInt()

@@ -22,30 +22,32 @@ null；仅允许字段表中的直接属性及已注册的 Mod 属性。不能�
 
 每行都是独立的布尔规则，可直接组合使用。以下阈值仅为示例。
 
-| 需求                              | 表达式                                                                               |
-|-----------------------------------|--------------------------------------------------------------------------------------|
-| 已通过                            | `s.passed`                                                                           |
-| 300 PP 以上                       | `s.pp >= 300.0`                                                                      |
-| 98% ACC                           | `s.acc >= 0.98`                                                                      |
-| FC                                | `s.fullCombo`                                                                        |
-| S 或 SS（按实际 rank 字符串调整） | `s.rank in ['S', 'SH', 'X', 'XH']`                                                   |
-| osu! 模式                         | `s.mode == 'OSU'`                                                                    |
-| Lazer 成绩                        | `s.isLazer`                                                                          |
-| 5–6 星                            | `m.star >= 5.0 && m.star < 6.0`                                                      |
-| BPM 大于 180                      | `m.bpm > 180.0`                                                                      |
-| AR 至少 9                         | `m.ar != null && m.ar >= 9.0`                                                        |
-| 谱面名称包含 Expert               | `m.difficultyName.contains('Expert')`                                                |
-| 指定玩家                          | `u.userID == 12345`                                                                  |
-| 指定用户名                        | `u.name == 'demo'`                                                                   |
-| 中国玩家                          | `u.countryCode == 'CN'`                                                              |
-| 包含 HD                           | `s.mods.exists(mod, mod.acronym == 'HD')`                                            |
-| 同时包含 HD 和 HR                 | `s.mods.exists(mod, mod.acronym == 'HD') && s.mods.exists(mod, mod.acronym == 'HR')` |
-| 不含 DT 或 NC                     | `!s.mods.exists(mod, mod.acronym in ['DT', 'NC'])`                                   |
-| 无 Mod 元素                       | `size(s.mods) == 0`                                                                  |
-| 存在减速 Mod                      | `s.mods.exists(mod, mod.speedChange < 1.0)`                                          |
-| 最近 30 天                        | `s.time >= days(-30) && s.time <= days(0)`                                           |
-| 最近半年                          | `s.time >= months(-6) && s.time <= days(0)`                                          |
-| 有 bestID                         | `has(s.bestID)`                                                                      |
+| 需求                         | 表达式                                                                               |
+|------------------------------|--------------------------------------------------------------------------------------|
+| 已通过                       | `s.passed`                                                                           |
+| 300 PP 以上                  | `s.pp >= 300.0`                                                                      |
+| 98% ACC                      | `s.acc >= 0.98`                                                                      |
+| FC                           | `s.fullCombo`                                                                        |
+| S 及以上                     | `s.rank >= 'S'`                                                                      |
+| 无 miss 和 50, 至多 3 个 100 | `s.miss == 0 && s.50 == 0 && s.100 <= 3`                                             |
+| 滑条尾全部命中               | `s.sliderTailHit == s.maxSliderTailHit`                                              |
+| osu! 模式                    | `s.mode == 'OSU'`                                                                    |
+| Lazer 成绩                   | `s.isLazer`                                                                          |
+| 5–6 星                       | `m.star >= 5.0 && m.star < 6.0`                                                      |
+| BPM 大于 180                 | `m.bpm > 180.0`                                                                      |
+| AR 至少 9                    | `m.ar != null && m.ar >= 9.0`                                                        |
+| 谱面名称包含 Expert          | `m.difficultyName.contains('Expert')`                                                |
+| 指定玩家                     | `u.userID == 12345`                                                                  |
+| 指定用户名                   | `u.name == 'demo'`                                                                   |
+| 中国玩家                     | `u.countryCode == 'CN'`                                                              |
+| 包含 HD                      | `s.mods.exists(mod, mod.acronym == 'HD')`                                            |
+| 同时包含 HD 和 HR            | `s.mods.exists(mod, mod.acronym == 'HD') && s.mods.exists(mod, mod.acronym == 'HR')` |
+| 不含 DT 或 NC                | `!s.mods.exists(mod, mod.acronym in ['DT', 'NC'])`                                   |
+| 无 Mod 元素                  | `size(s.mods) == 0`                                                                  |
+| 存在减速 Mod                 | `s.mods.exists(mod, mod.speedChange < 1.0)`                                          |
+| 最近 30 天                   | `s.time >= days(-30) && s.time <= days(0)`                                           |
+| 最近半年                     | `s.time >= months(-6) && s.time <= days(0)`                                          |
+| 有 bestID                    | `has(s.bestID)`                                                                      |
 
 按星级设置不同 ACC 门槛：
 
@@ -70,6 +72,10 @@ s.score > 10000 && s.acc > 0.95 && u.userID < 5000 && m.star > 5
 | 索引       | `list[index]`, `map[key]`        |
 
 布尔值写成 `true` 和 `false`, 空值写成 `null`, 字符串可用单引号或双引号. `&&` 优先于 `||`, 复杂组合建议明确加括号.
+
+`s.rank` 和 `s.lazerRank` 直接参与 `>`, `>=`, `<`, `<=` 时按 `F < D < C < B < A < S < SH < X < XH` 比较.
+例如 `s.rank >= 'S'` 和 `'S' <= s.rank` 都匹配 `S`, `SH`, `X`, `XH`. 大小比较忽略等级大小写, `SS` 等同于 `X`,
+`SSH` 等同于 `XH`, 无效等级字面量会在编译时被拒绝. `==`, `!=` 和 `in` 仍按原字符串匹配.
 
 已启用整数和浮点数之间的大小比较, 因而 `m.star < 6` 可用. 算术和相等判断不要依赖隐式转换, double 属性使用浮点字面量:
 
@@ -330,7 +336,7 @@ s.score + 1
 
 以下为提供的全部根字段快照。`?` 表示可空；`google.protobuf.Timestamp` 是时间对象，不是 Unix 秒。别名与目标字段等价。
 
-### 8.1 s — 成绩（42 项）
+### 8.1 s - 成绩
 
 | 字段                  | 类型                                      | 别名目标       |
 |-----------------------|-------------------------------------------|----------------|
@@ -378,6 +384,29 @@ s.score + 1
 | `s.tth`               | `int`                                     | `s.totalHit`   |
 | `s.type`              | `string`                                  | —              |
 | `s.userID`            | `int`                                     | —              |
+
+#### 命中统计
+
+以下字段均为 `int`, 直接从 `s` 读取. 每个原始 lazer 字段都有对应的 `max` 前缀字段, 例如 `s.largeTickHit` 读取实际值,
+`s.maxLargeTickHit` 读取 `maximumStatistics` 中的值.
+
+| 原始统计         | 字段                                                                     |
+|------------------|--------------------------------------------------------------------------|
+| 基础判定         | `s.perfect`, `s.great`, `s.good`, `s.ok`, `s.meh`, `s.miss`              |
+| Tick             | `s.largeTickHit`, `s.largeTickMiss`, `s.smallTickHit`, `s.smallTickMiss` |
+| 滑条尾和忽略判定 | `s.sliderTailHit`, `s.ignoreHit`, `s.ignoreMiss`                         |
+| 奖励和连击       | `s.largeBonus`, `s.smallBonus`, `s.legacyComboIncrease`                  |
+
+| 判定 | 字段         | 默认别名      | 数字简写 | 对应统计                                   |
+|------|--------------|---------------|----------|--------------------------------------------|
+| Miss | `s.miss`     | `s.countMiss` | -        | `miss`                                     |
+| 50   | `s.count50`  | `s.n50`       | `s.50`   | `meh`, Catch 取 `smallTickHit`, Taiko 为 0 |
+| 100  | `s.count100` | `s.n100`      | `s.100`  | `ok`, Catch 取 `largeTickHit`              |
+| 200  | `s.count200` | `s.n200`      | `s.200`  | `good`                                     |
+| 300  | `s.count300` | `s.n300`      | `s.300`  | `great`                                    |
+| 320  | `s.count320` | `s.n320`      | `s.320`  | `perfect`                                  |
+
+数字简写在解析前转换为对应的 `count` 字段, 不属于可删除的别名. `s.statistics` 和 `s.maximumStatistics` 本身不开放.
 
 ### 8.2 m — 谱面（41 项）
 

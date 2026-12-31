@@ -6,6 +6,8 @@ import dev.cel.common.ast.CelExpr
 import dev.cel.common.ast.CelExpr.ExprKind.Kind
 
 internal object ScoreExpressionSyntax {
+    private val hitCounts = setOf("50", "100", "200", "300", "320")
+
     fun normalize(expression: String): String = Parser(expression).normalize()
 
     fun rewriteCalendar(ast: CelAbstractSyntaxTree): CelAbstractSyntaxTree {
@@ -197,6 +199,12 @@ internal object ScoreExpressionSyntax {
                     result.append(text)
                     cursor = tokens[next - 1].end
                     index = next
+                } else if (index >= start + 2 && tokens[index - 2].text == "s" && tokens[index - 1].text == "." &&
+                    tokens[index].text in hitCounts
+                ) {
+                    val token = tokens[index++]
+                    result.append(source, cursor, token.start).append("count").append(token.text)
+                    cursor = token.end
                 } else {
                     index++
                 }

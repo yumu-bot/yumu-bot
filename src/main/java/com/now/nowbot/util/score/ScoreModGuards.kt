@@ -9,13 +9,15 @@ import dev.cel.common.ast.CelExpr.ExprKind.Kind
 import dev.cel.common.types.SimpleType
 
 internal object ScoreModGuards {
+    private val comparisons = setOf("_<_", "_<=_", "_>_", "_>=_")
+
     /** Requires a checked AST and returns a parsed AST that must be checked again. */
-    fun rewrite(ast: CelAbstractSyntaxTree): CelAbstractSyntaxTree {
+    fun rewrite(ast: CelAbstractSyntaxTree, models: ScoreModelAdapter): CelAbstractSyntaxTree {
         require(ast.isChecked) { "Mod guards require a checked CEL AST" }
-        return Rewriter(ast).rewrite()
+        return Rewriter(ast, models).rewrite()
     }
 
-    private class Rewriter(private val ast: CelAbstractSyntaxTree) {
+    private class Rewriter(private val ast: CelAbstractSyntaxTree, private val models: ScoreModelAdapter) {
         private var nextId = ast.typeMap.keys.maxOrNull() ?: 0L
 
         fun rewrite(): CelAbstractSyntaxTree {
@@ -51,19 +53,39 @@ internal object ScoreModGuards {
                 }
             }
 
-            var result = mapChildren(expression) { transform(it) }
+            val ordered = expression.kind == Kind.CALL && expression.call().function() in comparisons
+            val compareRanks = ordered && expression.call().args().any(::isRank)
+            var result = mapChildren(expression) {
+                val child = transform(it)
+                if (compareRanks) rankValue(child) else child
+            }
             if (negated) result = call(++nextId, "!_", listOf(result))
             if (ast.getType(expression.id()).orElse(null) != SimpleType.BOOL) return result
 
             val guards = mutableListOf<CelExpr>()
             collectGuards(expression, guards)
-            if (expression.kind == Kind.CALL && expression.call().function() in setOf("_<_", "_<=_", "_>_", "_>=_")) {
-                collectTimeGuards(expression, guards)
-            }
+            if (ordered) collectTimeGuards(expression, guards)
             for (guard in guards.asReversed()) {
                 result = call(++nextId, "_&&_", listOf(guard, result))
             }
             return result
+        }
+
+        private fun isRank(expression: CelExpr): Boolean {
+            if (expression.kind != Kind.SELECT) return false
+            val select = expression.select()
+            return !select.testOnly() && models.isRankField(
+                ast.getType(select.operand().id()).orElse(null),
+                select.field()
+            )
+        }
+
+        private fun rankValue(expression: CelExpr): CelExpr {
+            if (expression.kind == Kind.CONSTANT && expression.constant().kind == CelConstant.Kind.STRING_VALUE) {
+                val value = ScoreExpressionEngine.rankValue(expression.constant().stringValue())
+                return CelExpr.ofConstant(expression.id(), CelConstant.ofValue(value))
+            }
+            return call(++nextId, "score_rank_value", listOf(expression))
         }
 
         private fun collectGuards(expression: CelExpr, guards: MutableList<CelExpr>) {

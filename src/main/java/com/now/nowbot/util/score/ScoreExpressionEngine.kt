@@ -1,5 +1,6 @@
 package com.now.nowbot.util.score
 
+import com.now.nowbot.entity.RankConverter
 import com.now.nowbot.model.osu.LazerScore
 import dev.cel.checker.CelStandardDeclarations
 import dev.cel.common.*
@@ -28,6 +29,9 @@ object ScoreExpressionEngine {
 
     private val calendarUnits =
         mapOf("years" to ChronoUnit.YEARS, "months" to ChronoUnit.MONTHS, "days" to ChronoUnit.DAYS)
+
+    internal fun rankValue(rank: String): Long =
+        requireNotNull(RankConverter.rankToByteOrNull(rank)) { "Invalid score rank: $rank" }.toLong()
 
     fun compile(expression: String): Program = compile(expression, Clock.systemUTC())
 
@@ -87,6 +91,10 @@ object ScoreExpressionEngine {
                     CelOverloadDecl.newGlobalOverload("score_seconds_time", SimpleType.INT, SimpleType.TIMESTAMP),
                     CelOverloadDecl.newGlobalOverload("score_seconds_string", SimpleType.INT, SimpleType.STRING),
                     CelOverloadDecl.newGlobalOverload("score_seconds_int", SimpleType.INT, SimpleType.INT),
+                ),
+                CelFunctionDecl.newFunctionDeclaration(
+                    "score_rank_value",
+                    CelOverloadDecl.newGlobalOverload("score_rank_value", SimpleType.INT, SimpleType.STRING),
                 )
             )
             .setTypeProvider(models)
@@ -98,7 +106,7 @@ object ScoreExpressionEngine {
             .build()
         val parsed = compiler.parse(ScoreExpressionSyntax.normalize(expression)).ast
         val checked = compiler.check(ScoreExpressionSyntax.rewriteCalendar(parsed)).ast
-        return compiler.check(ScoreModGuards.rewrite(checked)).ast
+        return compiler.check(ScoreModGuards.rewrite(checked, models)).ast
     }
 
     private fun createProgram(ast: CelAbstractSyntaxTree, models: ScoreModelAdapter, clock: Clock): Program {
@@ -118,6 +126,7 @@ object ScoreExpressionEngine {
                 CelFunctionBinding.from("score_seconds_time", Instant::class.java) { it.epochSecond },
                 CelFunctionBinding.from("score_seconds_string", String::class.java) { Instant.parse(it).epochSecond },
                 CelFunctionBinding.from("score_seconds_int", Long::class.javaObjectType) { it },
+                CelFunctionBinding.from("score_rank_value", String::class.java) { rankValue(it) },
             )
             .build()
         return Program(runtime.createProgram(ast), models, clock)
