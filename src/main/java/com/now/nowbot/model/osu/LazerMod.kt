@@ -2,6 +2,8 @@ package com.now.nowbot.model.osu
 
 import com.fasterxml.jackson.annotation.*
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.util.JacksonUtil
 import com.now.nowbot.util.JacksonUtil.json
@@ -1173,7 +1175,9 @@ sealed class LazerMod {
         }
     }
 
-    class Relax : LazerMod(), Mod by Companion, ValueMod by Companion, UncalculableMod, StarRatingAffectingMod {
+    class Relax(
+        perfectTiming: Boolean? = null,
+    ) : LazerMod(), Mod by Companion, ValueMod by Companion, UncalculableMod, StarRatingAffectingMod {
         @get:JsonProperty("acronym")
         override val acronym: String = type
 
@@ -1182,6 +1186,28 @@ sealed class LazerMod {
 
         @get:JsonProperty("color")
         override val color: String = "#BFC31F"
+
+        @JsonProperty("settings")
+        private fun setSettings(node: JsonNode) {
+            settings = node.json<Value>()
+        }
+
+        @get:JsonIgnore
+        @set:JsonIgnore
+        var perfectTiming: Boolean?
+            get() = settings?.let { (it as Value).perfectTiming }
+            set(v) {
+                if (settings == null) settings = Value(perfectTiming = v)
+                else (settings as Value).perfectTiming = v
+            }
+
+        private data class Value(
+            @field:JsonProperty("perfect_timing") var perfectTiming: Boolean? = null,
+        )
+
+        init {
+            perfectTiming?.let { this.perfectTiming = it }
+        }
 
         companion object : Mod, ValueMod {
             override val type: String = "RX"
@@ -2770,6 +2796,31 @@ sealed class LazerMod {
 
         fun List<LazerMod>.toJson(): String {
             return JacksonUtil.objectToJson(this.filterNot { it::class == ScoreV2::class })
+        }
+
+        /**
+         * 传给 rosu 的 mods JSON。
+         * 当前 rosu-pp 不认识该字段，会直接抛 RosuPpException（unknown field `perfect_timing`）；
+         * 这里先剔除它让计算继续，代价是这类 RX 成绩按未开启 Perfect timing 计算，pp 会有偏差。
+         */
+        //TODO: rosu-pp 支持 Relax 的 perfect_timing 设置后，删掉这个过滤并改回 [toJson]。
+        fun List<LazerMod>.toRosuJson(): String {
+            val json = toJson()
+            val root = JacksonUtil.toNode(json)
+            if (root !is ArrayNode) return json
+
+            var filtered = false
+            root.forEach { node ->
+                if (node !is ObjectNode || node.get("acronym")?.asString() != Relax.type) return@forEach
+
+                val settings = node.get("settings")
+                if (settings is ObjectNode && settings.has("perfect_timing")) {
+                    settings.remove("perfect_timing")
+                    filtered = true
+                }
+            }
+
+            return if (filtered) JacksonUtil.objectToJson(root) else json
         }
 
         fun getModsListFromModInt(modInt: Int): List<LazerMod> {

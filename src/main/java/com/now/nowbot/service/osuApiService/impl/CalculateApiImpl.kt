@@ -20,7 +20,7 @@ import com.now.nowbot.model.osu.LazerMod.Companion.isAffectStarRating
 import com.now.nowbot.model.osu.LazerMod.Companion.isNotAffectStarRating
 import com.now.nowbot.model.osu.LazerMod.Companion.isOfficialCalculateAbleMod
 import com.now.nowbot.model.osu.LazerMod.Companion.isRosuCalculateAbleMod
-import com.now.nowbot.model.osu.LazerMod.Companion.toJson
+import com.now.nowbot.model.osu.LazerMod.Companion.toRosuJson
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
 import com.now.nowbot.util.AsyncMethodExecutor
@@ -32,6 +32,7 @@ import me.aloic.rosupp.DifficultyRequest
 import me.aloic.rosupp.PerformanceRequest
 import me.aloic.rosupp.PerformanceResult
 import me.aloic.rosupp.RosuPp
+import me.aloic.rosupp.RosuPpException
 import me.aloic.rosupp.ScoreMode
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -419,19 +420,28 @@ class CalculateApiImpl(
 
         val bytes = beatmapApiService.getBeatmapFileByte(beatmapID) ?: return emptyMap()
 
-        return supportedScores.associate { score ->
-            val result = rosu.let { r ->
-                r.loadBeatmap(bytes).use { beatmap ->
-                    val difficulty = score.buildDifficultyRequest(score.passedObjectsForPerformance())
-                    val performance = score.buildPerformanceRequest(difficulty)
-                    val result = r.calculatePerformance(beatmap, performance)
+        return supportedScores.mapNotNull { score ->
+            // 单条成绩计算失败不能中断同谱面其余成绩，交给调用方保留原 pp
+            try {
+                val result = rosu.let { r ->
+                    r.loadBeatmap(bytes).use { beatmap ->
+                        val difficulty = score.buildDifficultyRequest(score.passedObjectsForPerformance())
+                        val performance = score.buildPerformanceRequest(difficulty)
+                        val result = r.calculatePerformance(beatmap, performance)
 
-                    RosuPerformance(result)
+                        RosuPerformance(result)
+                    }
                 }
-            }
 
-            score.scoreID to result
-        }
+                score.scoreID to result
+            } catch (e: RosuPpException) {
+                log.warn(
+                    "Failed to calculate Rosu performance for suspicious beatmap ID: {}, score ID: {}, error: {}",
+                    beatmapID, score.scoreID, e.message
+                )
+                null
+            }
+        }.toMap()
     }
 
     override fun getPPFromAccuracies(
@@ -786,7 +796,7 @@ class CalculateApiImpl(
                     RosuPerformance(result)
                 }
             }
-        } catch (e: me.aloic.rosupp.RosuPpException) {
+        } catch (e: RosuPpException) {
             log.warn("Failed to calculate Rosu performance for suspicious beatmap ID: {}, error: {}", score.beatmapID, e.message)
 
             null
@@ -819,7 +829,7 @@ class CalculateApiImpl(
 
             val builder = DifficultyRequest.builder()
                 .mode(mode.toRosuMode())
-                .modsJson(mods.toJson())
+                .modsJson(mods.toRosuJson())
                 .clockRate(clockRate ?: mods.getClockRate().toDouble())
 
             client?.let { builder.scoreMode(it) }
@@ -844,7 +854,7 @@ class CalculateApiImpl(
 
             val builder = DifficultyRequest.builder()
                 .mode(this.mode.toRosuMode())
-                .modsJson(this.mods.toJson())
+                .modsJson(this.mods.toRosuJson())
                 .clockRate(this.mods.getClockRate().toDouble())
 
             client?.let { builder.scoreMode(it) }
