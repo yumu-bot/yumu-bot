@@ -37,6 +37,9 @@ class MessageSender {
 
 // 定义一个可以接收任何格式消息的类
 class FlexibleGetMsgResp {
+    @JsonProperty("group_id")
+    var groupID: Long? = null
+
     @JsonProperty("message_id")
     var messageID: Int? = null
 

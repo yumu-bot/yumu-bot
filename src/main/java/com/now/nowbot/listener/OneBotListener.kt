@@ -27,12 +27,7 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeoutException
-import kotlin.Exception
-import kotlin.IllegalArgumentException
-import kotlin.String
-import kotlin.Suppress
-import kotlin.Throwable
-import kotlin.Throws
+import java.util.zip.CRC32C
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -77,17 +72,13 @@ class OneBotListener(
     @GroupMessageHandler
     @Async
     fun handle(bot: Bot, groupEvent: GroupMessageEvent) {
-        var nowTime = System.currentTimeMillis()
+        val time = groupEvent.time.let { if (it < 10_000_000_000L) it else it / 1000L }
+        if (System.currentTimeMillis() / 1000L - time > 30) return
 
-        if (groupEvent.time < 1e10) {
-            nowTime /= 1000
-        }
+        val crc = CRC32C().apply { update(groupEvent.rawMessage.orEmpty().toByteArray(Charsets.UTF_8)) }
+        val messageID = "onebot:${groupEvent.groupId}:${groupEvent.sender.userId}:$time:${crc.value}"
 
-        if (nowTime - groupEvent.time > 30) return
-
-        val messageID = "[${groupEvent.groupId}|${groupEvent.sender.userId}]${groupEvent.subType}(${groupEvent.time})"
-
-        idempotentService.executeIdempotent(messageID) {
+        idempotentService.executeIdempotent(messageID, bot.selfId, 30) {
             messageCacheProvider.putMessage(
                 message = groupEvent
             )

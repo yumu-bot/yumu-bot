@@ -1,12 +1,11 @@
 package com.now.nowbot.service.messageServiceImpl
 
-import com.github.benmanes.caffeine.cache.Cache
-import com.github.benmanes.caffeine.cache.Caffeine
 import com.now.nowbot.config.NowbotConfig
 import com.now.nowbot.dao.AliasDao
 import com.now.nowbot.dao.BeatmapDao
 import com.now.nowbot.dao.PendingAlias
 import com.now.nowbot.entity.ServiceCallStatistic
+import com.now.nowbot.mapper.TemporaryCacheRepository
 import com.now.nowbot.qq.contact.Group
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.qq.message.FileMessage
@@ -14,22 +13,24 @@ import com.now.nowbot.restrict.RestrictUtils.isNotSuperAdmin
 import com.now.nowbot.restrict.RestrictUtils.isSuperAdmin
 import com.now.nowbot.service.MessageService
 import com.now.nowbot.service.PassiveMessageHandler
+import com.now.nowbot.service.messageServiceImpl.AliasService.Companion.ADD_TIMEOUT_SECONDS
+import com.now.nowbot.service.messageServiceImpl.AliasService.Companion.ADJUST_RECENT_SIZE
+import com.now.nowbot.service.messageServiceImpl.AliasService.Companion.ALIAS_BATCH_SIZE
+import com.now.nowbot.service.messageServiceImpl.AliasService.Companion.QUOTATION
+import com.now.nowbot.service.messageServiceImpl.AliasService.Companion.SELECTION_SEPARATOR
+import com.now.nowbot.service.messageServiceImpl.AliasService.Companion.TARGET_SEPARATOR
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.throwable.TipsRuntimeException
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
-import com.now.nowbot.util.AsyncMessageUtil
-import com.now.nowbot.util.Instruction
-import com.now.nowbot.util.JacksonUtil
-import com.now.nowbot.util.RestrictWordUtil
+import com.now.nowbot.util.*
 import com.now.nowbot.util.StringUtil.formatted
 import com.now.nowbot.util.StringUtil.removeSongSuffix
 import com.now.nowbot.util.command.FLAG_DATA
 import com.now.nowbot.util.command.FLAG_FULL
 import com.now.nowbot.util.command.PATTERN_EQUAL
 import com.now.nowbot.util.command.PATTERN_HYPHEN
-import com.now.nowbot.util.exchangeToBody
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
@@ -40,9 +41,6 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 import java.util.regex.Matcher
 import kotlin.time.Duration.Companion.seconds
 
@@ -54,55 +52,18 @@ class AliasService(
     private val beatmapDao: BeatmapDao,
 
     private val aliasDao: AliasDao,
+    private val cache: TemporaryCacheRepository,
 ): MessageService<AliasService.AliasParam>, PassiveMessageHandler {
 
-    /**
-     * 以 event.subject.contactID 为键的 !am 会话。
-     *
-     * 用 Caffeine 的 expireAfterWrite 自动清理超时会话，不需要额外定时任务。
-     */
-    private val manualSessions: Cache<Long, ManualSession> = Caffeine.newBuilder()
-        .expireAfterWrite(MANUAL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .maximumSize(MANUAL_SESSION_MAX_SIZE)
-        .build()
+    // !am 和 !aj 共用一个槽位, 新请求可以原子替换另一种会话. 空值表示谱面仍在查询中.
+    private data class Session(val manual: ManualSession? = null, val adjust: AdjustSession? = null)
 
-    /**
-     * 以 event.subject.contactID 为键的 !aj 会话。
-     *
-     * 和 [manualSessions] 一样用 Caffeine 的 expireAfterWrite 自动清理超时会话。
-     */
-    private val adjustSessions: Cache<Long, AdjustSession> = Caffeine.newBuilder()
-        .expireAfterWrite(ADJUST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .maximumSize(ADJUST_SESSION_MAX_SIZE)
-        .build()
+    private fun session(event: MessageEvent) = cache.get(SESSION, event.subject.contactID.toString())
 
-    /**
-     * 每个联系人最近一次 !am 请求的编号。
-     *
-     * 新 !am 一发起就更新编号并清掉旧会话；谱面查询是异步完成的，
-     * 编号能保证先发起但后返回的旧请求不会把已经被替换的会话重新写回去。
-     */
-    private val manualRequestIDs = ConcurrentHashMap<Long, Long>()
+    private fun consume(event: MessageEvent, version: Long) =
+        cache.remove(SESSION, event.subject.contactID.toString(), version)
 
-    private val manualRequestSequence = AtomicLong()
-
-    /**
-     * 以「群 + 发送人」为键的 !aa 撤销会话。
-     *
-     * 添加会在解析完参数后立即写入数据库，这里只负责记录「本次真正新增了什么」，
-     * 让用户在 [ADD_TIMEOUT_SECONDS] 秒内回复 0 或者 NO 把这次保存撤销掉。
-     *
-     * 和 [manualSessions] 一样用 Caffeine 的 expireAfterWrite 自动清理超时会话：
-     * 时间一到撤销任务就被销毁，已经保存的别名保持原样，不需要额外的定时任务。
-     *
-     * 之所以不复用 [AsyncMessageUtil.doubleCheck]，是因为它只允许同时存在一个操作：
-     * 上一条还在等撤销时再发 !aa 会被「操作正在进行中」顶回去，
-     * 而这里的语义是「新的 !aa 直接结束上一条的撤销窗口，然后保存新的这条」。
-     */
-    private val addSessions: Cache<AddSessionKey, AddSession> = Caffeine.newBuilder()
-        .expireAfterWrite(ADD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .maximumSize(ADD_SESSION_MAX_SIZE)
-        .build()
+    private fun addKey(event: MessageEvent) = "${event.subject.contactID}:${event.sender.contactID}"
 
     /**
      * 一组「标题 -> 别名」参数。
@@ -151,8 +112,6 @@ class AliasService(
         val requester: Long,
         /** 发起 !am 时的权限状态。管理员发起的补录直接生效，普通用户发起的需要审核。 */
         val approved: Boolean,
-        /** 会话过期时间，使用 MANUAL_TIMEOUT_SECONDS 计算。 */
-        val expireAt: Long,
     )
 
     /**
@@ -166,8 +125,6 @@ class AliasService(
         val aliases: List<String>,
         /** 发起 !aj 的用户。直接回复编号时只认这位用户。 */
         val requester: Long,
-        /** 会话过期时间，使用 ADJUST_TIMEOUT_SECONDS 计算。 */
-        val expireAt: Long,
     )
 
     private data class DeleteTarget(
@@ -184,28 +141,15 @@ class AliasService(
     )
 
     /**
-     * !aa 撤销会话的键：群 + 发送人。
-     *
-     * 和在用的 [AsyncMessageUtil.doubleCheck] 一致，同一个群里不同的人各自处理自己的撤销，
-     * 不会互相覆盖、也不会把别人的 NO 当成自己的撤销。
-     */
-    private data class AddSessionKey(
-        val contactID: Long,
-        val senderID: Long,
-    )
-
-    /**
      * 一次已经保存、等待用户撤销的 !aa 添加。
      *
      * @property entries 本次真正新增的「标题 -> 别名」。撤销时只删这些绑定，
      *                   原本就已经存在、本次只是跳过重复的别名不会被误删。
      * @property approved 发起人是否管理员：只用于撤销时的提示文案。
-     * @property expireAt 撤销窗口的截止时间，使用 [ADD_TIMEOUT_SECONDS] 计算。
      */
     private class AddSession(
         val entries: List<AddEntry>,
         val approved: Boolean,
-        val expireAt: Long,
     )
 
     /**
@@ -414,7 +358,7 @@ class AliasService(
      *
      * 这里不再「先确认再保存」：解析完参数后立即写入数据库，并给出一个 [ADD_TIMEOUT_SECONDS] 秒的撤销窗口。
      * 窗口内回复 0 或者 NO 会从数据库里删掉这次真正新增的绑定，回复其他内容则保持原样；
-     * 窗口过期后撤销任务由 [addSessions] 自动销毁，已经保存的别名保留。
+     * 窗口过期后仅撤销会话失效, 已经保存的别名保留.
      *
      * 保存之后会列出具体保存了哪些「标题 -> 别名」，不会只回一句「保存成功」。
      *
@@ -435,10 +379,8 @@ class AliasService(
         // 添加处甄别是否是管理员，是则默认通过审核
         val approved = event.isSuperAdmin()
 
-        val key = AddSessionKey(event.subject.contactID, event.sender.contactID)
-
-        // 新的 !aa 一到来，上一条的撤销窗口就此结束；已经保存的内容保留
-        addSessions.invalidate(key)
+        val key = addKey(event)
+        val request = cache.put(ADD, key, AddSession(emptyList(), approved), ADD_TIMEOUT_SECONDS)
 
         // :f + 管理员：跳过撤销逻辑，直接添加
         // 一次可能添加很多条，结果只回条数和首尾两条，避免刷屏
@@ -453,14 +395,7 @@ class AliasService(
 
         // 先登记撤销会话再回复：即使回复来得很快也能找到它
         if (added.isNotEmpty()) {
-            addSessions.put(
-                key,
-                AddSession(
-                    entries = added,
-                    approved = approved,
-                    expireAt = System.currentTimeMillis() + ADD_TIMEOUT_SECONDS * 1_000,
-                ),
-            )
+            cache.replace(ADD, key, request, AddSession(added, approved), ADD_TIMEOUT_SECONDS)
         }
 
         val preview = buildString {
@@ -598,14 +533,8 @@ class AliasService(
         val target = param.targets.firstOrNull() ?: return
         val beatmapID = target.beatmapID ?: throw IllegalArgumentException.WrongException.BeatmapID()
 
-        val key = event.subject.contactID
-        val requestID = manualRequestSequence.incrementAndGet()
-
-        // 新的 !am 一发起，旧的补录会话立即失效。
-        // 即使这次查询谱面失败，也不会再回退到上一个未完成的会话。
-        manualRequestIDs[key] = requestID
-        manualSessions.invalidate(key)
-        adjustSessions.invalidate(key)
+        val key = event.subject.contactID.toString()
+        val requestID = cache.put(SESSION, key, Session(), MANUAL_TIMEOUT_SECONDS)
 
         val beatmapset = runCatching {
             beatmapApiService.getBeatmap(beatmapID).beatmapset
@@ -656,17 +585,9 @@ class AliasService(
             title = title,
             requester = event.sender.contactID,
             approved = isAdmin,
-            expireAt = System.currentTimeMillis() + MANUAL_TIMEOUT_SECONDS * 1_000,
         )
 
-        // 只有仍然是最新一次 !am 请求时，才允许把会话写回去。
-        // 先发起但后返回的旧请求不会覆盖后来的会话。
-        manualSessions.asMap().compute(key) { _, current ->
-            if (manualRequestIDs[key] == requestID) session else current
-        }
-
-        // 已经被更新的 !am 替换掉的请求不再发送谱面预览
-        if (manualSessions.getIfPresent(key) !== session) return
+        if (!cache.replace(SESSION, key, requestID, Session(manual = session), MANUAL_TIMEOUT_SECONDS)) return
 
         event.replyAndRecallAsync(preview, 60.seconds)
     }
@@ -678,9 +599,10 @@ class AliasService(
      * 没有会话时只提示用户先发送 !am <BID>。
      */
     private fun manualAlias(event: MessageEvent, rawAlias: String?) {
-        val session = currentManualSession(event)
+        val entry = session(event)
+        val session = entry?.decode<Session>()?.manual
 
-        if (session == null) {
+        if (entry == null || session == null) {
             event.replyAsync("当前没有正在进行的 !am 会话，请先发送「!am <BID>」查询谱面。")
             return
         }
@@ -693,7 +615,7 @@ class AliasService(
             throw IllegalArgumentException.WrongException.Alias(alias)
         }
 
-        saveManualAlias(event, session, alias)
+        saveManualAlias(event, session, entry.version, alias)
     }
 
     /**
@@ -711,16 +633,18 @@ class AliasService(
     override fun handlePassiveMessage(event: MessageEvent, messageText: String): Boolean {
         if (handleAddSessionReply(event)) return true
 
-        val adjust = currentAdjustSession(event)
+        val entry = session(event) ?: return false
+        val current = entry.decode<Session>()
+        val adjust = current.adjust
         if (adjust != null && adjust.requester == event.sender.contactID) {
             val text = messageText.trim()
             if (text.isNotEmpty()) {
-                applyAdjustSelection(event, adjust, text)
+                applyAdjustSelection(event, adjust, entry.version, text)
                 return true
             }
         }
 
-        val session = currentManualSession(event) ?: return false
+        val session = current.manual ?: return false
 
         if (session.requester != event.sender.contactID) return false
 
@@ -729,12 +653,12 @@ class AliasService(
 
         // 和原来的 doubleCancel 保持一致：回复里包含 OK 就取消
         if (text.contains("OK", ignoreCase = true)) {
-            manualSessions.asMap().remove(event.subject.contactID, session)
+            if (!consume(event, entry.version)) return false
             event.replyAsync("已取消操作。")
             return true
         }
 
-        saveManualAlias(event, session, text)
+        saveManualAlias(event, session, entry.version, text)
         return true
     }
 
@@ -744,8 +668,6 @@ class AliasService(
      * 只有明确的 0 / NO 才算撤销，其它内容返回 false，
      * 让消息继续按 !am 的别名或普通聊天处理，不会因为用户随口一句「好的」之外的话就被消费掉。
      *
-     * 用 remove(key, session) 抢占会话，保证窗口边界上只有一次撤销真正执行。
-     *
      * @return true 表示这条消息已经被 !aa 的撤销逻辑消费。
      */
     private fun handleAddSessionReply(event: MessageEvent): Boolean {
@@ -753,50 +675,26 @@ class AliasService(
         val confirmed = text.contains("NO", ignoreCase = true) || text.toLongOrNull() == 0L
         if (!confirmed) return false
 
-        val key = AddSessionKey(event.subject.contactID, event.sender.contactID)
-        val session = addSessions.getIfPresent(key) ?: return false
-
-        // 窗口刚好过期：Caffeine 还没清理掉，这里直接丢弃，已经保存的别名保留
-        if (session.expireAt <= System.currentTimeMillis()) {
-            addSessions.asMap().remove(key, session)
-            return false
-        }
-
-        // 抢占会话：并发回复时只有一方能走到撤销
-        if (!addSessions.asMap().remove(key, session)) return false
+        val key = addKey(event)
+        val entry = cache.get(ADD, key) ?: return false
+        val session = entry.decode<AddSession>()
+        if (session.entries.isEmpty() || !cache.remove(ADD, key, entry.version)) return false
 
         undoAddEntries(event, session)
         return true
     }
 
     /**
-     * 取出当前联系人的 !am 会话。
-     *
-     * Caffeine 负责自动清理，这里再用 expireAt 显式判断一次，避免临界时间点上拿到刚过期的会话。
-     */
-    private fun currentManualSession(event: MessageEvent): ManualSession? {
-        val key = event.subject.contactID
-        val session = manualSessions.getIfPresent(key) ?: return null
-
-        if (session.expireAt <= System.currentTimeMillis()) {
-            manualSessions.asMap().remove(key, session)
-            return null
-        }
-
-        return session
-    }
-
-    /**
      * 保存会话对应的别名。
      *
-     * 先用 remove(key, session) 抢占会话：并发的「!am 别名」和直接回复里只有一个能成功，
+     * 先按版本抢占会话, 只允许一个回复成功,
      * 也避免旧会话被新 !am 请求覆盖之后还把别名写到旧谱面上。
      */
-    private fun saveManualAlias(event: MessageEvent, session: ManualSession, rawAlias: String) {
+    private fun saveManualAlias(event: MessageEvent, session: ManualSession, version: Long, rawAlias: String) {
         val alias = rawAlias.removeSongSuffix().takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException.WrongException.Alias(rawAlias)
 
-        if (!manualSessions.asMap().remove(event.subject.contactID, session)) {
+        if (!consume(event, version)) {
             event.replyAsync("本次 !am 会话已经结束，请重新发送「!am <BID>」。")
             return
         }
@@ -847,7 +745,7 @@ class AliasService(
      * !aj 无参数：按别名创建时间直接返回最近有新增别名的标题，不进入等待回复的会话。
      */
     private fun listRecentTitles(event: MessageEvent) {
-        adjustSessions.invalidate(event.subject.contactID)
+        session(event)?.let { if (it.decode<Session>().adjust != null) consume(event, it.version) }
 
         val recent = aliasDao.getRecentTitles(ADJUST_RECENT_SIZE)
 
@@ -884,20 +782,13 @@ class AliasService(
             throw IllegalArgumentException.WrongException.AliasAdjustSingle(title, aliases.single())
         }
 
-        val key = event.subject.contactID
-
-        // 同一联系人只保留一个等待回复的会话；!aj 和 !am 不能同时进行。
-        manualSessions.invalidate(key)
-        adjustSessions.invalidate(key)
-
         val session = AdjustSession(
             title = title,
             aliases = aliases,
             requester = event.sender.contactID,
-            expireAt = System.currentTimeMillis() + ADJUST_TIMEOUT_SECONDS * 1_000,
         )
 
-        adjustSessions.put(key, session)
+        cache.put(SESSION, event.subject.contactID.toString(), Session(adjust = session), ADJUST_TIMEOUT_SECONDS)
 
         val restrictHintText = restrictHint(aliases)
         val prompt = buildString {
@@ -918,14 +809,15 @@ class AliasService(
      * 处理「!aj 2,1,3」：把编号直接应用到当前会话。
      */
     private fun applyAdjustByCommand(event: MessageEvent, rawSelection: String) {
-        val session = currentAdjustSession(event)
+        val entry = session(event)
+        val session = entry?.decode<Session>()?.adjust
 
-        if (session == null) {
+        if (entry == null || session == null) {
             event.replyAsync("当前没有正在进行的 !aj 会话，请先发送「!aj <BID 或标题>」查询别名。")
             return
         }
 
-        applyAdjustSelection(event, session, rawSelection)
+        applyAdjustSelection(event, session, entry.version, rawSelection)
     }
 
     /**
@@ -937,11 +829,8 @@ class AliasService(
      * - 没有被选中的别名按原来的顺序排在最后；
      * - 输入 0、空回复或含非法字符时放弃本次修改。
      */
-    private fun applyAdjustSelection(event: MessageEvent, session: AdjustSession, rawSelection: String) {
-        val key = event.subject.contactID
-
-        // 先抢占会话，避免并发回复重复应用
-        if (!adjustSessions.asMap().remove(key, session)) {
+    private fun applyAdjustSelection(event: MessageEvent, session: AdjustSession, version: Long, rawSelection: String) {
+        if (!consume(event, version)) {
             event.replyAsync("本次 !aj 会话已经结束，请重新发送「!aj <BID 或标题>」。")
             return
         }
@@ -999,23 +888,6 @@ class AliasService(
         val selection = numbers.filter { it in 1..size }.distinct()
 
         return selection.ifEmpty { null }
-    }
-
-    /**
-     * 取出当前联系人的 !aj 会话。
-     *
-     * Caffeine 负责自动清理，这里再用 expireAt 显式判断一次，避免临界时间点上拿到刚过期的会话。
-     */
-    private fun currentAdjustSession(event: MessageEvent): AdjustSession? {
-        val key = event.subject.contactID
-        val session = adjustSessions.getIfPresent(key) ?: return null
-
-        if (session.expireAt <= System.currentTimeMillis()) {
-            adjustSessions.asMap().remove(key, session)
-            return null
-        }
-
-        return session
     }
 
     /**
@@ -1675,13 +1547,12 @@ class AliasService(
             if (event.isNotSuperAdmin()) return false
 
             val input = adjust.group(FLAG_DATA)?.trim()?.takeIf { it.isNotBlank() }
-            val session = currentAdjustSession(event)
 
             data.value = when {
                 // 不带参数：直接列出最近更新的标题
                 input == null -> AliasParam(emptyList(), AliasOperation.ADJUST)
                 // 已有会话且输入的是数字/逗号序列：当作新顺序直接应用
-                session != null && input.matches(ADJUST_SELECTION) ->
+                input.matches(ADJUST_SELECTION) && session(event)?.decode<Session>()?.adjust != null ->
                     AliasParam(emptyList(), AliasOperation.ADJUST, adjustSelection = input)
                 // 否则按 BID 或标题开启新的查询
                 else -> AliasParam(listOf(parseAliasTarget(input, null)), AliasOperation.ADJUST)
@@ -1742,10 +1613,8 @@ class AliasService(
          */
         private const val MANUAL_TIMEOUT_SECONDS = 60L
 
-        /**
-         * !am 会话缓存的容量上限。
-         */
-        private const val MANUAL_SESSION_MAX_SIZE = 10_000L
+        private const val SESSION = "alias_session"
+        private const val ADD = "alias_add"
 
         /**
          * !aj 无参数时展示的最近更新标题数量。
@@ -1758,21 +1627,11 @@ class AliasService(
         private const val ADJUST_TIMEOUT_SECONDS = 60L
 
         /**
-         * !aj 会话缓存的容量上限。
-         */
-        private const val ADJUST_SESSION_MAX_SIZE = 10_000L
-
-        /**
          * !aa 保存之后的撤销窗口（秒）。
          *
          * 窗口内回复 0 或者 NO 会撤销这次保存；超时后撤销会话自动销毁，已经保存的别名保留。
          */
         private const val ADD_TIMEOUT_SECONDS = 60L
-
-        /**
-         * !aa 撤销会话缓存的容量上限。
-         */
-        private const val ADD_SESSION_MAX_SIZE = 10_000L
 
         /**
          * 参数分隔符：,、，、;、&、|、反引号、、、PATTERN_EQUAL（=、＝）以及换行符。

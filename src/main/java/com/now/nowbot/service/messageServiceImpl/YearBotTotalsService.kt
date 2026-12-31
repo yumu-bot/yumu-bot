@@ -1,7 +1,6 @@
 package com.now.nowbot.service.messageServiceImpl
 
-import com.github.benmanes.caffeine.cache.Cache
-import com.github.benmanes.caffeine.cache.Caffeine
+import com.now.nowbot.mapper.TemporaryCacheRepository
 import com.now.nowbot.mapper.YearSummaryRepository
 import com.now.nowbot.model.YearBotTotals
 import org.slf4j.LoggerFactory
@@ -11,22 +10,22 @@ import org.springframework.stereotype.Service
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.concurrent.TimeUnit
 
 /**
- * 整个 Bot 的年度调用总计. 结果按年份缓存在 Caffeine 中, 启动完成后预加载当前年度.
+ * 整个 Bot 的年度调用总计, 按年份共享缓存.
  */
 @Service
 class YearBotTotalsService(
     private val repository: YearSummaryRepository,
+    private val cache: TemporaryCacheRepository,
 ) {
-    private val cache: Cache<Int, YearBotTotals> = Caffeine.newBuilder()
-        .maximumSize(8)
-        .expireAfterWrite(1, TimeUnit.DAYS)
-        .build()
-
     fun get(year: Int, asOf: Instant = Instant.now()): YearBotTotals {
-        return cache.get(year) { compute(year, asOf) }
+        val key = year.toString()
+        cache.get(TOTALS, key)?.let { return it.decode() }
+        return cache.withLock(TOTALS, key) {
+            cache.get(TOTALS, key)?.decode<YearBotTotals>()
+                ?: compute(year, asOf).also { cache.put(TOTALS, key, it, 86_400L) }
+        }
     }
 
     @EventListener(ApplicationReadyEvent::class)
@@ -70,6 +69,7 @@ class YearBotTotalsService(
     }
 
     companion object {
+        private const val TOTALS = "year_bot_totals"
         private val ZONE = ZoneId.of("Asia/Shanghai")
         private val log = LoggerFactory.getLogger(YearBotTotalsService::class.java)
     }

@@ -1,6 +1,7 @@
 package com.now.nowbot.config
 
 import com.now.nowbot.qq.tencent.TencentBotListener
+import com.now.nowbot.service.IdempotentService
 import com.yumu.qq.QQBot
 import com.yumu.qq.bot.WebhookBot
 import com.yumu.qq.model.QQBotConfig
@@ -13,7 +14,9 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
 
 @Configuration(proxyBeanMethods = false)
-class TencentBot {
+class TencentBot(idempotentService: IdempotentService) {
+    private val listener = TencentBotListener(idempotentService)
+
     @Bean
     @ConditionalOnExpression(
         """
@@ -53,7 +56,7 @@ class TencentBot {
         config: TencentBotConfig,
     ): TencentBotListener {
         config.register()
-        return TencentBotListener
+        return listener
     }
 
     fun TencentBotConfig.register(): WebhookBot? {
@@ -70,6 +73,6 @@ class TencentBot {
             )
         )
 
-        return QQBot.registerBot(config, TencentBotListener)
+        return QQBot.registerBot(config, listener)
     }
 }

@@ -10,12 +10,10 @@ import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.qq.event.getResponseFromStringOrArray
 import com.now.nowbot.restrict.RestrictUtils.isCommonUser
 import com.now.nowbot.service.MessageService
-import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
+import com.now.nowbot.service.RevokeDispatcher
 import com.now.nowbot.throwable.botRuntimeException.PermissionException
 import com.now.nowbot.throwable.botRuntimeException.UnsupportedOperationException
 import com.now.nowbot.util.Instruction
-import org.slf4j.Logger
-import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -24,17 +22,16 @@ import kotlin.time.Duration.Companion.seconds
 class RevokeService(
     private val botContainer: BotContainer,
     private val qqMessageCacheProvider: QQMessageCacheProvider,
+    private val dispatcher: RevokeDispatcher,
 ): MessageService<RevokeService.RevokeParam> {
-    data class RevokeParam(
-        val bot: Bot,
-        val messageID: Long
-    )
+    sealed interface RevokeParam {
+        data class Local(val bot: Bot, val messageID: Long) : RevokeParam
+        data class Shared(val group: Group, val request: RevokeDispatcher.Request) : RevokeParam
+    }
 
     private fun revokeLatest(event: MessageEvent): RevokeParam {
         val groupID = event.subject.contactID
-        val messages = qqMessageCacheProvider.getBotMessagesByGroup(groupID)
-
-        val latestMessage = messages.lastOrNull()
+        val latestMessage = qqMessageCacheProvider.getLatestBotMessage(groupID)
             ?: throw UnsupportedOperationException.BotOperation.LatestMessageUnavailable()
         val targetBotID = latestMessage.sender?.userId
             ?: throw UnsupportedOperationException.BotOperation.SenderUnavailable()
@@ -44,33 +41,8 @@ class RevokeService(
         val group = (event.subject as? Group)
             ?: throw UnsupportedOperationException.BotOperation.BotOffline()
 
-        val now = System.currentTimeMillis().milliseconds
-        val time = (latestMessage.time ?: 0L).seconds
-
-        // 发送这条消息的机器人还在线：优先让它自己撤回
-        val targetBot = botContainer.robots[targetBotID]
-        if (targetBot != null) {
-            val targetRole = group.getUser(targetBotID).role ?: Role.MEMBER
-            if (targetRole != Role.MEMBER || now - time <= 120.seconds) {
-                return RevokeParam(targetBot, messageID)
-            }
-        }
-
-        // 发送者离线，或它只是普通成员且已超过 2 分钟，需要群内其他在线的管理员/群主机器人
-        return RevokeParam(findRoleBot(group), messageID)
-    }
-
-    /**
-     * 找群内一个在线的、有权限撤回他人消息的机器人（优先群主，其次管理员）。
-     */
-    private fun findRoleBot(group: Group): Bot {
-        val member = group.allUser
-            .filter { it.contactID in botContainer.robots.keys && (it.role == Role.ADMIN || it.role == Role.OWNER) }
-            .minByOrNull { if (it.role == Role.OWNER) 0 else 1 }
-            ?: throw UnsupportedOperationException.BotOperation.NoRoledBot()
-
-        return botContainer.robots[member.contactID]
-            ?: throw UnsupportedOperationException.BotOperation.RoledBotOffline(member.contactID)
+        val request = RevokeDispatcher.Request(groupID, targetBotID, messageID, latestMessage.time ?: 0L)
+        return RevokeParam.Shared(group, request)
     }
 
     private fun revokeReply(event: MessageEvent, replyID: Long): RevokeParam {
@@ -104,18 +76,18 @@ class RevokeService(
         val isBotSender = botContainer.robots.containsKey(senderID)
                 || (group != null && qqMessageCacheProvider.isBotSender(group.contactID, senderID))
 
-        if (isBotSender) {
-            // 机器人消息由发送它的机器人自己撤回，不需要普通用户具备群管理权限
-            val senderBot = botContainer.robots[senderID]
-            if (senderBot != null) {
-                val senderRole = group?.getUser(senderID)?.role ?: Role.MEMBER
-                if (senderRole != Role.MEMBER || now - time <= 120.seconds) {
-                    return RevokeParam(senderBot, replyID)
-                }
-            }
-
-            // 发送者离线或超时，改由群内其他在线的管理员/群主机器人撤回
-            return RevokeParam(findRoleBot(group ?: throw UnsupportedOperationException.BotOperation.BotOffline()), replyID)
+        if (group != null && response.groupID != null && response.groupID != group.contactID) {
+            throw UnsupportedOperationException.BotOperation.MessageUnavailable(replyID.toInt())
+        }
+        if (isBotSender && group != null) {
+            val original = qqMessageCacheProvider.sentMessageID(group.contactID, senderID, replyID, time.inWholeSeconds)
+                ?: if (botID == senderID) replyID else throw UnsupportedOperationException.BotOperation.MessageUnavailable(
+                    replyID.toInt()
+                )
+            return RevokeParam.Shared(
+                group,
+                RevokeDispatcher.Request(group.contactID, senderID, original, time.inWholeSeconds)
+            )
         }
 
         testRole(event, botID, senderID, botRole, Role.getRole(sender.role))
@@ -125,7 +97,7 @@ class RevokeService(
             throw UnsupportedOperationException.BotOperation.Overtime()
         }
 
-        return RevokeParam(bot, replyID)
+        return RevokeParam.Local(bot, replyID)
     }
 
 
@@ -186,21 +158,14 @@ class RevokeService(
         param: RevokeParam
     ): ServiceCallStatistic? {
 
-        val operation = runCatching {
-            param.bot.deleteMsg(param.messageID.toInt())
-        }.getOrElse {
-            throw IllegalStateException.Revoke(param.messageID.toString())
+        when (param) {
+            is RevokeParam.Local -> dispatcher.delete(param.bot, param.messageID)
+            is RevokeParam.Shared -> dispatcher.revoke(param.request) {
+                param.group.allUser.filter { it.role == Role.ADMIN || it.role == Role.OWNER }
+                    .sortedBy { if (it.role == Role.OWNER) 0 else 1 }
+                    .map { it.contactID }
+            }
         }
-
-        log.info("""
-            机器人 ${param.bot.selfId} 撤回消息：ID ${param.messageID}。
-            状态：${operation?.status}，${operation?.retCode}，${operation?.echo}
-        """.trimIndent())
-
         return ServiceCallStatistic.building(event)
-    }
-
-    companion object {
-        private val log: Logger = LoggerFactory.getLogger(RevokeService::class.java)
     }
 }
