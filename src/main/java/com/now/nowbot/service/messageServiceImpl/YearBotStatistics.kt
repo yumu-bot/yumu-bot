@@ -103,13 +103,17 @@ object YearBotStatistics {
             ),
         )
 
+        val botStories = stories(
+            annual, dayGroups, serviceGroups, sessionGroups,
+            monthlyCounts, hourlyCounts, topServices, streak, gap,
+        )
         return YearBotSummaryResult(
             usage = usage,
-            stories = stories(
-                annual, dayGroups, serviceGroups, sessionGroups,
-                monthlyCounts, hourlyCounts, topServices, streak, gap,
+            stories = botStories,
+            summary = summaryStory(
+                usage, sorted.first().time, sorted.last().time,
+                botStories.map { it.type }.toSet(),
             ),
-            summary = summaryStory(usage, sorted.first().time, sorted.last().time),
         )
     }
 
@@ -181,39 +185,53 @@ object YearBotStatistics {
     }
 
     /**
-     * 生成供绘图模块直接展示的 Bot 使用概况, 文案与原先绘图模块的 botUsageLines 保持一致.
+     * 生成供绘图模块直接展示的 Bot 使用概况.
+     *
+     * 已经由故事卡片或月度图展示的数据不再重复写进概况.
      */
-    private fun summaryStory(usage: YearBotUsage, firstCallAt: Instant, lastCallAt: Instant): YearBotStory {
+    private fun summaryStory(
+        usage: YearBotUsage,
+        firstCallAt: Instant,
+        lastCallAt: Instant,
+        selectedTypes: Set<YearBotStoryType>,
+    ): YearBotStory {
         val lines = mutableListOf<String>()
-        val overview = mutableListOf(
-            "${count(usage.activeDays)} 个活跃日",
-            "最长连续 ${count(usage.longestStreakDays)} 天",
-            "平均耗时 ${formatDuration(usage.averageDurationMs)}",
-            "${count(usage.distinctServices)} 种功能",
-            "${count(usage.distinctSessions)} 个会话",
-        )
+        val overview = mutableListOf<String>()
+        if (YearBotStoryType.BOT_ACTIVE_DAYS !in selectedTypes) {
+            overview += "${count(usage.activeDays)} 个活跃日"
+        }
+        if (YearBotStoryType.BOT_STREAK !in selectedTypes) {
+            overview += "最长连续 ${count(usage.longestStreakDays)} 天"
+        }
+        overview += "平均耗时 ${formatDuration(usage.averageDurationMs)}"
+        if (YearBotStoryType.BOT_SERVICE_EXPLORER !in selectedTypes) {
+            overview += "${count(usage.distinctServices)} 种功能"
+        }
+        if (YearBotStoryType.BOT_SESSION_COMPANION !in selectedTypes) {
+            overview += "${count(usage.distinctSessions)} 个会话"
+        }
         lines += overview.joinToString("，") + "。"
 
-        usage.busiestDay?.let { day ->
+        usage.busiestDay?.takeIf { YearBotStoryType.BUSIEST_BOT_DAY !in selectedTypes }?.let { day ->
             lines += "最活跃日：$day（${count(usage.busiestDayCount)} 次）。"
         }
-        if (usage.streakStart != null && usage.streakEnd != null) {
+        if (YearBotStoryType.BOT_STREAK !in selectedTypes &&
+            usage.streakStart != null && usage.streakEnd != null
+        ) {
             lines += "最长连续：${usage.streakStart} 至 ${usage.streakEnd}。"
         }
-        if (usage.topServices.isNotEmpty()) {
+        if (YearBotStoryType.MOST_USED_SERVICE !in selectedTypes && usage.topServices.isNotEmpty()) {
             lines += "Top 功能：" + usage.topServices.take(5)
                 .joinToString("，") { "${it.name} ${count(it.count)} 次" } + "。"
         }
-        val months = usage.monthlyCounts.mapIndexedNotNull { index, value ->
-            if (value > 0) "${index + 1} 月 ${count(value)}" else null
+        if (YearBotStoryType.BOT_PEAK_HOUR !in selectedTypes) {
+            val hours = usage.hourlyCounts.asSequence().withIndex()
+                .filter { it.value > 0 }
+                .sortedWith(compareByDescending<IndexedValue<Int>> { it.value }.thenBy { it.index })
+                .take(4)
+                .map { "${String.format(Locale.ROOT, "%02d", it.index)} 时 ${count(it.value)} 次" }.toList()
+            if (hours.isNotEmpty()) lines += "高峰时段：" + hours.joinToString("，") + "。"
         }
-        if (months.isNotEmpty()) lines += "月度分布：" + months.joinToString("，") + "。"
-        val hours = usage.hourlyCounts.asSequence().withIndex()
-            .filter { it.value > 0 }
-            .sortedWith(compareByDescending<IndexedValue<Int>> { it.value }.thenBy { it.index })
-            .take(4)
-            .map { "${String.format(Locale.ROOT, "%02d", it.index)} 时 ${count(it.value)} 次" }.toList()
-        if (hours.isNotEmpty()) lines += "高峰时段：" + hours.joinToString("，") + "。"
 
         return YearBotStory(
             type = YearBotStoryType.BOT_USAGE,
