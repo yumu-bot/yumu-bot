@@ -20,6 +20,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.*
+import java.util.concurrent.CancellationException
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -816,14 +817,19 @@ class YearSummaryService(
     private fun recalculateDisplayedPP(scores: Collection<LazerScore>) {
         if (scores.isEmpty()) return
 
-        val original = scores.associate { it.scoreID to it.pp }
-        scores.forEach { it.pp = 0.0 }
-        scores.groupBy { it.beatmapID }.values.forEach { sameBeatmap ->
-            calculateApiService.applyPPToScoresWithSameBeatmap(sameBeatmap)
-        }
-        scores.forEach { score ->
-            score.pp = score.pp.takeIf { it.isFinite() && it > 0.0 }
-                ?: original[score.scoreID] ?: 0.0
+        scores.groupBy { it.beatmapID }.forEach { (beatmapID, sameBeatmap) ->
+            val original = sameBeatmap.map { it.pp }
+            sameBeatmap.forEach { it.pp = 0.0 }
+            try {
+                calculateApiService.applyPPToScoresWithSameBeatmap(sameBeatmap)
+            } catch (e: Exception) {
+                if (e is CancellationException || e is InterruptedException) throw e
+                log.warn("年度总结重算 PP 失败, 保留原值: beatmapID={}", beatmapID, e)
+            } finally {
+                sameBeatmap.forEachIndexed { index, score ->
+                    if (!score.pp.isFinite() || score.pp <= 0.0) score.pp = original[index]
+                }
+            }
         }
     }
 

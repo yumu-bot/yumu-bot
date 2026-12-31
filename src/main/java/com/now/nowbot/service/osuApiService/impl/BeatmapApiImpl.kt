@@ -40,12 +40,14 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.util.DigestUtils
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
 import tools.jackson.databind.JsonNode
 import java.io.BufferedReader
 import java.io.IOException
@@ -63,7 +65,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.absolutePathString
-import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.math.min
 import kotlin.time.Duration.Companion.seconds
@@ -161,6 +162,8 @@ class BeatmapApiImpl(
 
         return runCatching {
             Files.deleteIfExists(path)
+            beatmapPathCacheProvider.remove(beatmapID)
+            beatmapFileCacheProvider.remove(beatmapID)
         }.onFailure {
             log.warn("谱面实现：无法删除谱面 $beatmapID，原因：${it.message}")
         }.isSuccess
@@ -177,8 +180,7 @@ class BeatmapApiImpl(
             try {
                 if (Files.size(path) < 100) {
                     log.info("谱面实现：检查到僵尸文件 $beatmapID.osu，删除中...")
-                    deleteBeatmapFileFromDirectory(beatmapID)
-                    beatmapPathCacheProvider.remove(beatmapID)
+                    Files.deleteIfExists(path)
                     beatmapFileCacheProvider.remove(beatmapID)
                     false
                 } else {
@@ -204,22 +206,24 @@ class BeatmapApiImpl(
         }
     }
 
-    private fun getBeatmapFileFromLocalService(bid: Long): String? {
-        return beatmapMirrorApiService.getOsuFile(bid)
-
-    }
+    private fun String.validBeatmapFile(): String? =
+        trimStart { it == '\uFEFF' || it.isWhitespace() }
+            .takeIf { it.startsWith("osu file format v") && "[HitObjects]" in it }
 
     fun getBeatmapFileFromOfficialWebsite(bid: Long): String? {
-        try {
-            return request { client ->
-                client.get()
-                    .uri("https://osu.direct/api/osu/{bid}", bid)
+        for (url in listOf("https://osu.direct/api/osu/{bid}", "https://osu.ppy.sh/osu/{bid}")) {
+            val content = try {
+                base.noRetryRestClient.get()
+                    .uri(url, bid)
+                    .accept(MediaType.ALL)
                     .exchangeToBody<String>()
+            } catch (e: RestClientException) {
+                log.debug("获取谱面失败: beatmapID={}, url={}, error={}", bid, url, e.message)
+                continue
             }
-        } catch (e: HttpClientErrorException) {
-            log.error("osu 谱面 API：请求官网谱面失败: ", e)
-            return null
+            content.validBeatmapFile()?.let { return it }
         }
+        return null
     }
 
     // 刷新谱面文件: 先把新内容拿到手, 成功之后再覆盖本地文件。
@@ -232,9 +236,6 @@ class BeatmapApiImpl(
             return false
         }
 
-        beatmapPathCacheProvider.remove(beatmapID)
-        beatmapFileCacheProvider.remove(beatmapID)
-
         return writeBeatmapFileToDirectory(content, beatmapID)
     }
 
@@ -245,6 +246,7 @@ class BeatmapApiImpl(
         return try {
             Files.writeString(path, str, StandardCharsets.UTF_8)
             beatmapPathCacheProvider.put(beatmapID)
+            beatmapFileCacheProvider.remove(beatmapID)
             true
         } catch (e: IOException) {
             log.error("osu 谱面 API：写入本地谱面文件失败: ", e)
@@ -274,7 +276,7 @@ class BeatmapApiImpl(
     override fun downloadBeatmapFile(beatmapIDs: Collection<Long>): List<Long> {
         // 1. 区分本地和在线
         val exists = beatmapIDs.filter { hasBeatmapFileFromDirectory(it) }.toSet()
-        val notExists = beatmapIDs.minus(exists)
+        val notExists = beatmapIDs.toSet() - exists
 
         val downloaded: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
@@ -291,17 +293,10 @@ class BeatmapApiImpl(
             val result = AsyncMethodExecutor.awaitList(actions, 30.seconds)
 
             result.forEach { (id, fileString) ->
-                if (!fileString.isNullOrEmpty()) {
-                    val path = osuDir.resolve("$id.osu")
-
-                    runCatching {
-                        Files.writeString(path, fileString)
-                        downloaded.add(id)
-                    }.onFailure {
-                        log.warn("谱面实现：写谱面 $id 时失败。")
-                    }
-                } else {
-                    log.warn("谱面实现：谱面 $id 下载返回内容为空")
+                if (fileString == null) {
+                    log.warn("谱面 {} 在镜像站和官网均未获取到有效文件", id)
+                } else if (writeBeatmapFileToDirectory(fileString, id)) {
+                    downloaded.add(id)
                 }
             }
         }
@@ -314,25 +309,9 @@ class BeatmapApiImpl(
     }
 
     private fun getBeatmapFileStringFromOutside(bid: Long, allowOfficial: Boolean = true): String? {
-        var str: String? = try {
-            getBeatmapFileFromLocalService(bid)
-        } catch (_: Exception) {
-            null
-        }
-
-        if (!str.isNullOrBlank()) {
-            return str
-        }
-
-        if (!allowOfficial) return null
-
-        str = try {
-            getBeatmapFileFromOfficialWebsite(bid)
-        } catch (_: Exception) {
-            null
-        }
-
-        return str
+        val local = beatmapMirrorApiService.getOsuFile(bid)?.validBeatmapFile()
+        if (local != null || !allowOfficial) return local
+        return getBeatmapFileFromOfficialWebsite(bid)
     }
 
     // 获取谱面：先获取本地，再获取 bs api，最后获取网页
@@ -347,15 +326,9 @@ class BeatmapApiImpl(
     }
 
     private fun fetchBeatmapFileString(beatmapID: Long, allowOfficial: Boolean = true): String? {
-        if (hasBeatmapFileFromDirectory(beatmapID)) {
-            val local = getBeatmapFileFromDirectory(beatmapID)
-            if (!local.isNullOrBlank()) {
-                return local
-            }
-        }
+        getBeatmapFileFromDirectory(beatmapID)?.validBeatmapFile()?.let { return it }
 
         return getBeatmapFileStringFromOutside(beatmapID, allowOfficial)
-            ?.takeIf { it.isNotBlank() }
             ?.also { writeBeatmapFileToDirectory(it, beatmapID) }
     }
 
@@ -1077,8 +1050,7 @@ class BeatmapApiImpl(
             val is404 = e.message?.contains("404") == true || e is HttpClientErrorException.NotFound
 
             if (is404 && !isRetry) {
-                path.deleteIfExists()
-
+                deleteBeatmapFileFromDirectory(beatmapID)
                 return getAttributesFromLocal(beatmapID, mode, score, true)
             } else {
                 return null

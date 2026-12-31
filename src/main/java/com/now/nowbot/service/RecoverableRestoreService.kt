@@ -83,6 +83,7 @@ class RecoverableRestoreService(
     private val restoredIDs = ConcurrentHashMap.newKeySet<Long>()
     private val queuedIDs = ConcurrentHashMap.newKeySet<Long>()
     private val notifiedKeys = ConcurrentHashMap.newKeySet<String>()
+    private val scanningBots = ConcurrentHashMap.newKeySet<Bot>()
     private val expireCheckStarted = AtomicBoolean(false)
 
     /**
@@ -211,9 +212,9 @@ class RecoverableRestoreService(
      * 机器人上线：读取它所在的群聊，寻找群号匹配的未完成任务。
      */
     fun onBotOnline(bot: Bot) {
-        if (!running.get()) return
+        if (!running.get() || !scanningBots.add(bot)) return
 
-        scanBot(bot)
+        scheduler.schedule({ scanBot(bot) }, RESUME_RETRY_DELAY_SECONDS, TimeUnit.SECONDS)
     }
 
     fun onBotOffline(account: Long) {
@@ -256,57 +257,48 @@ class RecoverableRestoreService(
         shutdown()
     }
 
-    private fun scanBot(bot: Bot) {
-        if (!running.get()) return
-
-        scheduler.execute {
-            // 每个机器人账号只拉取一次群列表；成功或失败都会写入缓存，
-            // 反复重连时不会再次请求，也不会重复打印同样的错误。
-            botGroups[bot.selfId]?.let { cached ->
-                if (cached.isNotEmpty()) {
-                    scanTasks(bot, cached)
-                }
-                return@execute
-            }
-
-            val groups = try {
-                // 不用 getGroupList() 的强类型反序列化：一些未完整实现的 bot
-                // 会把 data 返回成对象而不是数组，强类型解析会打印整段堆栈。
-                val response = bot.customRawRequest(ActionPathEnum.GET_GROUP_LIST, null)
-                extractGroupIDs(response?.data)
-            } catch (e: Throwable) {
-                log.warn(
-                    "可恢复任务：读取机器人 {} 的群聊失败：{}",
-                    bot.selfId,
-                    e.message ?: e::class.java.simpleName,
-                )
-                emptySet()
-            }
-
-            // 失败或空列表也缓存，避免重连时反复触发同一个错误。
-            botGroups[bot.selfId] = groups
-
-            if (groups.isEmpty()) {
-                log.warn("可恢复任务：机器人 {} 没有可用的群列表，本次启动将跳过", bot.selfId)
-                return@execute
-            }
-
-            scanTasks(bot, groups)
+    private fun scanBot(bot: Bot, attempt: Int = 1) {
+        if (!running.get() || botContainer.robots[bot.selfId] !== bot) {
+            scanningBots.remove(bot)
+            return
         }
+
+        val groups = botGroups[bot.selfId] ?: requestGroupIDs(bot)
+        if (groups == null && running.get() && attempt < MAX_RESUME_ATTEMPTS) {
+            scheduler.schedule({ scanBot(bot, attempt + 1) }, RESUME_RETRY_DELAY_SECONDS, TimeUnit.SECONDS)
+            return
+        }
+
+        scanningBots.remove(bot)
+        if (!running.get() || botContainer.robots[bot.selfId] !== bot) return
+        if (groups == null) {
+            log.warn("可恢复任务: 机器人 {} 获取群列表失败 {} 次, 等待下次上线", bot.selfId, attempt)
+            return
+        }
+        if (groups.isEmpty()) return
+
+        botGroups[bot.selfId] = groups
+        scanTasks(bot, groups)
     }
 
-    private fun extractGroupIDs(data: Any?): Set<Long> {
+    private fun requestGroupIDs(bot: Bot): Set<Long>? {
+        val response = try {
+            bot.customRawRequest(ActionPathEnum.GET_GROUP_LIST, null)
+        } catch (e: Exception) {
+            log.warn("可恢复任务: 读取机器人 {} 的群聊失败: {}", bot.selfId, e.message)
+            return null
+        }
+        if (response == null || response.status == "failed" || (response.retCode ?: 0) != 0) return null
+
         fun groupID(value: Any?): Long? {
-            return when (value) {
-                is Map<*, *> -> (value["group_id"] as? Number ?: value["groupId"] as? Number)?.toLong()
-                else -> null
-            }
+            val group = value as? Map<*, *> ?: return null
+            return (group["group_id"] ?: group["groupId"])?.toString()?.toLongOrNull()?.takeIf { it > 0 }
         }
 
-        return when (data) {
-            is List<*> -> data.mapNotNull(::groupID).toSet()
-            is Map<*, *> -> listOfNotNull(groupID(data)).toSet()
-            else -> emptySet()
+        return when (val data = response.data) {
+            is List<*> -> data.mapNotNull(::groupID).toSet().takeIf { data.isEmpty() || it.isNotEmpty() }
+            is Map<*, *> -> groupID(data)?.let { setOf(it) }
+            else -> null
         }
     }
 

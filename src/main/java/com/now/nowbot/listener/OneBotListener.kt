@@ -32,6 +32,7 @@ import java.net.SocketTimeoutException
 import java.util.*
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeoutException
+import java.util.regex.PatternSyntaxException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import com.now.nowbot.qq.onebot.event.GroupMessageEvent as OneBotGroupMessageEvent
@@ -151,7 +152,8 @@ class OneBotListener(
                 -> handleNetworkException(event, e)
             is LogException -> log.info(e.message)
             is ExecutionException -> event.replyAsync(MessageChain(e.cause ?: e))
-            is IllegalArgumentException -> log.error("正则异常", e)
+            is PatternSyntaxException -> log.error("正则异常", e)
+            is IllegalArgumentException -> log.error("参数异常", e)
             is DecodingException -> log.error("JSON 解码异常", e)
             else -> handleOtherException(event, e)
         }

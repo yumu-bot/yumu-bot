@@ -110,7 +110,7 @@ class AnnualSummaryService(
             else -> bindDao.getQQOrNull(targetID)
         }
         // 默认模式同样走 CommandUtil.getMode：显式模式 > 群组默认模式 > 玩家绑定模式 > OSU。
-        val mode = commandUtil.getMode(context, event, targetID)
+        val mode = commandUtil.getMode(context, event, targetID).safeModeValue.toOsuMode()
         data.value = AnnualSummaryParam(targetID, targetUsername, mode, botContactID)
         return true
     }

@@ -9,14 +9,14 @@ import org.springframework.stereotype.Service
 @Service
 class ScoreTranslationService {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val parser = lazy { ScoreNL() }
+    private val parser = lazy { ScoreConditionParser() }
 
     fun translate(text: String): String {
         if (text.isBlank()) return "用法: !by trans <成绩条件>, 例如 !by trans acc大于95且不要miss"
         if (text.length > 512) return "条件过长, 请缩短到 512 个字符以内."
 
         return try {
-            parse(parser.value, text)
+            parser.value.parse(text)
         } catch (e: Exception) {
             unavailable(e)
         } catch (e: LinkageError) {
@@ -24,7 +24,22 @@ class ScoreTranslationService {
         }
     }
 
-    private fun parse(parser: ScoreNL, text: String): String {
+    private fun unavailable(e: Throwable): String {
+        log.warn("ScoreNL 加载或推理失败", e)
+        return "成绩条件转换暂时不可用, 请稍后重试."
+    }
+
+    @PreDestroy
+    fun close() {
+        if (parser.isInitialized()) parser.value.close()
+    }
+}
+
+// Spring 启动时会反射扫描 Bean 的所有方法, 包括私有方法. 解析器类型只在首次翻译时加载.
+private class ScoreConditionParser : AutoCloseable {
+    private val parser = ScoreNL()
+
+    fun parse(text: String): String {
         val result = try {
             parser.parse(text)
         } catch (_: IllegalArgumentException) {
@@ -61,13 +76,5 @@ class ScoreTranslationService {
     private fun Node.part(partID: Int): Node? =
         if (id == partID) this else children.firstNotNullOfOrNull { it.part(partID) }
 
-    private fun unavailable(e: Throwable): String {
-        log.warn("ScoreNL 加载或推理失败", e)
-        return "成绩条件转换暂时不可用, 请稍后重试."
-    }
-
-    @PreDestroy
-    fun close() {
-        if (parser.isInitialized()) parser.value.close()
-    }
+    override fun close() = parser.close()
 }

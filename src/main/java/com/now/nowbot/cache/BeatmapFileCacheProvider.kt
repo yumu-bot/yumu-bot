@@ -2,16 +2,18 @@ package com.now.nowbot.cache
 
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
+import com.github.benmanes.caffeine.cache.Expiry
 import com.now.nowbot.util.KB
 import org.springframework.stereotype.Component
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.TimeUnit
+import java.time.Duration
 
 @Component
 class BeatmapFileCacheProvider {
 
     companion object {
-        private const val EXPIRE_DURATION = 3L
+        private val EXPIRE_DURATION = Duration.ofDays(3)
+        private val MISS_DURATION = Duration.ofSeconds(30)
         private const val MAX_CACHE_SIZE = 5_000L
         private val MAX_FILE_SIZE = 256.KB.bytes
 
@@ -19,7 +21,9 @@ class BeatmapFileCacheProvider {
     }
 
     private val fileCache: Cache<Long, String> = Caffeine.newBuilder()
-        .expireAfterAccess(EXPIRE_DURATION, TimeUnit.DAYS)
+        .expireAfter(Expiry.writing<Long, String> { _, file ->
+            if (file == NOT_FOUND) MISS_DURATION else EXPIRE_DURATION
+        })
         .maximumSize(MAX_CACHE_SIZE)
         .build()
 
