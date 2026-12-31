@@ -31,7 +31,7 @@ class ScoreTranslationService {
             return "无法完整解析条件, 请检查数值, 括号和连接词. 一次最多支持 16 个条件."
         }
         val preview = result.preview()
-        if (preview.action() == "PREVIEW") return result.scoreIR()
+        if (preview.action() == "PREVIEW") return preview.cel()
         if (preview.action() == "CONFLICT") {
             return preview.ids().joinToString(", ", prefix = "以下条件相互冲突: ") { "\"${result.span(it).text()}\"" }
         }

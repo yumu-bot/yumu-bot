@@ -199,7 +199,7 @@ class BountyService(
         val HELP = """
             !by | !by <编号> | !by history
             !by template [BID] 生成发布模板, 名额留空不限, 截止最长 30 天
-            !by trans <成绩条件> 将自然语言转换为 ScoreIR
+            !by trans <成绩条件> 将自然语言转换为 CEL 表达式
             !by check [编号] 检查最近 100 条成绩
             !by submit <编号> <Score ID> 补交成绩
             !by me | !by proof <编号> 查看记录和凭证
