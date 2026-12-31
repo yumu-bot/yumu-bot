@@ -1,30 +1,15 @@
 package com.now.nowbot.service
 
+import com.now.nowbot.util.score.nl.Node
+import com.now.nowbot.util.score.nl.ScoreNL
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
-import org.springframework.core.io.ClassPathResource
 import org.springframework.stereotype.Service
-import scorenl.Node
-import scorenl.ScoreNL
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 @Service
 class ScoreTranslationService {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val parser = lazy {
-        val model = ClassPathResource("static/onnx/scorenl.onnx")
-        if (model.isFile) return@lazy ScoreNL(model.file.toPath())
-
-        // ScoreNL 只接受 Path, 构造时已将权重全部读入内存.
-        val path = Files.createTempFile("scorenl-", ".onnx")
-        try {
-            model.inputStream.use { Files.copy(it, path, StandardCopyOption.REPLACE_EXISTING) }
-            ScoreNL(path)
-        } finally {
-            Files.deleteIfExists(path)
-        }
-    }
+    private val parser = lazy { ScoreNL() }
 
     fun translate(text: String): String {
         if (text.isBlank()) return "用法: !by trans <成绩条件>, 例如 !by trans acc大于95且不要miss"

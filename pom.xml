@@ -87,15 +87,6 @@
             <version>0.15.0</version>
         </dependency>
 
-        <!-- 便携库去掉内置的 scorenl.onnx, 只保留 static/onnx 下的模型. -->
-        <dependency>
-            <groupId>scorenl</groupId>
-            <artifactId>scorenl-java</artifactId>
-            <version>1.1</version>
-            <classifier>thin</classifier>
-            <scope>system</scope>
-            <systemPath>${project.basedir}/lib/scorenl-java-1.1-thin.jar</systemPath>
-        </dependency>
         <dependency>
             <groupId>com.microsoft.onnxruntime</groupId>
             <artifactId>onnxruntime</artifactId>
