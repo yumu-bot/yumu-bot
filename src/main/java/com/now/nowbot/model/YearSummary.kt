@@ -22,6 +22,7 @@ data class YearSummary(
     val modes: List<YearModeSummary>,
     val skippedModes: List<YearSummarySkippedMode>,
     val dailyMaxIncreases: YearDailyMaxIncreases = YearDailyMaxIncreases(),
+    val dailyTips: Map<String, List<String>> = emptyMap(),
     val scores: List<LazerScore> = emptyList(),
     val bestScores: YearBestScores = YearBestScores(),
     val bot: YearBotUsage = YearBotUsage(),

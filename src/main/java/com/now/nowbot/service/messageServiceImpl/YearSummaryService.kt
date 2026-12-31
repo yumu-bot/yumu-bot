@@ -111,6 +111,7 @@ class YearSummaryService(
         }
         val botTotals = botTotalsService.get(year, asOf)
         val dailyMaxIncreases = dailyMaxIncreases(dailyByMode)
+        val dailyDescriptions = dailyTips(dailyByMode)
         return YearSummary(
             userID,
             profile.username,
@@ -124,6 +125,7 @@ class YearSummaryService(
                 YearSummarySkippedMode(mode, annual.count { it.mode == mode }, "年内成绩不足 $MIN_SCORES 条")
             },
             dailyMaxIncreases = dailyMaxIncreases,
+            dailyTips = dailyDescriptions,
             scores = evidenceScores,
             bestScores = YearBestScores(count = bestScoreCount, scores = bestScores),
             bot = botSummary.usage,
@@ -140,38 +142,164 @@ class YearSummaryService(
      * 缺失或为 0 的数据沿用前一个有效值, 因此只比较相邻的有效快照; 开头没有有效值时忽略.
      * 多个模式合并比较, 与绘图模块原先跨所有曲线取最大增量保持一致.
      */
+    private fun maxDelta(
+        daily: List<YearDailyStats>,
+        selector: (YearDailyStats) -> Double?,
+        decrease: Boolean,
+    ): YearDailyDelta {
+        var max: Double? = null
+        var date: String? = null
+        var hasData = false
+        var previous: Double? = null
+        val snapshots = daily.associateBy { it.date }.values.sortedBy { it.date }
+        for (snapshot in snapshots) {
+            val current = selector(snapshot)?.takeIf { it.isFinite() && it > 0.0 } ?: continue
+            hasData = true
+            val last = previous
+            if (last != null) {
+                val change = if (decrease) last - current else current - last
+                val currentMax = max
+                if (change > 0.0 && (currentMax == null || change > currentMax)) {
+                    max = change
+                    date = snapshot.date
+                }
+            }
+            previous = current
+        }
+        return if (!hasData) YearDailyDelta() else YearDailyDelta(max ?: 0.0, date)
+    }
+
     private fun dailyMaxIncreases(dailyByMode: Map<Byte, List<YearDailyStats>>): YearDailyMaxIncreases {
-        fun maxDelta(selector: (YearDailyStats) -> Double?, decrease: Boolean): YearDailyDelta {
+        fun maxAcross(selector: (YearDailyStats) -> Double?, decrease: Boolean): YearDailyDelta {
             var max: Double? = null
             var date: String? = null
             var hasData = false
             dailyByMode.values.forEach { daily ->
-                var previous: Double? = null
-                val snapshots = daily.associateBy { it.date }.values.sortedBy { it.date }
-                for (snapshot in snapshots) {
-                    val current = selector(snapshot)?.takeIf { it.isFinite() && it > 0.0 } ?: continue
-                    hasData = true
-                    val last = previous
-                    if (last != null) {
-                        val change = if (decrease) last - current else current - last
-                        val currentMax = max
-                        if (change > 0.0 && (currentMax == null || change > currentMax)) {
-                            max = change
-                            date = snapshot.date
-                        }
-                    }
-                    previous = current
+                val delta = maxDelta(daily, selector, decrease)
+                val value = delta.value ?: return@forEach
+                hasData = true
+                val currentMax = max
+                if (value > 0.0 && (currentMax == null || value > currentMax)) {
+                    max = value
+                    date = delta.date
                 }
             }
             return if (!hasData) YearDailyDelta() else YearDailyDelta(max ?: 0.0, date)
         }
-
         return YearDailyMaxIncreases(
-            pp = maxDelta({ it.pp }, false),
-            playCount = maxDelta({ it.playCount?.toDouble() }, false),
-            playTime = maxDelta({ it.playTime?.takeIf { time -> time > 0 }?.div(3600.0) }, false),
-            globalRank = maxDelta({ it.globalRank?.toDouble() }, true),
+            pp = maxAcross({ it.pp }, false),
+            playCount = maxAcross({ it.playCount?.toDouble() }, false),
+            playTime = maxAcross({ it.playTime?.takeIf { time -> time > 0 }?.div(3600.0) }, false),
+            globalRank = maxAcross({ it.globalRank?.toDouble() }, true),
         )
+    }
+
+    private fun dailyTips(dailyByMode: Map<Byte, List<YearDailyStats>>): Map<String, List<String>> {
+        val pp = mutableListOf<String>()
+        val playCount = mutableListOf<String>()
+        val playTime = mutableListOf<String>()
+        val globalRank = mutableListOf<String>()
+
+        fun firstValue(snapshots: List<YearDailyStats>, selector: (YearDailyStats) -> Double?): Double? {
+            for (snapshot in snapshots) {
+                val value = selector(snapshot)?.takeIf { it.isFinite() && it > 0.0 }
+                if (value != null) return value
+            }
+            return null
+        }
+
+        fun lastValue(snapshots: List<YearDailyStats>, selector: (YearDailyStats) -> Double?): Double? {
+            for (index in snapshots.indices.reversed()) {
+                val value = selector(snapshots[index])?.takeIf { it.isFinite() && it > 0.0 }
+                if (value != null) return value
+            }
+            return null
+        }
+
+        fun deltaSuffix(delta: YearDailyDelta, verb: String, unit: String): String {
+            val value = delta.value ?: return ""
+            if (value <= 0.0 || delta.date == null) return ""
+            return "，${verb} ${decimalText(value)} $unit（${delta.date}）"
+        }
+
+        dailyByMode.forEach { (mode, daily) ->
+            if (daily.isEmpty()) return@forEach
+            val name = modeName(mode)
+            val snapshots = daily.sortedBy { it.date }
+            val ppSelector = { snapshot: YearDailyStats -> snapshot.pp }
+            val countSelector = { snapshot: YearDailyStats -> snapshot.playCount?.toDouble() }
+            val timeSelector = { snapshot: YearDailyStats ->
+                snapshot.playTime?.takeIf { time -> time > 0 }?.div(3600.0)
+            }
+            val rankSelector = { snapshot: YearDailyStats -> snapshot.globalRank?.toDouble() }
+
+            val firstPp = firstValue(snapshots, ppSelector)
+            val lastPp = lastValue(snapshots, ppSelector)
+            if (firstPp != null && lastPp != null) {
+                pp += "$name 的 PP 从 ${decimalText(firstPp)} 涨到 ${
+                    decimalText(lastPp)
+                }${deltaSuffix(maxDelta(daily, ppSelector, false), "单日最多涨了", "PP")}。"
+            }
+
+            val lastCount = lastValue(snapshots, countSelector)
+            if (lastCount != null) {
+                playCount += "$name 的游玩次数累计到 ${countText(lastCount.toLong())}${
+                    deltaSuffix(maxDelta(daily, countSelector, false), "单日最多多了", "次")
+                }。"
+            }
+
+            val lastTime = lastValue(snapshots, timeSelector)
+            if (lastTime != null) {
+                playTime += "$name 的游玩时长累计到 ${decimalText(lastTime)} 小时${
+                    deltaSuffix(maxDelta(daily, timeSelector, false), "单日最多多了", "小时")
+                }。"
+            }
+
+            val latestRank = snapshots.lastOrNull {
+                (it.globalRank ?: 0L) > 0L || (it.countryRank ?: 0L) > 0L ||
+                        (it.globalRankPercent ?: 0.0) > 0.0
+            }
+            if (latestRank != null) {
+                val values = mutableListOf<String>()
+                if ((latestRank.globalRank ?: 0L) > 0L) values += "全球 #${countText(latestRank.globalRank!!)}"
+                if ((latestRank.countryRank ?: 0L) > 0L) values += "国家 #${countText(latestRank.countryRank!!)}"
+                val percent = percentText(latestRank.globalRankPercent ?: 0.0)
+                if (percent.isNotEmpty()) values += "前 $percent%"
+                if (values.isNotEmpty()) {
+                    globalRank += "$name 最新排名：${values.joinToString("，")}${
+                        deltaSuffix(maxDelta(daily, rankSelector, true), "单日最多提升", "名")
+                    }。"
+                }
+            }
+        }
+
+        return linkedMapOf(
+            "pp" to pp,
+            "play_count" to playCount,
+            "play_time" to playTime,
+            "global_rank" to globalRank,
+        )
+    }
+
+    private fun modeName(mode: Byte): String = when (mode.toInt()) {
+        0 -> "osu!"
+        1 -> "osu!taiko"
+        2 -> "osu!catch"
+        3 -> "osu!mania"
+        else -> "osu!"
+    }
+
+    private fun decimalText(value: Double): String {
+        val formatted = String.format(Locale.ROOT, "%,.2f", value)
+        return if (formatted.contains('.')) formatted.trimEnd('0').trimEnd('.') else formatted
+    }
+
+    private fun countText(value: Long): String = String.format(Locale.US, "%,d", value)
+
+    private fun percentText(value: Double): String {
+        if (!value.isFinite() || value <= 0.0) return ""
+        val fixed = String.format(Locale.ROOT, if (value >= 1.0) "%.2f" else "%.4f", value)
+        return fixed.trimEnd('0').trimEnd('.')
     }
 
     private fun calculateMode(

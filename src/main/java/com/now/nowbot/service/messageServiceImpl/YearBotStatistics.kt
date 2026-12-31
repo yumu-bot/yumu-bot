@@ -50,7 +50,7 @@ object YearBotStatistics {
     private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
 
     fun summarize(calls: List<YearBotCall>, start: Instant, cutoff: Instant): YearBotSummaryResult {
-        val annual = calls.filter { it.time >= start && it.time < cutoff }
+        val annual = calls.filter { it.time in start..<cutoff }
         if (annual.isEmpty()) return YearBotSummaryResult()
 
         val sorted = annual.sortedWith(compareBy<YearBotCall> { it.time }.thenBy { it.name })
@@ -118,7 +118,7 @@ object YearBotStatistics {
      * 同时统计单个玩家深夜调用次数和单个群聊/单聊调用次数的最高值.
      */
     fun records(calls: List<YearBotCall>, start: Instant, cutoff: Instant): YearBotRecords {
-        val annual = calls.filter { it.time >= start && it.time < cutoff && it.userID >= 0L }
+        val annual = calls.filter { it.time in start..<cutoff && it.userID >= 0L }
         if (annual.isEmpty()) return YearBotRecords()
         val maxServiceCalls = annual.groupBy { it.userID to it.name }.values.maxOf { it.size }
         val maxDailyCalls = annual
@@ -127,7 +127,7 @@ object YearBotStatistics {
         val maxNightCalls = annual
             .filter {
                 val hour = it.time.atZone(ZONE).hour
-                hour >= 18 || hour < 6
+                hour !in 6..<18
             }
             .groupBy { it.userID }
             .values.maxOfOrNull { it.size } ?: 0
@@ -208,11 +208,11 @@ object YearBotStatistics {
             if (value > 0) "${index + 1} 月 ${count(value)}" else null
         }
         if (months.isNotEmpty()) lines += "月度分布：" + months.joinToString("，") + "。"
-        val hours = usage.hourlyCounts.withIndex()
+        val hours = usage.hourlyCounts.asSequence().withIndex()
             .filter { it.value > 0 }
             .sortedWith(compareByDescending<IndexedValue<Int>> { it.value }.thenBy { it.index })
             .take(4)
-            .map { "${String.format(Locale.ROOT, "%02d", it.index)} 时 ${count(it.value)} 次" }
+            .map { "${String.format(Locale.ROOT, "%02d", it.index)} 时 ${count(it.value)} 次" }.toList()
         if (hours.isNotEmpty()) lines += "高峰时段：" + hours.joinToString("，") + "。"
 
         return YearBotStory(
@@ -268,8 +268,9 @@ object YearBotStatistics {
                 YearBotStoryType.MOST_USED_SERVICE,
                 serviceGroups.getValue(topService.name),
                 mapOf("calls" to topService.count.toDouble(), "share" to share),
-                "Top 功能：" + topServices.take(5)
-                    .joinToString("，") { "${it.name} ${it.count} 次" } + "。",
+                "今年最常把 Bot 当成固定工具，仅 ${topService.name} 就叫了 ${count(topService.count)} 次（占全年 ${
+                    number(share * 100)
+                }%）。",
                 45 + strength(topService.count.toDouble(), 100.0) * 30 + share * 15,
             )
         }
@@ -281,7 +282,9 @@ object YearBotStatistics {
             YearBotStoryType.BUSIEST_BOT_DAY,
             busiestDay.value,
             mapOf("calls" to busiestDay.value.size.toDouble()),
-            "最活跃日：${busiestDay.key.format(DATE_FORMAT)}（${busiestDay.value.size} 次）。",
+            "把 Bot 叫得最勤的一天是 ${busiestDay.key.format(DATE_FORMAT)}，单日拉满 ${
+                count(busiestDay.value.size)
+            } 次。",
             45 + strength(busiestDay.value.size.toDouble(), 20.0) * 30,
         )
 
@@ -293,9 +296,9 @@ object YearBotStatistics {
                 YearBotStoryType.BOT_STREAK,
                 evidence,
                 mapOf("days" to streak.days.toDouble()),
-                "最长连续：${streak.start.format(DATE_FORMAT)} 至 ${
+                "从 ${streak.start.format(DATE_FORMAT)} 到 ${
                     streak.end.format(DATE_FORMAT)
-                }（共 ${streak.days} 天）。",
+                } 没断过，几乎每天都在找它。",
                 50 + strength(streak.days.toDouble(), 30.0) * 30,
             )
         }
@@ -303,7 +306,7 @@ object YearBotStatistics {
             YearBotStoryType.BOT_ACTIVE_DAYS,
             calls,
             mapOf("days" to dayGroups.size.toDouble()),
-            "全年使用：${dayGroups.size} 天。",
+            "全年一共 ${count(dayGroups.size)} 天有它的陪伴，断断续续也算常客。",
             40 + strength(dayGroups.size.toDouble(), 200.0) * 40,
         )
 
@@ -311,24 +314,18 @@ object YearBotStatistics {
         if (hourlyCounts[peakHour] > 0) {
             val peakCalls = calls.filter { it.time.atZone(ZONE).hour == peakHour }
             val share = peakCalls.size.toDouble() / total
-            val topHours = hourlyCounts.withIndex()
-                .filter { it.value > 0 }
-                .sortedWith(compareByDescending<IndexedValue<Int>> { it.value }.thenBy { it.index })
-                .take(4)
             add(
                 YearBotStoryType.BOT_PEAK_HOUR,
                 peakCalls,
                 mapOf("hour" to peakHour.toDouble(), "calls" to peakCalls.size.toDouble(), "share" to share),
-                "高峰时段：" + topHours.joinToString("，") {
-                    "${String.format(Locale.ROOT, "%02d", it.index)} 时 ${it.value} 次"
-                } + "。",
+                "最容易在 $peakHour 点前后想起它，单这一档就贡献了 ${count(peakCalls.size)} 次。",
                 40 + strength(peakCalls.size.toDouble(), 30.0) * 25 + strength(share, 0.3) * 15,
             )
         }
 
         val nightCalls = calls.filter {
             val hour = it.time.atZone(ZONE).hour
-            hour >= 18 || hour < 6
+            hour !in 6..<18
         }
         if (nightCalls.isNotEmpty()) {
             val share = nightCalls.size.toDouble() / total
@@ -339,7 +336,7 @@ object YearBotStatistics {
                 YearBotStoryType.BOT_NIGHT_OWL,
                 nightCalls,
                 mapOf("calls" to nightCalls.size.toDouble(), "share" to share),
-                "深夜 18 点至次日 6 点使用 Bot ${nightCalls.size} 次，占全年 ${number(share * 100)}%；最晚一次在 ${
+                "最晚一次在 ${
                     latestNight?.time?.atZone(ZONE)?.format(TIME_FORMAT) ?: "--:--"
                 }。",
                 45 + strength(nightCalls.size.toDouble(), 30.0) * 25 + strength(share, 0.3) * 20,
@@ -355,7 +352,7 @@ object YearBotStatistics {
                     "services" to serviceGroups.size.toDouble(),
                     "oneTimeServices" to oneTimers.toDouble(),
                 ),
-                "功能数：${serviceGroups.size} 种，其中 $oneTimers 种只使用过一次。",
+                "爱尝鲜，翻过 ${count(serviceGroups.size)} 种功能，其中 ${count(oneTimers)} 种只点开过一次。",
                 40 + strength(serviceGroups.size.toDouble(), 20.0) * 30 +
                         (oneTimers.toDouble() / serviceGroups.size) * 15,
             )
@@ -370,7 +367,9 @@ object YearBotStatistics {
                     "sessions" to sessionGroups.size.toDouble(),
                     "callsInTopSession" to topSession.value.size.toDouble(),
                 ),
-                "会话数：${sessionGroups.size} 个，最活跃的会话 ${topSession.value.size} 次。",
+                "在 ${count(sessionGroups.size)} 个会话里出没，最熟的那个群/频道里叫了 ${
+                    count(topSession.value.size)
+                } 次。",
                 40 + strength(sessionGroups.size.toDouble(), 5.0) * 20 +
                         strength(topSession.value.size.toDouble(), 50.0) * 20,
             )
@@ -381,9 +380,9 @@ object YearBotStatistics {
                 YearBotStoryType.BOT_RETURN_AFTER_GAP,
                 listOf(gap.previous, gap.current),
                 mapOf("gapDays" to gap.days.toDouble()),
-                "在 ${gap.previous.time.atZone(ZONE).format(DATE_FORMAT)} 之后停用 ${
+                "在 ${gap.previous.time.atZone(ZONE).format(DATE_FORMAT)} 之后消失了 ${
                     gap.days
-                } 天，于 ${gap.current.time.atZone(ZONE).format(DATE_FORMAT)} 再次使用 Bot。",
+                } 天，直到 ${gap.current.time.atZone(ZONE).format(DATE_FORMAT)} 才又把它叫醒。",
                 50 + strength(gap.days.toDouble(), 60.0) * 30,
             )
         }
@@ -396,9 +395,7 @@ object YearBotStatistics {
                 YearBotStoryType.BOT_MONTHLY_CHAMPION,
                 monthCalls,
                 mapOf("month" to peakMonth.toDouble(), "calls" to monthCalls.size.toDouble(), "share" to share),
-                "月度分布：" + monthlyCounts.toList().mapIndexedNotNull { index, value ->
-                    if (value > 0) "${index + 1} 月 $value" else null
-                }.joinToString("，") + "。",
+                "$peakMonth 月存在感最高，单月叫了 ${count(monthCalls.size)} 次，是今年最上头的一阵。",
                 40 + strength(monthCalls.size.toDouble(), 100.0) * 25 + share * 15,
             )
         }
