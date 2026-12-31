@@ -1,5 +1,6 @@
 package com.now.nowbot.image.render
 
+import com.now.nowbot.config.LxnsConfig
 import com.now.nowbot.entity.UserProfileLite
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.draw.RenderReport
@@ -12,6 +13,7 @@ class PanelRenderContextFactory(
     private val remoteImageSource: RemoteImageSource,
     private val renderer: SvgScreenshotRenderer,
     private val policy: RenderOutputPolicy,
+    private val lxnsConfig: LxnsConfig = LxnsConfig(),
 ) {
     fun open(
         report: RenderReport = RenderReport(),
@@ -24,6 +26,7 @@ class PanelRenderContextFactory(
             remoteImageSource = remoteImageSource,
             report = report,
             profiles = profiles,
+            lxnsAssetHost = lxnsConfig.assetHost,
         )
     }
 

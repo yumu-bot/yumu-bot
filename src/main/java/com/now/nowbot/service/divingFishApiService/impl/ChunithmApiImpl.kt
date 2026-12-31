@@ -1,6 +1,7 @@
 package com.now.nowbot.service.divingFishApiService.impl
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.now.nowbot.config.LxnsConfig
 import com.now.nowbot.dao.MaiDao
 import com.now.nowbot.image.maimai.MaiAssets
 import com.now.nowbot.image.remote.SafeRemoteImageSource
@@ -31,6 +32,7 @@ class ChunithmApiImpl(
     private val base: DivingFishBaseService,
     private val maiDao: MaiDao,
     private val remoteImages: SafeRemoteImageSource,
+    private val lxnsConfig: LxnsConfig,
 ) : ChunithmApiService {
     private val path = base.chunithmPath!!
     private val covers = path.resolve("Cover")
@@ -75,7 +77,7 @@ class ChunithmApiImpl(
     }
 
     override fun downloadChunithmCover(songID: Long, cacheOnly: Boolean) {
-        val url = MaiAssets.chunithmCoverUrl(songID) ?: return
+        val url = MaiAssets.chunithmCoverUrl(songID, lxnsConfig.assetHost) ?: return
         val file = covers.resolve("$songID.png")
         try {
             if (Files.isRegularFile(file)) {
@@ -102,7 +104,8 @@ class ChunithmApiImpl(
         localCover(songID) ?: getChunithmCoverFromAPI(songID)
 
     override fun getChunithmCoverFromAPI(songID: Long): ByteArray =
-        MaiAssets.chunithmCoverUrl(songID)?.let(remoteImages::read) ?: localCover(0L) ?: byteArrayOf()
+        MaiAssets.chunithmCoverUrl(songID, lxnsConfig.assetHost)?.let(remoteImages::read) ?: localCover(0L)
+        ?: byteArrayOf()
 
     private fun localCover(songID: Long): ByteArray? = try {
         Files.readAllBytes(covers.resolve("$songID.png")).takeIf {

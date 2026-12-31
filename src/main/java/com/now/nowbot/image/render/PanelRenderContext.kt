@@ -1,6 +1,7 @@
 package com.now.nowbot.image.render
 
 import com.microsoft.playwright.options.ScreenshotType
+import com.now.nowbot.config.LxnsConfig
 import com.now.nowbot.entity.UserProfileLite
 import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
@@ -15,12 +16,14 @@ class PanelRenderContext(
     internal val remoteImageSource: RemoteImageSource,
     val report: RenderReport = lease.report,
     profiles: Map<Any, UserProfileLite> = emptyMap(),
+    lxnsAssetHost: String = LxnsConfig.DEFAULT_ASSET_HOST,
 ) : AutoCloseable {
     val assets: ImageAssets = ImageAssets(
         RenderAssetRegistry { bytes -> lease.registerImage(bytes).url },
         remoteImageSource,
         report = report,
         profiles = profiles,
+        lxnsAssetHost = lxnsAssetHost,
     )
 
     private var closed = false

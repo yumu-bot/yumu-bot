@@ -6,6 +6,11 @@ import com.now.nowbot.image.util.ColorArray
 import kotlin.math.floor
 
 class MaiAssets(private val assets: ImageAssets) {
+    private val assetHost = assets.lxnsAssetHost
+
+    private fun coverUrl(songID: Long): String? = rawCoverID(songID).takeIf { it > 0 }
+        ?.let { "https://$assetHost/maimai/jacket/$it.png" }
+
     fun local(name: String): String? = assets.local(name)
 
     fun remote(url: String?): String? = assets.remote(url)
@@ -19,7 +24,7 @@ class MaiAssets(private val assets: ImageAssets) {
             for (id in songIDs.distinct()) {
                 val file = if (chunithm) chunithmCoverFile(id) else coverFile(id)
                 if (assets.probeLocal(file) != null) continue
-                val url = if (chunithm) chunithmCoverUrl(id) else coverUrl(id)
+                val url = if (chunithm) chunithmCoverUrl(id, assetHost) else coverUrl(id)
                 if (url != null) put(url, true)
             }
         }
@@ -30,7 +35,7 @@ class MaiAssets(private val assets: ImageAssets) {
         if (plateID <= 0) return null
         return assets.withFallback {
             local("Maimai/Plate/$plateID.png")
-                ?: remote("https://assets2.lxns.net/maimai/plate/$plateID.png")
+                ?: remote("https://$assetHost/maimai/plate/$plateID.png")
                 ?: local("Maimai/Plate/0.png")
         }
     }
@@ -54,7 +59,8 @@ class MaiAssets(private val assets: ImageAssets) {
     fun syncIcon(sync: String?): String? = local(syncIconFile(sync))
 
     fun chunithmCover(songID: Long): String? = assets.withFallback {
-        local(chunithmCoverFile(songID)) ?: chunithmCoverUrl(songID)?.let(::remote) ?: local("Chunithm/default.png")
+        local(chunithmCoverFile(songID)) ?: chunithmCoverUrl(songID, assetHost)?.let(::remote)
+        ?: local("Chunithm/default.png")
     }
 
     fun chunithmRankBackground(score: Int): String? = local(chunithmRankBackgroundFile(score))
@@ -164,13 +170,10 @@ class MaiAssets(private val assets: ImageAssets) {
 
         private fun coverFile(songID: Long) = "Maimai/Cover/${coverPathID(songID)}.png"
 
-        private fun coverUrl(songID: Long): String? = rawCoverID(songID).takeIf { it > 0 }
-            ?.let { "https://assets2.lxns.net/maimai/jacket/$it.png" }
-
         private fun chunithmCoverFile(songID: Long) = "Chunithm/Cover/${songID.coerceAtLeast(0)}.png"
 
-        internal fun chunithmCoverUrl(songID: Long): String? = songID.takeIf { it > 0 }
-            ?.let { "https://assets2.lxns.net/chunithm/jacket/$it.png" }
+        internal fun chunithmCoverUrl(songID: Long, assetHost: String): String? = songID.takeIf { it > 0 }
+            ?.let { "https://$assetHost/chunithm/jacket/$it.png" }
 
         fun coverPathID(songID: Long): String {
             val id = songID.coerceAtLeast(0)

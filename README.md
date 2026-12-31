@@ -85,8 +85,11 @@
     - 在终端打开根目录，运行：```just --list```，尝试：```just run```
   - 如果你不想启用 cosu，可以去 application.yaml，将 cosu 移出 yumu.osu.priority
 - pp-plus 表现分加算法
-  - 注意保证 5000 端口可用（你可以自行修改）
+  - 注意保证 5000 端口可用（可以在 `yumu.pp-plus.url` 里自行修改地址和端口）
   - 可以使用 docker 运行。地址：```ghcr.io/syriiin/difficalcy-performanceplus:latest```
+  - `yumu.pp-plus.version` 用来指定路由版本，可填 `auto` / `0` / `1` / `v0` / `v1`。该服务从 v1.0.0 起把接口从
+    `/api/*` 挪到了 `/api/calculators/osu/*`，默认的 `auto` 会先请求新路由，404 时自动回退旧路由并缓存结果，
+    所以新旧镜像都能直接跑
   - 如果你不想使用 pp+，直接禁用掉特定的功能即可。
 
 ### 本地渲染
@@ -261,6 +264,14 @@ spring:
 | `id` | osu! OAuth 应用 ID（在 https://osu.ppy.sh/home/account/edit 注册获取） |
 | `token` | osu! OAuth 应用 Token |
 | `callbackPath` | OAuth 回调接口端点（默认 `/oauth`） |
+
+#### HTTP 客户端设置 (`yumu.http`)
+
+| 配置项    | 说明                                                                                                                                             | 默认值 |
+|-----------|--------------------------------------------------------------------------------------------------------------------------------------------------|--------|
+| `version` | 全局默认 HTTP 版本。`auto` 交给客户端协商；`http1.1` 强制 HTTP/1.1（关闭 h2c 升级并把 TLS ALPN 限制为 `http/1.1`）；`http2` 当前同步客户端不支持 | `auto` |
+
+> ppy.sb 与 eliteronix（ETX 对决分）的 RestClient 固定使用 HTTP/1.1，不受 `version` 影响。
 
 #### 服务端口 (`server.port`)
 

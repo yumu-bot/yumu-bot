@@ -1,5 +1,6 @@
 package com.now.nowbot.image.draw
 
+import com.now.nowbot.config.LxnsConfig
 import com.now.nowbot.config.NowbotConfig
 import com.now.nowbot.entity.UserProfileLite
 import com.now.nowbot.image.render.RenderBudget
@@ -12,7 +13,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
-import java.util.Locale
+import java.util.*
 import java.util.concurrent.ThreadLocalRandom
 
 fun interface RenderAssetRegistry {
@@ -73,6 +74,7 @@ class ImageAssets(
     rootPath: Path? = defaultRoot(),
     private val report: RenderReport = RenderReport(),
     private val profiles: Map<Any, UserProfileLite> = emptyMap(),
+    internal val lxnsAssetHost: String = LxnsConfig.DEFAULT_ASSET_HOST,
 ) {
     private val cache = HashMap<String, String?>()
     private val registeredUrls = HashSet<String>()

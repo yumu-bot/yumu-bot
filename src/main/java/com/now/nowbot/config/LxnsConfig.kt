@@ -2,7 +2,6 @@ package com.now.nowbot.config
 
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.validation.annotation.Validated
-import java.nio.file.Path
 
 @Validated
 @ConfigurationProperties(prefix = "yumu.lxns", ignoreInvalidFields = true)
@@ -12,7 +11,7 @@ class LxnsConfig {
      */
     var url: String = "https://maimai.lxns.net"
 
-    var assetHost: String = "assets2.lxns.net"
+    var assetHost: String = DEFAULT_ASSET_HOST
 
     /**
      * 开发者 token，自己申请
@@ -22,4 +21,8 @@ class LxnsConfig {
     var maimai: String = "Maimai"
 
     var chunithm: String = "Chunithm"
+
+    companion object {
+        const val DEFAULT_ASSET_HOST = "assets2.lxns.net"
+    }
 }
