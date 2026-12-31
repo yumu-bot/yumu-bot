@@ -32,7 +32,6 @@ import java.net.SocketTimeoutException
 import java.util.*
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeoutException
-import java.util.zip.CRC32C
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import com.now.nowbot.qq.onebot.event.GroupMessageEvent as OneBotGroupMessageEvent
@@ -102,20 +101,24 @@ class OneBotListener(
     @Async
     fun handle(bot: Bot, groupEvent: GroupMessageEvent) {
         val senderID = groupEvent.sender?.userId ?: groupEvent.userId ?: return
+        if (senderID == bot.selfId || bots.robots.containsKey(senderID)) return
+        val groupID = groupEvent.groupId ?: return
         val event = OneBotGroupMessageEvent(bot, groupEvent)
         if (senderID == 365246692L) ContextUtil.setContext("isTest", true)
         try {
-            val time = groupEvent.time.let { if (it < 10_000_000_000L) it else it / 1000L }
-            if (System.currentTimeMillis() / 1000L - time > 30) return
+            groupEvent.time?.takeIf { it > 0 }?.let {
+                val time = if (it < 10_000_000_000L) it else it / 1000L
+                if (System.currentTimeMillis() / 1000L - time > 30) return
+            }
 
-            val crc = CRC32C().apply { update(groupEvent.rawMessage.orEmpty().toByteArray(Charsets.UTF_8)) }
-            val messageID = "onebot:${groupEvent.groupId}:$senderID:$time:${crc.value}"
-            idempotentService.executeIdempotent(messageID, bot.selfId, 30) {
+            val rawMessage = groupEvent.rawMessage?.takeIf { it.isNotEmpty() } ?: groupEvent.message ?: return
+            val key = "group:$groupID|sender:$senderID|${rawMessage.hashCode()}"
+            idempotentService.executeIdempotent(key, bot.selfId, 30) {
                 val report: ((Throwable) -> Unit)? = if (ContextUtil.isTestUser) {
                     { e -> replyTestException(event, e) }
                 } else null
                 if (messageCacheProvider.putMessage(groupEvent, report)) {
-                    val payload = "$instanceID:${groupEvent.groupId}:$senderID:${groupEvent.messageId}"
+                    val payload = "$instanceID:$groupID:$senderID:${groupEvent.messageId}"
                     runCatching { notifications.publish(REPLY, payload) }.onFailure {
                         log.warn("发送群消息回复通知失败", it)
                         report?.invoke(it)

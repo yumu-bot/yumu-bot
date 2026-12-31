@@ -114,8 +114,8 @@ shiro:
   # 关闭 shiro 默认构造的线程池, 本项目已启用虚拟线程
   task-pool:
     enable-task-pool: false
-  group-event-filter: true
-  group-event-filter-time: 5000
+  # Shiro 仅按群, 发送人和时间过滤, 会吞掉同一秒内的独立指令. 由共享数据库统一去重.
+  group-event-filter: false
   limiter:
     # 是否启用限速器
     enable: true
