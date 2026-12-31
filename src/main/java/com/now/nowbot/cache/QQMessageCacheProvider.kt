@@ -6,7 +6,10 @@ import com.mikuac.shiro.core.BotContainer
 import com.mikuac.shiro.dto.event.message.GroupMessageEvent
 import com.now.nowbot.entity.QQMessageCache
 import com.now.nowbot.mapper.QQMessageCacheRepository
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
+import tools.jackson.core.JacksonException
+import tools.jackson.core.json.JsonWriteFeature
 import tools.jackson.databind.MapperFeature
 import tools.jackson.databind.json.JsonMapper
 
@@ -15,9 +18,12 @@ class QQMessageCacheProvider(
     private val botContainer: BotContainer,
     private val repository: QQMessageCacheRepository
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     // Shiro 的默认 JSON 会把消息段转为 CQ 字符串并忽略 plainText, 缓存直接保留原始字段.
     private val mapper = JsonMapper.builder()
         .disable(MapperFeature.USE_ANNOTATIONS)
+        .enable(JsonWriteFeature.ESCAPE_NON_ASCII)
         .changeDefaultVisibility {
             it.withVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.NONE)
                 .withVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY)
@@ -29,16 +35,20 @@ class QQMessageCacheProvider(
     }
 
     fun putMessage(message: GroupMessageEvent): Boolean {
+        val groupID = message.groupId ?: return false
+        val messageID = message.messageId?.toLong() ?: return false
         val senderID = message.sender?.userId ?: message.userId ?: return false
         val botID = message.selfId ?: return false
         val isBot = senderID == botID || senderID in botContainer.robots.keys
         val time = message.time ?: return false
-        repository.put(
-            message.groupId ?: return false, message.messageId?.toLong() ?: return false, senderID, botID, isBot,
-            if (time >= 10_000_000_000L) time / 1000 else time,
-            if (isBot) null else mapper.writeValueAsString(message)
-        )
-        return !isBot
+        val cached = writeCache(groupID, messageID) {
+            repository.put(
+                groupID, messageID, senderID, botID, isBot,
+                if (time >= 10_000_000_000L) time / 1000 else time,
+                if (isBot) null else mapper.writeValueAsString(message)
+            )
+        }
+        return cached && !isBot
     }
 
     // Shiro 可能过滤机器人自身事件, 发送成功时需要主动记录.
@@ -48,14 +58,25 @@ class QQMessageCacheProvider(
         messageID: Long,
         time: Long = System.currentTimeMillis() / 1000
     ) {
-        repository.put(groupID, messageID, botID, botID, true, time, null)
+        writeCache(groupID, messageID) {
+            repository.put(groupID, messageID, botID, botID, true, time, null)
+        }
+    }
+
+    // 缓存故障不能中断收信或触发已发送消息的重试.
+    private inline fun writeCache(groupID: Long, messageID: Long, write: () -> Int): Boolean = try {
+        write() > 0
+    } catch (e: Exception) {
+        log.warn("群消息缓存写入失败, group={}, message={}", groupID, messageID, e)
+        false
     }
 
     fun isBotSender(groupID: Long, senderID: Long): Boolean = repository.isBotSender(groupID, senderID)
 
-    fun getMessagesByGroup(groupID: Long): List<GroupMessageEvent> = repository.messages(groupID).map(::restore)
+    fun getMessagesByGroup(groupID: Long): List<GroupMessageEvent> = repository.messages(groupID).mapNotNull(::restore)
 
-    fun getBotMessagesByGroup(groupID: Long): List<GroupMessageEvent> = repository.botMessages(groupID).map(::restore)
+    fun getBotMessagesByGroup(groupID: Long): List<GroupMessageEvent> =
+        repository.botMessages(groupID).mapNotNull(::restore)
 
     fun getLatestBotMessage(groupID: Long): GroupMessageEvent? = repository.latestBotMessage(groupID)?.let(::restore)
 
@@ -67,8 +88,16 @@ class QQMessageCacheProvider(
     fun getMessage(groupID: Long, messageID: Long, senderID: Long): GroupMessageEvent? =
         repository.message(groupID, messageID, senderID)?.let(::restore)
 
-    private fun restore(row: QQMessageCache): GroupMessageEvent {
-        row.payload?.let { return mapper.readValue(it, GroupMessageEvent::class.java) }
+    private fun restore(row: QQMessageCache): GroupMessageEvent? {
+        if (!row.isBot) {
+            val payload = row.payload ?: return null
+            return try {
+                mapper.readValue(payload, GroupMessageEvent::class.java)
+            } catch (e: JacksonException) {
+                log.warn("群消息缓存解码失败, group={}, message={}", row.groupID, row.messageID, e)
+                null
+            }
+        }
         return GroupMessageEvent().apply {
             messageId = row.messageID.toInt()
             groupId = row.groupID

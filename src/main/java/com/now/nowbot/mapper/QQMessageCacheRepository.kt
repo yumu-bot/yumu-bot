@@ -7,7 +7,11 @@ import org.springframework.data.repository.Repository
 import org.springframework.transaction.annotation.Transactional
 
 private const val ACTIVE = "expires_at > cast(floor(extract(epoch from statement_timestamp())) as bigint)"
-private const val GROUP_MESSAGES = "select * from qq_message_cache where group_id = :groupID and $ACTIVE"
+
+// 空路径取文本, 兼容旧版 JSON 对象和新版以 JSON 字符串保存的事件.
+private const val GROUP_MESSAGES = """
+    select id, group_id, message_id, sender_id, bot_id, is_bot, message_time, payload #>> '{}' as payload, expires_at
+    from qq_message_cache where group_id = :groupID and $ACTIVE"""
 
 interface QQMessageCacheRepository : Repository<QQMessageCache, Long> {
     @Transactional
@@ -15,7 +19,7 @@ interface QQMessageCacheRepository : Repository<QQMessageCache, Long> {
     @Query(
         nativeQuery = true, value = """
         insert into qq_message_cache (group_id, message_id, sender_id, bot_id, is_bot, message_time, payload, expires_at)
-        values (:groupID, :messageID, :senderID, :botID, :isBot, :time, cast(:payload as jsonb),
+        values (:groupID, :messageID, :senderID, :botID, :isBot, :time, to_jsonb(cast(:payload as text)),
                 cast(floor(extract(epoch from statement_timestamp())) as bigint) + case when :isBot then 86400 else 120 end)
         on conflict (group_id, message_id, sender_id, bot_id) do update
         set id = excluded.id, is_bot = excluded.is_bot, message_time = excluded.message_time,
@@ -25,7 +29,15 @@ interface QQMessageCacheRepository : Repository<QQMessageCache, Long> {
            or (excluded.is_bot and not qq_message_cache.is_bot)
     """
     )
-    fun put(groupID: Long, messageID: Long, senderID: Long, botID: Long, isBot: Boolean, time: Long, payload: String?)
+    fun put(
+        groupID: Long,
+        messageID: Long,
+        senderID: Long,
+        botID: Long,
+        isBot: Boolean,
+        time: Long,
+        payload: String?
+    ): Int
 
     @Query(
         nativeQuery = true,
