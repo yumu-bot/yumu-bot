@@ -147,6 +147,11 @@ enum class Instruction(val pattern: Pattern) {
         appendQQGroup(isDefaultGroup = true)
     }),
 
+    BOUNTY(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("bounty", "by")
+        appendAny()
+    }),
+
     SCORE_PR(CommandPatternBuilder.create {
         appendCommandsIgnoreAll("(?<pass>(pass(?!s)(?<es>es)?|p|通过成绩)|(?<recent>(recent|r|最近成绩)))((?<s>s)|(?<w>(show|w)))?")
         appendAny()
