@@ -160,6 +160,7 @@ class MaiBestScoreService(
                 imageService.getPanel(PanelMEParam(user, score, song, chart, diff).toMap(), "ME")
             }
         event.replyAsync(image)
+        (charts.standard + charts.deluxe).map { it.songID }.distinct().forEach(maimaiApiService::cacheMaimaiCover)
 
         return ServiceCallStatistic.building(event) {
             setParam(mapOf(

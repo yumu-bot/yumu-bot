@@ -23,7 +23,6 @@ import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.concurrent.CancellationException
 import kotlin.text.Charsets.UTF_8
 
@@ -78,25 +77,8 @@ class ChunithmApiImpl(
 
     override fun downloadChunithmCover(songID: Long, cacheOnly: Boolean) {
         val url = MaiAssets.chunithmCoverUrl(songID, lxnsConfig.assetHost) ?: return
-        val file = covers.resolve("$songID.png")
-        try {
-            if (Files.isRegularFile(file)) {
-                val header = Files.newInputStream(file).use { it.readNBytes(8) }
-                if (RenderResourceMediaTypes.detect(header) == MediaType.IMAGE_PNG) return
-            }
-            val cover = if (cacheOnly) remoteImages.readCached(url) else remoteImages.read(url)
-            if (cover == null || RenderResourceMediaTypes.detect(cover) != MediaType.IMAGE_PNG) return
-
-            Files.createDirectories(covers)
-            val temp = Files.createTempFile(covers, "$songID-", ".tmp")
-            try {
-                Files.write(temp, cover)
-                Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE)
-            } finally {
-                Files.deleteIfExists(temp)
-            }
-        } catch (e: IOException) {
-            log.info("chunithm: 保存封面 {} 失败: {}", songID, e.message)
+        base.saveCover(covers.resolve("$songID.png")) {
+            if (cacheOnly) remoteImages.readCached(url) else remoteImages.read(url)
         }
     }
 

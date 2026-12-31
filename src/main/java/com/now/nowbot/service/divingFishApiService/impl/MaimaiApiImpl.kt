@@ -1,7 +1,10 @@
 package com.now.nowbot.service.divingFishApiService.impl
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.now.nowbot.config.LxnsConfig
 import com.now.nowbot.dao.MaiDao
+import com.now.nowbot.image.maimai.MaiAssets
+import com.now.nowbot.image.remote.SafeRemoteImageSource
 import com.now.nowbot.model.enums.MaiVersion
 import com.now.nowbot.model.enums.MaiVersion.Companion.getNameList
 import com.now.nowbot.model.maimai.*
@@ -27,6 +30,8 @@ import kotlin.text.Charsets.UTF_8
 @Service class MaimaiApiImpl(
     private val base: DivingFishBaseService,
     private val maiDao: MaiDao,
+    private val remoteImages: SafeRemoteImageSource,
+    private val lxnsConfig: LxnsConfig,
 ) : MaimaiApiService {
     private val path = base.maimaiPath!!
 
@@ -95,6 +100,12 @@ import kotlin.text.Charsets.UTF_8
                 .headers(base::insertJSONHeader)
                 .exchangeToBody<MaiVersionScore>()
         }
+    }
+
+    override fun cacheMaimaiCover(songID: Long) {
+        val url = MaiAssets.coverUrl(songID, lxnsConfig.assetHost) ?: return
+        val file = path.resolve("Cover").resolve("${MaiAssets.coverPathID(songID)}.png")
+        base.saveCover(file) { remoteImages.readCached(url) }
     }
 
     override fun getMaimaiCover(songID: Long): ByteArray {

@@ -16,6 +16,8 @@ interface MaimaiApiService {
 
     fun getMaimaiCover(songID: Long): ByteArray
 
+    fun cacheMaimaiCover(songID: Long)
+
     fun getMaimaiCoverFromAPI(songID: Long): ByteArray
 
     fun updateMaimaiSongLibraryFile()

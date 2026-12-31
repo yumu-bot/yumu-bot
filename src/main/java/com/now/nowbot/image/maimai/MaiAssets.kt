@@ -8,15 +8,12 @@ import kotlin.math.floor
 class MaiAssets(private val assets: ImageAssets) {
     private val assetHost = assets.lxnsAssetHost
 
-    private fun coverUrl(songID: Long): String? = rawCoverID(songID).takeIf { it > 0 }
-        ?.let { "https://$assetHost/maimai/jacket/$it.png" }
-
     fun local(name: String): String? = assets.local(name)
 
     fun remote(url: String?): String? = assets.remote(url)
 
     fun cover(songID: Long): String? = assets.withFallback {
-        local(coverFile(songID)) ?: coverUrl(songID)?.let(::remote) ?: defaultCover()
+        local(coverFile(songID)) ?: coverUrl(songID, assetHost)?.let(::remote) ?: defaultCover()
     }
 
     fun prefetchCovers(songIDs: List<Long>, chunithm: Boolean = false) {
@@ -24,7 +21,7 @@ class MaiAssets(private val assets: ImageAssets) {
             for (id in songIDs.distinct()) {
                 val file = if (chunithm) chunithmCoverFile(id) else coverFile(id)
                 if (assets.probeLocal(file) != null) continue
-                val url = if (chunithm) chunithmCoverUrl(id, assetHost) else coverUrl(id)
+                val url = if (chunithm) chunithmCoverUrl(id, assetHost) else coverUrl(id, assetHost)
                 if (url != null) put(url, true)
             }
         }
@@ -169,6 +166,9 @@ class MaiAssets(private val assets: ImageAssets) {
         )
 
         private fun coverFile(songID: Long) = "Maimai/Cover/${coverPathID(songID)}.png"
+
+        internal fun coverUrl(songID: Long, assetHost: String): String? = rawCoverID(songID).takeIf { it > 0 }
+            ?.let { "https://$assetHost/maimai/jacket/$it.png" }
 
         private fun chunithmCoverFile(songID: Long) = "Chunithm/Cover/${songID.coerceAtLeast(0)}.png"
 
