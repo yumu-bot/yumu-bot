@@ -20,5 +20,7 @@ class NewbieConfig {
 
     var hydrantBot: Long = -1L
 
+    var customReviewGroups: Set<Long> = emptySet()
+
     var remitBIDs: LongArray = longArrayOf()
 }

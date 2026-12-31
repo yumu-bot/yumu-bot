@@ -40,6 +40,8 @@ yumu:
     yumuBot: -1
     # 消防栓，执行禁言的 Bot QQ
     hydrantBot: -1
+    # custom 图片审核群号, 例如 [123456, 789012]. 留空时不接受新图片.
+    customReviewGroups: [ ]
     # 赦免图，比如 No title，竹取飞翔，C type
     remitBIDs: [ ]
   file: # 运行路径 file 设置

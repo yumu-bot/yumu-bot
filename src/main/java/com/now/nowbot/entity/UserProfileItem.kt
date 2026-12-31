@@ -1,11 +1,12 @@
 package com.now.nowbot.entity
 
-import jakarta.persistence.Column
-import jakarta.persistence.Entity
-import jakarta.persistence.Id
-import jakarta.persistence.IdClass
+import com.fasterxml.jackson.annotation.JsonIgnore
+import jakarta.persistence.*
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.type.SqlTypes
 import java.io.Serializable
 import java.time.OffsetDateTime
+import java.util.*
 
 @Entity
 @IdClass(UserProfileKey::class)
@@ -26,6 +27,23 @@ class UserProfileItem(
     var audit:String? = null,
 
     var lastUpdate: OffsetDateTime = OffsetDateTime.now(),
+
+    @Embedded
+    @get:JsonIgnore
+    var review: CustomReview? = null,
+)
+
+@Embeddable
+class CustomReview(
+    var applicantId: Long?,
+    var sourceGroupId: Long?,
+    var sourceBotId: Long?,
+
+    @JdbcTypeCode(SqlTypes.VARBINARY)
+    var reviewImage: ByteArray,
+
+    @Column(unique = true)
+    var reviewId: UUID = UUID.randomUUID(),
 )
 
 
