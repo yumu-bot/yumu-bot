@@ -2,7 +2,6 @@ package com.now.nowbot.model.filter
 
 import com.now.nowbot.model.enums.Operator
 import com.now.nowbot.model.osu.MicroUser
-import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.util.command.*
 import org.intellij.lang.annotations.Language
 import java.time.ZoneOffset
@@ -137,16 +136,7 @@ enum class MicroUserFilter(@param:Language("RegExp") val regex: Regex) {
 
                 PP -> fit(operator, it.statistics?.pp?.roundToLong(), long)
 
-                ACCURACY -> {
-                    val acc = when {
-                        double > 10000.0 || double <= 0.0 -> throw IllegalArgumentException.WrongException.Henan()
-                        double > 100.0 -> double / 10000.0
-                        double > 1.0 -> double / 100.0
-                        else -> double
-                    } // 0-1
-
-                    fit(operator, it.statistics?.accuracy, acc)
-                }
+                ACCURACY -> fit(operator, it.statistics?.accuracy, double.normalizeAccuracy())
 
                 COMBO -> fit(operator, it.statistics?.maxCombo?.toLong(), long)
                 LEVEL -> fit(operator, it.statistics?.levelCurrent?.toLong(), long)

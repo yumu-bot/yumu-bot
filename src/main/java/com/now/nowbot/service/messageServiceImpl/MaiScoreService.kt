@@ -22,7 +22,7 @@ import com.now.nowbot.util.AsyncMessageUtil
 import com.now.nowbot.util.DataUtil
 import com.now.nowbot.util.Instruction
 import com.now.nowbot.util.StringUtil.compareSimilarity
-import com.now.nowbot.util.StringUtil.asConditions
+import com.now.nowbot.util.StringUtil.parseConditions
 import com.now.nowbot.util.StringUtil.standardised
 import com.now.nowbot.util.command.*
 
@@ -137,10 +137,7 @@ import java.util.regex.Matcher
 
         val full: MaiBestScore
 
-        val conditions = titleStr.asConditions(MaiScoreFilter.regexes, endRegex = MaiScoreFilter.RANGE.regex)
-
-        val rangeInConditions = conditions.lastOrNull().orEmpty()
-        val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
+        val conditions = titleStr.parseConditions(MaiScoreFilter.regexes, endRegex = MaiScoreFilter.RANGE.regex)
 
         val qqStr = (matcher.group(FLAG_QQ_ID) ?: "").trim()
 
@@ -155,7 +152,7 @@ import java.util.regex.Matcher
         val isRange = titleStr.matches(REGEX_MAI_RANGE)
 
         // 输入的可能是外号或者歌曲编号
-        if (!hasCondition && titleStr.isNotEmpty() && !isRange) {
+        if (!conditions.hasFilters && titleStr.isNotEmpty() && !isRange) {
             val id: Long?
             val title: String?
 
@@ -264,7 +261,7 @@ import java.util.regex.Matcher
             val sorted = full.records
                 .sortedByDescending { it.rating }
 
-            val scores = if (conditions.anyMatches(MaiScoreFilter.ACHIEVEMENT)) {
+            val scores = if (conditions.groups.anyMatches(MaiScoreFilter.ACHIEVEMENT)) {
                 sorted.sortedByDescending {
                     it.achievements
                 }
@@ -281,9 +278,9 @@ import java.util.regex.Matcher
             val filteredScores = fitScoreInDifficulties(
                 difficulties,
                 fitScoreInRange(
-                    rangeInConditions,
+                    conditions.range,
                     MaiScoreFilter.filterScores(
-                        scores, conditions
+                        scores, conditions.groups
                     )
                 )
             )

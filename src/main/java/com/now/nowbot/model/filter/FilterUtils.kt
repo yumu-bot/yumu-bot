@@ -545,3 +545,10 @@ fun fitMod(operator: Operator, compare: String, to: List<LazerMod>): Boolean {
         }
     }
 }
+
+fun Double.normalizeAccuracy(): Double = when {
+    this > 10000.0 || this <= 0.0 -> throw IllegalArgumentException.WrongException.Henan()
+    this > 100.0 -> this / 10000.0
+    this > 1.0 -> this / 100.0
+    else -> this
+}

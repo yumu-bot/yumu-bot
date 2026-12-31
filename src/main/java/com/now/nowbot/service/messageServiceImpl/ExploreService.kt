@@ -23,12 +23,8 @@ import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
-import com.now.nowbot.util.InstructionObject
-import com.now.nowbot.util.InstructionUtil
-import com.now.nowbot.util.DataUtil
-import com.now.nowbot.util.Instruction
-import com.now.nowbot.util.OfficialInstruction
-import com.now.nowbot.util.StringUtil.asConditions
+import com.now.nowbot.util.*
+import com.now.nowbot.util.StringUtil.parseConditions
 import com.now.nowbot.util.command.FLAG_ANY
 import com.now.nowbot.util.command.FLAG_PAGE
 import com.now.nowbot.util.command.FLAG_TYPE
@@ -204,19 +200,14 @@ class ExploreService(
             }
 
             BeatmapType.MOST_PLAYED -> {
-                val conditions = any.asConditions(MostPlayedBeatmapFilter.regexes)
-
-                // 如果不加井号，则有时候范围会被匹配到这里来
-                val rangeInConditions = conditions.lastOrNull().orEmpty()
-                val hasRangeInConditions = rangeInConditions.isNotEmpty()
-                val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
+                val conditions = any.parseConditions(MostPlayedBeatmapFilter.regexes)
 
                 val before: Int
 
                 // 此时这个字段用于筛选模式
                 val mode = matcher.group(FLAG_TYPE).toOsuMode()
 
-                val most = if (hasRangeInConditions.not() && hasCondition.not() && mode == OsuMode.DEFAULT) {
+                val most = if (conditions.isEmpty && mode == OsuMode.DEFAULT) {
                     // 这个数量级肯定很大，所以减小查询
                     if (page <= 1) {
                         before = 0
@@ -233,9 +224,9 @@ class ExploreService(
                     beatmapApiService.getUserMostPlayedBeatmaps(user.userID, 0, 2000)
                 }
 
-                val page2 = rangeInConditions.firstOrNull()?.toIntOrNull() ?: page
+                val page2 = conditions.range.firstOrNull()?.toIntOrNull() ?: page
 
-                val filter = MostPlayedBeatmapFilter.filterMostPlayBeatmaps(most, conditions)
+                val filter = MostPlayedBeatmapFilter.filterMostPlayBeatmaps(most, conditions.groups)
                     .filter { it.mode.isEqualOrDefault(mode) }
 
                 if (filter.isEmpty()) {
@@ -258,16 +249,11 @@ class ExploreService(
             }
 
             else -> {
-                val conditions = any.asConditions(BeatmapsetFilter.regexes)
-
-                // 如果不加井号，则有时候范围会被匹配到这里来
-                val rangeInConditions = conditions.lastOrNull().orEmpty()
-                val hasRangeInConditions = rangeInConditions.isNotEmpty()
-                val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
+                val conditions = any.parseConditions(BeatmapsetFilter.regexes)
 
                 val before: Int
 
-                val mine = if (hasRangeInConditions.not() && hasCondition.not()) {
+                val mine = if (conditions.isEmpty) {
                     if (page <= 50) {
                         before = 0
                         beatmapApiService.getUserBeatmapset(user.userID, type.query, 0, 750)
@@ -280,13 +266,13 @@ class ExploreService(
                     beatmapApiService.getUserBeatmapset(user.userID, type.query, 0, 1500)
                 }
 
-                val filter = BeatmapsetFilter.filterBeatmapsets(mine, conditions)
+                val filter = BeatmapsetFilter.filterBeatmapsets(mine, conditions.groups)
 
                 if (filter.isEmpty()) {
                     throw NoSuchElementException.UserBeatmapset(type.chinese)
                 }
 
-                val page2 = rangeInConditions.firstOrNull()?.toIntOrNull() ?: page
+                val page2 = conditions.range.firstOrNull()?.toIntOrNull() ?: page
 
                 // 计算当前页在当前数据块（Block）中的相对位置
                 // 例如：page=51, before=1(块偏移), 每块50页。那么在当前块里它是第 1 页。
@@ -337,14 +323,9 @@ class ExploreService(
 
         val query: Map<String, Any>
 
-        val conditions = any.asConditions(SearchBeatmapsetFilter.regexes)
+        val conditions = any.parseConditions(SearchBeatmapsetFilter.regexes)
 
-        // 如果不加井号，则有时候范围会被匹配到这里来
-        val rangeInConditions = conditions.lastOrNull().orEmpty()
-        val hasRangeInConditions = rangeInConditions.isNotEmpty()
-        val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
-
-        if (hasRangeInConditions.not() && hasCondition.not()) {
+        if (conditions.isEmpty) {
             // 此时使用最基础的获取
             query = mapOf(
                 "q" to any
@@ -360,7 +341,7 @@ class ExploreService(
                 mapOf()
             }
 
-            query = SearchBeatmapsetFilter.buildQuery(conditions, overwritten = overwritten)
+            query = SearchBeatmapsetFilter.buildQuery(conditions.groups, overwritten = overwritten)
         }
 
         return query

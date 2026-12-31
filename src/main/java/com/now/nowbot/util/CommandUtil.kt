@@ -20,6 +20,7 @@ import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.service.sbApiService.SBUserApiService
 import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
+import com.now.nowbot.util.CommandUtil.Companion.SCORE_ID_THRESHOLD
 import com.now.nowbot.util.command.*
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -482,7 +483,7 @@ class CommandUtil(
         multiple: Boolean = false,
         max: Int = 200,
     ): Pair<Int, Int> {
-        val range = parseRange(ctx[ExtractType.RANGE].lastOrNull())
+        val range = parseRangeRequiringStart(ctx[ExtractType.RANGE].lastOrNull())
             ?: return defaultOffset to defaultLimit
 
         val start = range.first
@@ -515,14 +516,10 @@ class CommandUtil(
      *
      * @return 起点和终点（终点可能没有）；连起点都认不出来时返回 null
      */
-    private fun parseRange(text: String?): Pair<Int, Int?>? {
+    private fun parseRangeRequiringStart(text: String?): Pair<Int, Int?>? {
         if (text.isNullOrBlank()) return null
 
-        val tokens = text
-            .removePrefix(CHAR_HASH.toString())
-            .removePrefix(CHAR_HASH_FULL.toString())
-            .trim()
-            .split(REGEX_HYPHEN)
+        val tokens = StringUtil.splitRangeTokens(text)
             .dropWhile { it.isEmpty() }
             .map { it.trim().toIntOrNull() }
 

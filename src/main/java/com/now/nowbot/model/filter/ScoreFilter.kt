@@ -9,10 +9,10 @@ import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.util.DataUtil
 import com.now.nowbot.util.TimeParser
 import com.now.nowbot.util.command.*
-
 import org.intellij.lang.annotations.Language
 import java.time.ZoneOffset
-import kotlin.math.*
+import kotlin.math.min
+import kotlin.math.roundToLong
 
 enum class ScoreFilter(@param:Language("RegExp") val regex: Regex) {
     CREATOR("(creator|host|c|h|谱师|作者|谱|主)(?<n>$PATTERN_OPERATOR_WITH_SPACE$PATTERN_NAME)".toRegex()),
@@ -242,16 +242,7 @@ enum class ScoreFilter(@param:Language("RegExp") val regex: Regex) {
                 }
 
                 BPM -> fit(operator, it.beatmap.bpm.toBigDecimal(), decimal)
-                ACCURACY -> {
-                    val acc = when {
-                        double > 10000.0 || double <= 0.0 -> throw IllegalArgumentException.WrongException.Henan()
-                        double > 100.0 -> double / 10000.0
-                        double > 1.0 -> double / 100.0
-                        else -> double
-                    } // 0-1
-
-                    fit(operator, it.accuracy, acc)
-                }
+                ACCURACY -> fit(operator, it.accuracy, double.normalizeAccuracy())
 
                 COMBO -> fitCountOrPercent(operator, it.maxCombo, decimal, it.beatmap.maxCombo)
 

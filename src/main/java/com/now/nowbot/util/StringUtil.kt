@@ -2,11 +2,9 @@ package com.now.nowbot.util
 
 import com.now.nowbot.model.enums.GreekChar.Companion.appendRomanizedGreekTo
 import com.now.nowbot.model.enums.JaChar.Companion.appendRomanizedJapaneseTo
-import com.now.nowbot.util.command.REGEX_NOT_LETTER
-import com.now.nowbot.util.command.REGEX_OPERATOR
-import com.now.nowbot.util.command.REGEX_RANGE
-import com.now.nowbot.util.command.REGEX_SEPARATOR
-import com.now.nowbot.util.command.REGEX_SPACE_MORE
+import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
+import com.now.nowbot.util.command.*
+import java.util.regex.Matcher
 
 object StringUtil {
 
@@ -129,6 +127,31 @@ object StringUtil {
 
         return resultSet.map { it.toList() }
     }
+
+    class ParsedConditions(val groups: List<List<String>>) {
+        val range = groups.lastOrNull().orEmpty()
+        val hasRange = range.isNotEmpty()
+        val hasFilters = (0 until groups.lastIndex).any { groups[it].isNotEmpty() }
+        val isEmpty = !hasRange && !hasFilters
+
+        fun resolveRange(matcher: Matcher): List<String>? =
+            range.ifEmpty { matcher.group(FLAG_RANGE)?.split(REGEX_HYPHEN) }
+    }
+
+    fun String?.parseConditions(regexes: List<Regex>, endRegex: Regex = REGEX_RANGE): ParsedConditions =
+        ParsedConditions(asConditions(regexes, endRegex = endRegex))
+
+    fun String?.parseCheckedConditions(regexes: List<Regex>): ParsedConditions {
+        val parsed = parseConditions(regexes)
+        if (parsed.isEmpty && !isNullOrBlank()) throw IllegalArgumentException.WrongException.Cabbage()
+        return parsed
+    }
+
+    internal fun splitRangeTokens(text: String): List<String> = text
+        .removePrefix(CHAR_HASH.toString())
+        .removePrefix(CHAR_HASH_FULL.toString())
+        .trim()
+        .split(REGEX_HYPHEN)
 
     private val ENTITIES = mapOf(
         "&amp;" to "&",

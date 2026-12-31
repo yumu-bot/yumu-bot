@@ -15,7 +15,7 @@ import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.DataUtil
 import com.now.nowbot.util.Instruction
 import com.now.nowbot.util.StringUtil.compareSimilarity
-import com.now.nowbot.util.StringUtil.asConditions
+import com.now.nowbot.util.StringUtil.parseConditions
 import com.now.nowbot.util.StringUtil.standardised
 import com.now.nowbot.util.command.*
 
@@ -73,18 +73,15 @@ import java.util.regex.Matcher
         fun getParam(matcher: Matcher, lxMaiApiService: LxMaiApiService): MaiFindParam {
             val any: String = (matcher.group(FLAG_NAME) ?: "").trim()
 
-            val conditions = any.asConditions(MaiSongFilter.regexes,
+            val conditions = any.parseConditions(
+                MaiSongFilter.regexes,
                 endRegex = MaiSongFilter.RANGE.regex)
-
-            val rangeInConditions = conditions.lastOrNull().orEmpty()
-            val hasRangeInConditions = rangeInConditions.isNotEmpty()
-            val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
 
             val songs: List<MaiSong>
 
             val isRange = any.matches(REGEX_MAI_RANGE)
 
-            if (!hasRangeInConditions && !hasCondition && !isRange && any.isNotEmpty()) {
+            if (conditions.isEmpty && !isRange && any.isNotEmpty()) {
 
                 val id4Song = if (any.matches(REGEX_NUMBER_15)) {
                     lxMaiApiService.getMaiSong(any.toInt())
@@ -126,14 +123,14 @@ import java.util.regex.Matcher
 
                 val difficulties = MaiDifficulty.getDifficulties(matcher.group(FLAG_DIFF))
 
-                val filteredSongs = if (hasCondition) {
-                    MaiSongFilter.filterSongs(all, conditions, difficulties)
+                val filteredSongs = if (conditions.hasFilters) {
+                    MaiSongFilter.filterSongs(all, conditions.groups, difficulties)
                 } else {
                     all
                 }
 
-                songs = if (hasRangeInConditions) {
-                    fitSongInRange(rangeInConditions, filteredSongs, difficulties)
+                songs = if (conditions.hasRange) {
+                    fitSongInRange(conditions.range, filteredSongs, difficulties)
                 } else {
                     filteredSongs
                 }

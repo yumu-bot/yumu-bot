@@ -125,7 +125,7 @@ class InstructionUtil(
         val hasHash = text.contains(REGEX_HASH)
 
         if (text.matches(REGEX_RANGE_ONLY) && !hasHash) {
-            val range = parseRange(text)
+            val range = parsePositionalRange(text)
 
             // 特殊情况，前面是某个 201~999 范围内的玩家
             if (range.first != null && range.second == null && range.first in 201..999) try {
@@ -267,7 +267,7 @@ class InstructionUtil(
         val hasHash = text.contains(REGEX_HASH)
 
         if (text.matches(REGEX_RANGE_ONLY) && !hasHash) {
-            val range = parseRange(text)
+            val range = parsePositionalRange(text)
 
             // 特殊情况，前面是某个 201~999 范围内的玩家
             if (range.first != null && range.second == null && range.first in 201..999) try {
@@ -747,13 +747,13 @@ class InstructionUtil(
 
             return when(split.size) {
                 2 -> {
-                    val range = parseRange(split[1])
+                    val range = parsePositionalRange(split[1])
 
                     InstructionRange(split[0].ifBlank { null }?.trim(), range.first?.coerceAtMost(maximum), range.second?.coerceAtMost(maximum))
                 }
 
                 1 -> {
-                    val range = parseRange(split[0])
+                    val range = parsePositionalRange(split[0])
 
                     InstructionRange(null, range.first?.coerceAtMost(maximum), range.second?.coerceAtMost(maximum))
                 }
@@ -821,27 +821,17 @@ class InstructionUtil(
         }
 
         /** 内部方法 */
-        private fun parseRange(text: String): Pair<Int?, Int?> {
+        private fun parsePositionalRange(text: String): Pair<Int?, Int?> {
             val range = try {
-                text.removePrefix(CHAR_HASH.toString())
-                    .removePrefix(CHAR_HASH_FULL.toString())
-                    .trim()
-                    .split(REGEX_HYPHEN)
+                StringUtil.splitRangeTokens(text)
                     .dropWhile { it.isEmpty() }
                     .map { it.toIntOrNull() }
-                    .toTypedArray()
             } catch (e: Exception) {
                 log.debug("range 解析参数有误: {}", text, e)
                 return null to null
             }
 
-            return if (range.size >= 2) {
-                range[0] to range[1]
-            } else if (range.size == 1) {
-                range[0] to null
-            } else {
-                null to null
-            }
+            return range.getOrNull(0) to range.getOrNull(1)
         }
 
         private val log: Logger = LoggerFactory.getLogger(InstructionUtil::class.java)

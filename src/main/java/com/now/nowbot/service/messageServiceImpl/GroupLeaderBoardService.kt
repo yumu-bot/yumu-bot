@@ -24,14 +24,13 @@ import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.TipsException
-import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.throwable.botRuntimeException.UnsupportedOperationException
 import com.now.nowbot.util.BeatmapUtil
 import com.now.nowbot.util.DataUtil
 import com.now.nowbot.util.Instruction
 import com.now.nowbot.util.InstructionUtil
-import com.now.nowbot.util.StringUtil.asConditions
+import com.now.nowbot.util.StringUtil.parseCheckedConditions
 import com.now.nowbot.util.command.FLAG_ANY
 import com.now.nowbot.util.command.FLAG_PAGE
 import com.now.nowbot.util.command.FLAG_TYPE2
@@ -127,18 +126,9 @@ class GroupLeaderBoardService(
 
         val any = matcher.group(FLAG_ANY) ?: ""
 
-        val conditions = any.asConditions(ScoreFilter.regexes)
+        val conditions = any.parseCheckedConditions(ScoreFilter.regexes)
 
-        // 如果不加井号，则有时候范围会被匹配到这里来
-        val rangeInConditions = conditions.lastOrNull().orEmpty()
-        val hasRangeInConditions = rangeInConditions.isNotEmpty()
-        val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
-
-        if (hasRangeInConditions.not() && hasCondition.not() && any.isNotBlank()) {
-            throw IllegalArgumentException.WrongException.Cabbage()
-        }
-
-        val page = matcher.group(FLAG_PAGE)?.toIntOrNull() ?: rangeInConditions.firstOrNull()?.toIntOrNull() ?: 1
+        val page = matcher.group(FLAG_PAGE)?.toIntOrNull() ?: conditions.range.firstOrNull()?.toIntOrNull() ?: 1
 
         val beatmap = beatmapApiService.getBeatmapFromAnyID(matcher) { dao.getLastBeatmapID(event) }
 
@@ -190,7 +180,7 @@ class GroupLeaderBoardService(
                 // 别名要在筛选之前挂到整批成绩上，筛选后的子集才不会漏别名
                 beatmapApiService.applyAlias(scores)
 
-                val filteredScores = ScoreFilter.filterScores(scores, conditions)
+                val filteredScores = ScoreFilter.filterScores(scores, conditions.groups)
                     .ifEmpty { throw NoSuchElementException.GroupBeatmapScoreFiltered(beatmap.previewName) }
 
                 val filtered = filteredScores.filterMod(mods) {

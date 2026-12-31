@@ -20,14 +20,11 @@ import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
 import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
-import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
-import com.now.nowbot.util.StringUtil.asConditions
+import com.now.nowbot.util.StringUtil.parseCheckedConditions
 import com.now.nowbot.util.command.FLAG_ANY
-import com.now.nowbot.util.command.FLAG_RANGE
-import com.now.nowbot.util.command.REGEX_HYPHEN
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -135,22 +132,9 @@ class UUPRService(
 
         id.setZeroToRange100()
 
-        val conditions = any.asConditions(ScoreFilter.regexes)
+        val conditions = any.parseCheckedConditions(ScoreFilter.regexes)
 
-        // 如果不加井号，则有时候范围会被匹配到这里来
-        val rangeInConditions = conditions.lastOrNull().orEmpty()
-        val hasRangeInConditions = rangeInConditions.isNotEmpty()
-        val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
-
-        if (hasRangeInConditions.not() && hasCondition.not() && any.isNotBlank()) {
-            throw IllegalArgumentException.WrongException.Cabbage()
-        }
-
-        val ranges = if (hasRangeInConditions) {
-            rangeInConditions
-        } else {
-            matcher.group(FLAG_RANGE)?.split(REGEX_HYPHEN)
-        }
+        val ranges = conditions.resolveRange(matcher)
 
         val user: OsuUser
         val scores: Map<Int, LazerScore>
@@ -173,7 +157,7 @@ class UUPRService(
 
             val async = AsyncMethodExecutor.awaitPair(
                 { userApiService.getOsuUser(id2.data!!, mode.data!!) },
-                { id2.getRecentsFromUserID(mode.data.orElse(), false, hasCondition, isPass) }
+                { id2.getRecentsFromUserID(mode.data.orElse(), false, conditions.hasFilters, isPass) }
             )
 
             user = async.first
@@ -199,13 +183,13 @@ class UUPRService(
 
             user = range2.data!!
 
-            scores = range2.getRecentsFromOsuUser(mode.data.orElse(), false, hasCondition, isPass)
+            scores = range2.getRecentsFromOsuUser(mode.data.orElse(), false, conditions.hasFilters, isPass)
         }
 
         // 别名要在筛选之前挂到整批成绩上，筛选后的子集才不会漏别名
         beatmapApiService.applyAlias(scores)
 
-        val filteredScores = ScoreFilter.filterScores(scores, conditions)
+        val filteredScores = ScoreFilter.filterScores(scores, conditions.groups)
 
         if (filteredScores.isEmpty()) {
             if (isPass) {

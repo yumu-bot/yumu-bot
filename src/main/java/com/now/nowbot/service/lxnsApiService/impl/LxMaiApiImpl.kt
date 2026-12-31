@@ -91,33 +91,17 @@ class LxMaiApiImpl(
     }
 
     override fun saveLxMaiCollections() {
-        val plates = getLxMaiCollection("plate", "plates")
+        val collections = listOf(
+            "plate" to "plates",
+            "trophy" to "trophies",
+            "icon" to "icons",
+            "frame" to "frames"
+        )
 
-        maiDao.saveLxMaiCollections(plates)
-
-        Thread.startVirtualThread {
-            Thread.sleep(1000)
-        }.join()
-
-        val trophies = getLxMaiCollection("trophy", "trophies")
-
-        maiDao.saveLxMaiCollections(trophies)
-
-        Thread.startVirtualThread {
-            Thread.sleep(1000)
-        }.join()
-
-        val icons = getLxMaiCollection("icon", "icons")
-
-        maiDao.saveLxMaiCollections(icons)
-
-        Thread.startVirtualThread {
-            Thread.sleep(1000)
-        }.join()
-
-        val frames = getLxMaiCollection("frame", "frames")
-
-        maiDao.saveLxMaiCollections(frames)
+        collections.forEachIndexed { index, (type, key) ->
+            if (index > 0) Thread.sleep(1000)
+            maiDao.saveLxMaiCollections(getLxMaiCollection(type, key))
+        }
 
         log.info("舞萌: 落雪收藏数据库已更新")
     }

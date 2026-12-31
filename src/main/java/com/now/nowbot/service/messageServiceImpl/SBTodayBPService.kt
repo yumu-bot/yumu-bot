@@ -1,9 +1,9 @@
 package com.now.nowbot.service.messageServiceImpl
 
 import com.now.nowbot.entity.ServiceCallStatistic
-import com.now.nowbot.model.osu.Covers.Companion.CoverType
 import com.now.nowbot.model.enums.OsuMode.Companion.orElse
 import com.now.nowbot.model.filter.ScoreFilter
+import com.now.nowbot.model.osu.Covers.Companion.CoverType
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.qq.event.MessageEvent
@@ -19,19 +19,12 @@ import com.now.nowbot.service.osuApiService.OsuCalculateApiService
 import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.sbApiService.SBScoreApiService
 import com.now.nowbot.service.sbApiService.SBUserApiService
-import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
-import com.now.nowbot.util.AsyncMethodExecutor
-import com.now.nowbot.util.BeatmapUtil
-import com.now.nowbot.util.Instruction
-import com.now.nowbot.util.InstructionUtil
-import com.now.nowbot.util.StringUtil.asConditions
-import com.now.nowbot.util.UserIDUtil
+import com.now.nowbot.util.*
+import com.now.nowbot.util.StringUtil.parseCheckedConditions
 import com.now.nowbot.util.command.FLAG_ANY
-import com.now.nowbot.util.command.FLAG_RANGE
-import com.now.nowbot.util.command.REGEX_HYPHEN
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -39,8 +32,6 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Matcher
-import kotlin.collections.isNotEmpty
-import kotlin.collections.orEmpty
 
 @Service("SB_TODAY_BP")
 class SBTodayBPService(
@@ -97,22 +88,9 @@ class SBTodayBPService(
         val mode = InstructionUtil.getMode(matcher)
         val isMyself = AtomicBoolean()
 
-        val conditions = any.asConditions(ScoreFilter.regexes)
+        val conditions = any.parseCheckedConditions(ScoreFilter.regexes)
 
-        // 如果不加井号，则有时候范围会被匹配到这里来
-        val rangeInConditions = conditions.lastOrNull().orEmpty()
-        val hasRangeInConditions = rangeInConditions.isNotEmpty()
-        val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
-
-        if (hasRangeInConditions.not() && hasCondition.not() && any.isNotBlank()) {
-            throw IllegalArgumentException.WrongException.Cabbage()
-        }
-
-        val ranges = if (hasRangeInConditions) {
-            rangeInConditions
-        } else {
-            matcher.group(FLAG_RANGE)?.split(REGEX_HYPHEN)
-        }
+        val ranges = conditions.resolveRange(matcher)
 
         val id = UserIDUtil.getSBUserIDWithRange(event, matcher, mode, isMyself, 999)
         id.setZeroDay()
@@ -184,7 +162,7 @@ class SBTodayBPService(
         // 别名要在筛选之前挂到整批成绩上，筛选后的子集才不会漏别名
         osuBeatmapApiService.applyAlias(dataMap)
 
-        val filteredScores = ScoreFilter.filterScores(dataMap, conditions)
+        val filteredScores = ScoreFilter.filterScores(dataMap, conditions.groups)
 
         if (filteredScores.isEmpty()) {
             throw NoSuchElementException.TodayBestScoreFiltered(user.username)

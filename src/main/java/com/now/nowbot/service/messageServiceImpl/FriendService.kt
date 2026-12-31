@@ -19,18 +19,15 @@ import com.now.nowbot.service.messageServiceImpl.FriendService.FriendParam
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.TipsException
 import com.now.nowbot.throwable.botRuntimeException.BindException
-import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
-import com.now.nowbot.util.StringUtil.asConditions
+import com.now.nowbot.util.StringUtil.parseCheckedConditions
 import com.now.nowbot.util.command.FLAG_ANY
 import com.now.nowbot.util.command.FLAG_QQ_ID
-import com.now.nowbot.util.command.FLAG_RANGE
 import com.now.nowbot.util.command.FLAG_SORT
 import com.now.nowbot.util.command.FLAG_UID
-import com.now.nowbot.util.command.REGEX_HYPHEN
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -192,22 +189,9 @@ class FriendService(
 
         val id = UserIDUtil.getUserIDWithRange(event, matcher, mode, isMyself)
 
-        val conditions = any.asConditions(MicroUserFilter.regexes)
+        val conditions = any.parseCheckedConditions(MicroUserFilter.regexes)
 
-        // 如果不加井号，则有时候范围会被匹配到这里来
-        val rangeInConditions = conditions.lastOrNull().orEmpty()
-        val hasRangeInConditions = rangeInConditions.isNotEmpty()
-        val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
-
-        if (hasRangeInConditions.not() && hasCondition.not() && any.isNotBlank()) {
-            throw IllegalArgumentException.WrongException.Cabbage()
-        }
-
-        val ranges = if (hasRangeInConditions) {
-            rangeInConditions
-        } else {
-            matcher.group(FLAG_RANGE)?.split(REGEX_HYPHEN)
-        }
+        val ranges = conditions.resolveRange(matcher)
 
         if (id.data == me.userID) {
             val qq = matcher.group(FLAG_QQ_ID)?.toLongOrNull()
@@ -260,7 +244,7 @@ class FriendService(
             // 排序成绩
             val sortedFriends = sortFriends(async.second, noShuffled, sortParam.first, sortParam.second)
 
-            val filteredFriends = MicroUserFilter.filterUsers(sortedFriends, conditions).drop(offset).take(limit)
+            val filteredFriends = MicroUserFilter.filterUsers(sortedFriends, conditions.groups).drop(offset).take(limit)
 
             if (filteredFriends.isEmpty()) {
                 throw NoSuchElementException.FriendMatched()

@@ -357,16 +357,7 @@ enum class ScoreClassifier(
                 }
 
                 BPM -> fit(operator, it.beatmap.bpm.toBigDecimal(), decimal)
-                ACCURACY -> {
-                    val acc = when {
-                        double > 10000.0 || double <= 0.0 -> throw IllegalArgumentException.WrongException.Henan()
-                        double > 100.0 -> double / 10000.0
-                        double > 1.0 -> double / 100.0
-                        else -> double
-                    } // 0-1
-
-                    fit(operator, it.accuracy, acc)
-                }
+                ACCURACY -> fit(operator, it.accuracy, double.normalizeAccuracy())
 
                 COMBO -> fitCountOrPercent(operator, it.maxCombo, decimal, it.beatmap.maxCombo)
 

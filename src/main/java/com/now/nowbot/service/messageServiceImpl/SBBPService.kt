@@ -2,10 +2,10 @@ package com.now.nowbot.service.messageServiceImpl
 
 import com.now.nowbot.dao.BindDao
 import com.now.nowbot.entity.ServiceCallStatistic
-import com.now.nowbot.model.osu.Covers.Companion.CoverType
 import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
 import com.now.nowbot.model.filter.ScoreFilter
+import com.now.nowbot.model.osu.Covers.Companion.CoverType
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.model.ppysb.SBUser
@@ -22,15 +22,12 @@ import com.now.nowbot.service.osuApiService.OsuCalculateApiService
 import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.sbApiService.SBScoreApiService
 import com.now.nowbot.service.sbApiService.SBUserApiService
-import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
-import com.now.nowbot.util.StringUtil.asConditions
+import com.now.nowbot.util.StringUtil.parseCheckedConditions
 import com.now.nowbot.util.command.FLAG_ANY
-import com.now.nowbot.util.command.FLAG_RANGE
-import com.now.nowbot.util.command.REGEX_HYPHEN
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -112,22 +109,9 @@ class SBBPService(
 
         id.setZeroToRange100()
 
-        val conditions = any.asConditions(ScoreFilter.regexes)
+        val conditions = any.parseCheckedConditions(ScoreFilter.regexes)
 
-        // 如果不加井号，则有时候范围会被匹配到这里来
-        val rangeInConditions = conditions.lastOrNull().orEmpty()
-        val hasRangeInConditions = rangeInConditions.isNotEmpty()
-        val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
-
-        if (hasRangeInConditions.not() && hasCondition.not() && any.isNotBlank()) {
-            throw IllegalArgumentException.WrongException.Cabbage()
-        }
-
-        val ranges = if (hasRangeInConditions) {
-            rangeInConditions
-        } else {
-            matcher.group(FLAG_RANGE)?.split(REGEX_HYPHEN)
-        }
+        val ranges = conditions.resolveRange(matcher)
 
         val user: OsuUser
         val scores: Map<Int, LazerScore>
@@ -155,7 +139,7 @@ class SBBPService(
 
             val async = AsyncMethodExecutor.awaitPair(
                 { userApiService.getUser(id2.data!!)?.toOsuUser(rx) },
-                { id2.getBestsFromUserID(rx, isMultiple, hasCondition) }
+                { id2.getBestsFromUserID(rx, isMultiple, conditions.hasFilters) }
             )
 
             user = async.first ?: throw NoSuchElementException.Player(id2.data!!.toString())
@@ -187,7 +171,7 @@ class SBBPService(
 
             user = range2.data!!.toOsuUser(rx)
 
-            scores = range2.getBestsFromSBUser(rx, isMultiple, hasCondition)
+            scores = range2.getBestsFromSBUser(rx, isMultiple, conditions.hasFilters)
         }
 
         runCatching {
@@ -197,7 +181,7 @@ class SBBPService(
         // 别名要在筛选之前挂到整批成绩上，筛选后的子集才不会漏别名
         osuBeatmapApiService.applyAlias(scores)
 
-        val filteredScores = ScoreFilter.filterScores(scores, conditions)
+        val filteredScores = ScoreFilter.filterScores(scores, conditions.groups)
 
         if (filteredScores.isEmpty()) {
             throw NoSuchElementException.BestScoreFiltered(user.username)

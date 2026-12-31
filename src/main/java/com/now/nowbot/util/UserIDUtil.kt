@@ -280,7 +280,7 @@ class UserIDUtil(
         val hasHash = text.contains(REGEX_HASH)
 
         if (text.matches(REGEX_RANGE_ONLY) && !hasHash) {
-            val range = parseRange(text)
+            val range = parseRangeSkippingInvalidTokens(text)
 
             // 特殊情况，前面是某个 201~999 范围内的玩家
             if (range.first != null && range.second == null && range.first in 201..999) try {
@@ -368,7 +368,7 @@ class UserIDUtil(
         val hasHash = text.contains(REGEX_HASH)
 
         if (text.matches(REGEX_RANGE_ONLY) && !hasHash) {
-            val range = parseRange(text)
+            val range = parseRangeSkippingInvalidTokens(text)
 
             // 特殊情况，前面是某个 201~999 范围内的玩家
             if (range.first != null && range.second == null && range.first in 201..999) try {
@@ -438,23 +438,12 @@ class UserIDUtil(
         return result
     }
 
-    private fun parseRange(text: String): Pair<Int?, Int?> {
-        val range = text
-            .removePrefix(CHAR_HASH.toString())
-            .removePrefix(CHAR_HASH_FULL.toString())
-            .trim()
-            .split(REGEX_HYPHEN)
+    private fun parseRangeSkippingInvalidTokens(text: String): Pair<Int?, Int?> {
+        val range = StringUtil.splitRangeTokens(text)
             .dropLastWhile { it.isEmpty() }
             .mapNotNull { it.trim().toIntOrNull() }
-            .toTypedArray()
 
-        return if (range.size >= 2) {
-            Pair(range[0], range[1])
-        } else if (range.size == 1) {
-            Pair(range.first(), null)
-        } else {
-            Pair(null, null)
-        }
+        return range.getOrNull(0) to range.getOrNull(1)
     }
 
     /**

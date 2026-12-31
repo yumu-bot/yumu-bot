@@ -21,15 +21,12 @@ import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
 import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
-import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException
 import com.now.nowbot.throwable.botRuntimeException.IllegalStateException
 import com.now.nowbot.throwable.botRuntimeException.NetworkException
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
 import com.now.nowbot.util.*
-import com.now.nowbot.util.StringUtil.asConditions
+import com.now.nowbot.util.StringUtil.parseCheckedConditions
 import com.now.nowbot.util.command.FLAG_ANY
-import com.now.nowbot.util.command.FLAG_RANGE
-import com.now.nowbot.util.command.REGEX_HYPHEN
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -118,22 +115,9 @@ class TodayBPService(
         val mode = InstructionUtil.getMode(matcher)
         val isMyself = AtomicBoolean()
 
-        val conditions = any.asConditions(ScoreFilter.regexes)
+        val conditions = any.parseCheckedConditions(ScoreFilter.regexes)
 
-        // 如果不加井号，则有时候范围会被匹配到这里来
-        val rangeInConditions = conditions.lastOrNull().orEmpty()
-        val hasRangeInConditions = rangeInConditions.isNotEmpty()
-        val hasCondition = conditions.dropLast(1).any { it.isNotEmpty() }
-
-        if (hasRangeInConditions.not() && hasCondition.not() && any.isNotBlank()) {
-            throw IllegalArgumentException.WrongException.Cabbage()
-        }
-
-        val ranges = if (hasRangeInConditions) {
-            rangeInConditions
-        } else {
-            matcher.group(FLAG_RANGE)?.split(REGEX_HYPHEN)
-        }
+        val ranges = conditions.resolveRange(matcher)
 
         val id = UserIDUtil.getUserIDWithRange(event, matcher, mode, isMyself, maximum = 999)
         id.setZeroDay()
@@ -198,7 +182,7 @@ class TodayBPService(
         BeatmapUtil.applyBeatmapChanges(dataMap)
         beatmapApiService.applyAlias(dataMap)
 
-        val filteredScores = ScoreFilter.filterScores(dataMap, conditions)
+        val filteredScores = ScoreFilter.filterScores(dataMap, conditions.groups)
 
         if (filteredScores.isEmpty()) {
             throw NoSuchElementException.TodayBestScoreFiltered(user.username)
