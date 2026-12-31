@@ -31,7 +31,6 @@ internal class RenderSlot(
     private var playwright: Playwright? = null
     private var browser: Browser? = null
     private var context: BrowserContext? = null
-    private var page: Page? = null
     private var activeDiagnostics: PageDiagnostics? = null
     private var worker: Thread? = null
 
@@ -60,7 +59,7 @@ internal class RenderSlot(
     fun execute(html: String, options: ScreenshotOptions, deadline: RenderDeadline): ByteArray {
         val startedAt = System.nanoTime()
         deadline.timeout("初始化浏览器")
-        val activePage = ensurePage(deadline)
+        val activePage = newPage(deadline)
         var diagnostics: PageDiagnostics? = null
         var result: ByteArray? = null
         var failure: Throwable? = null
@@ -95,18 +94,14 @@ internal class RenderSlot(
             if (missing > 0) log.warn("跳过解码失败的可选 SVG 图片 slot={} 数量={}", slotIndex, missing)
         } catch (t: Throwable) {
             failure = t
-            // close() 会把页面导航到 about:blank，所以必须在 finally 之前抓 DOM 证据。
-            // 只在已有页面诊断时扫描，避免超时场景再阻塞一个 evaluate 超时。
+            // 只在仍有预算时获取 DOM 证据, 避免超时后再次阻塞.
             if (deadline.remainingMillis() > 0 && diagnostics?.summary()?.isNotBlank() == true) {
-                geometryEvidence = runCatching { diagnostics?.geometryReport().orEmpty() }.getOrDefault("")
+                geometryEvidence = diagnostics.geometryReport()
             }
         } finally {
             activeDiagnostics = null
-            val cleanupOk = diagnostics?.let { task ->
-                runCatching { task.close(deadline) }.getOrDefault(false)
-            } ?: true
-            if (!cleanupOk) {
-                resetPage()
+            if (failure != null || diagnostics?.close() != true) {
+                resetContext()
             }
         }
 
@@ -114,7 +109,6 @@ internal class RenderSlot(
         if (cause != null) {
             val issueSummary = joinDiagnostics(diagnostics?.summary().orEmpty(), geometryEvidence)
             val dumpFile = dumpFailedHtml(html, issueSummary)
-            resetPage()
             logFailure(cause, options, issueSummary, dumpFile, deadline.totalMillis)
             if (cause is Error) {
                 throw cause
@@ -188,7 +182,7 @@ internal class RenderSlot(
         }
     }
 
-    private fun ensurePage(deadline: RenderDeadline): Page {
+    private fun newPage(deadline: RenderDeadline): Page {
         try {
             if (playwright == null || browser?.isConnected() != true) {
                 closeResources()
@@ -214,11 +208,8 @@ internal class RenderSlot(
                     socket.close()
                 }
             }
-            val current = page
-            if (current == null || current.isClosed()) {
-                page = context!!.newPage()
-            }
-            return page!!
+            // Chrome 158 在重新导航到 about:blank 后拒绝回环素材. 复用 context, 每次创建独立页面.
+            return context!!.newPage()
         } catch (e: Exception) {
             closeResources()
             if (e is RenderException) {
@@ -247,10 +238,9 @@ internal class RenderSlot(
         return playwright.chromium().launch(launchOptions)
     }
 
-    private fun resetPage() {
-        var clean = true
-        clean = runCatching { page?.close() }.also { page = null }.isSuccess && clean
-        clean = runCatching { context?.close() }.also { context = null }.isSuccess && clean
+    private fun resetContext() {
+        val clean = runCatching { context?.close() }.isSuccess
+        context = null
         if (!clean || browser?.isConnected() != true) {
             closeResources()
         }
@@ -258,8 +248,6 @@ internal class RenderSlot(
 
     private fun closeResources(): Boolean {
         var clean = true
-        clean = runCatching { page?.close() }.isSuccess && clean
-        page = null
         clean = runCatching { context?.close() }.isSuccess && clean
         context = null
         clean = runCatching { browser?.close() }.isSuccess && clean
@@ -387,25 +375,11 @@ private class PageDiagnostics(
             "几何扫描失败: ${it.javaClass.simpleName}"
         }.trim()
 
-    fun close(deadline: RenderDeadline): Boolean {
-        var clean = true
-        clean = runCatching {
-            page.navigate(
-                "about:blank",
-                Page.NavigateOptions()
-                    .setTimeout(deadline.timeout("清空页面"))
-                    .setWaitUntil(WaitUntilState.DOMCONTENTLOADED),
-            )
-        }.isSuccess && clean
-        clean = runCatching { context.unrouteAll() }.isSuccess && clean
-        clean = runCatching { page.offPageError(pageErrorHandler) }.isSuccess && clean
-        clean = runCatching { page.offConsoleMessage(consoleHandler) }.isSuccess && clean
-        clean = runCatching { page.offRequestFailed(requestFailedHandler) }.isSuccess && clean
-        clean = runCatching { page.offResponse(responseHandler) }.isSuccess && clean
-        clean = runCatching { page.offCrash(crashHandler) }.isSuccess && clean
-        clean = runCatching { context.clearCookies() }.isSuccess && clean
-        return clean
-    }
+    fun close(): Boolean = runCatching {
+        page.close()
+        context.unrouteAll()
+        context.clearCookies()
+    }.isSuccess
 }
 
 private const val READY_SCRIPT = """async ([timeoutMs, optionalSvgImages]) => {

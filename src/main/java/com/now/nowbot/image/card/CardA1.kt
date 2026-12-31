@@ -94,10 +94,10 @@ object CardA1 {
             topFont.textPath(topFont.cutStringTail(top1, topSize, nameMaxWidth), nameX, 53.672, topSize, leftAnchor, "#fff"),
             top2Font.textPath(Fonts.torus.cutStringTail(data.top2, 24.0, nameMaxWidth), nameX, 85.836, 24.0, leftAnchor, "#fff"),
             left1Font.textPath(left1Path, leftX, 165.836, left1Size, leftAnchor, "url(#$gradientId)"),
-            // 原 card_A1 位置参数错位：stroke 收到 2、stroke-width 为 0，保留实际可见输出
+            // 原 card_A1 把描边色传给阴影参数, 空字符串也不等于显式的 false.
             left1Font.textPath(
                 left1Path, leftX, 165.836, left1Size, leftAnchor,
-                data.left1Stroke, 1.0, data.left1Stroke.isNotEmpty(),
+                data.left1Stroke, 1.0, true,
                 Svg.number(data.left1StrokeWidth), 0.0,
             ),
             left2Font.textPath(left2Font.cutStringTail(data.left2, left2Size, leftMaxWidth), leftX, 191.836, left2Size, leftAnchor, "#fff"),

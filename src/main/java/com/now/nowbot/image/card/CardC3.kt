@@ -34,8 +34,8 @@ object CardC3 {
                 Fonts.torusBold.textPath("?", 108.0, 66.0, 36.0, "center baseline", "#fff"))
         val background = assets.resolveRef(data.background)?.let { Svg.image(0.0, 0.0, 900.0, 110.0, it, 0.2) }.orEmpty()
         val side = PanelDraw.rect(0.0, 0.0, 60.0, 110.0, 20.0, data.colorRrect)
-        val label1 = label(data.label1, 8.0, data.colorLabelRrect1, data.colorLabelText)
-        val label2 = label(data.label2, 82.0, data.colorLabelRrect2, data.colorLabelText)
+        val label1 = label(data.label1, 8.0, 23.877, data.colorLabelRrect1, data.colorLabelText)
+        val label2 = label(data.label2, 82.0, 97.877, data.colorLabelRrect2, data.colorLabelText)
 
         return """
             <defs>
@@ -56,11 +56,11 @@ object CardC3 {
         """.trimIndent()
     }
 
-    private fun label(value: String?, y: Double, color: String, textColor: String): String {
+    private fun label(value: String?, y: Double, baseline: Double, color: String, textColor: String): String {
         if (value.isNullOrBlank()) return ""
         val width = Fonts.torus.width(value, 18.0) + 16.0
         return PanelDraw.rect(30.0, y, width, 20.0, 10.0, color.ifEmpty { "none" }) +
-            Fonts.torusBold.textPath(value, 38.0, y + 15.877, 18.0, "left baseline", textColor)
+            Fonts.torusBold.textPath(value, 38.0, baseline, 18.0, "left baseline", textColor)
     }
 
     private fun text(data: CardC3Data): String {

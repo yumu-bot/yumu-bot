@@ -228,7 +228,13 @@ object PanelJSupport {
             assets.local(icon)?.let { append(Svg.image(0.0, 0.0, 50.0, 50.0, it)) }
             append("""<g fill="none" stroke="#fff550" stroke-miterlimit="10" stroke-width="4">
                 <circle cx="90" cy="51" r="14.5"/><circle cx="170" cy="51" r="14.5"/><circle cx="250" cy="51" r="14.5"/>
-                <path stroke-width="3" d="M83 50 L90 44 97 50 M83 57 L90 51 97 57 M163 51 H177 M243 44 L250 51 257 44 M243 51 L250 58 257 51"/>
+                <g stroke-width="3">
+                    <polyline points="83 50 90 44 97 50"/>
+                    <polyline points="83 57 90 51 97 57"/>
+                    <line x1="163" y1="51" x2="177" y2="51"/>
+                    <polyline points="243 44 250 51 257 44"/>
+                    <polyline points="243 51 250 58 257 51"/>
+                </g>
             </g>""")
             repeat(30) { i -> append(PanelDraw.rect(10.0 + i, 60.0 + i * 3, 30.0 - i, 2.0, 0.0, "#fff550")) }
             append(Fonts.torus.textPath(title, 60.0, 22.836, 24.0, "left baseline", "#fff"))

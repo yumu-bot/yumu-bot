@@ -257,11 +257,12 @@ object ApngReader {
 
     private fun writeChunk(out: ByteArrayOutputStream, type: String, data: ByteArray) {
         require(type.length == 4)
-        out.write(byteArrayOf(type[0].code.toByte(), type[1].code.toByte(), type[2].code.toByte(), type[3].code.toByte()))
+        val typeBytes = type.toByteArray(Charsets.US_ASCII)
         writeInt(out, data.size)
+        out.write(typeBytes)
         out.write(data)
         val crc = CRC32()
-        crc.update(type.toByteArray(Charsets.US_ASCII))
+        crc.update(typeBytes)
         crc.update(data)
         writeInt(out, crc.value.toInt())
     }

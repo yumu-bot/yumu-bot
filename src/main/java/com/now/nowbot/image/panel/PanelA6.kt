@@ -13,6 +13,7 @@ import com.now.nowbot.model.osu.OsuUser
 import java.nio.file.Path
 
 object PanelA6 {
+    const val DEFAULT_WIDTH = 1080
     private const val MARK_INDEX = "<g id=\"Index\">"
     private const val MARK_CARD_ALPHA = "<g id=\"CardAlpha\">"
     private const val MARK_CARD_A1 = "<g id=\"CardA1\">"
@@ -22,7 +23,7 @@ object PanelA6 {
         user: OsuUser?,
         markdown: String?,
         name: String = "",
-        width: Int = 1840,
+        width: Int = DEFAULT_WIDTH,
         height: Int = 600,
         lease: RenderResourceLease,
         markdownRenderer: MarkdownRenderer,

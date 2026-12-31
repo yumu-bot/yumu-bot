@@ -90,7 +90,7 @@ object PanelJ {
         val ppBonus = max(ppFixed - ppRawFixed, 0L)
         val header = PanelBatchSupport.panelName("BP Analysis v2 (!ymba)", "BA") +
             Fonts.torus.get2SizeTextPath(ppFixed.toString(), " PP ($ppRawFixed+$ppBonus)", 36.0, 24.0, 1860.0, 374.754, "right baseline", "#fff") +
-            Fonts.torus.textPath(GameModes.getGameMode(mode, 2), 1860.0, 401.836, 24.0, "right baseline", "#fff") +
+            Fonts.torus.textPath(GameModes.getGameMode(mode.shortName, 2), 1860.0, 401.836, 24.0, "right baseline", "#fff") +
             Fonts.torus.get2SizeTextPath(mapperCount.toString(), " mappers", 36.0, 24.0, 1500.0, 724.754, "right baseline", "#aaa") +
             fixedTitles()
         svg = Svg.setText(svg, header, MARK_INDEX)

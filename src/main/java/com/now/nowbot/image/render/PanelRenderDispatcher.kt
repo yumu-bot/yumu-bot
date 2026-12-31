@@ -187,7 +187,7 @@ class PanelRenderDispatcher(
                 val user = optionalTyped<OsuUser>(body, "user", key)
                 val markdown = optionalString(body, "markdown", key)
                 val pageName = optionalString(body, "name", key).orEmpty()
-                val width = optionalInt(body, "width", key) ?: 1840
+                val width = optionalInt(body, "width", key) ?: PanelA6.DEFAULT_WIDTH
                 val height = optionalInt(body, "height", key) ?: 600
                 renderWith(policy.advancedFormat) { assets ->
                     PanelA6.toSvg(user, markdown, pageName, width, height, context.lease, markdownRenderer, assets)

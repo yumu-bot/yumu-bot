@@ -56,8 +56,10 @@ internal object PanelChart {
                 while (window.renderReady !== true) await new Promise(requestAnimationFrame);
             })();
         </script>"""
+        val bodyEnd = template.lastIndexOf("</body>")
+        check(bodyEnd >= 0) { "Chart 模板缺少 body 结束标签" }
         return renderer.render(
-            template.replace("</body>", "$bootstrap</body>"),
+            template.replaceRange(bodyEnd, bodyEnd, bootstrap),
             ScreenshotOptions(width = 956, height = 720, format = ScreenshotType.PNG, viewportFit = ViewportFit.BODY_HEIGHT),
         )
     }

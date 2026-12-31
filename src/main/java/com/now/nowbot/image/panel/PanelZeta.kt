@@ -25,17 +25,21 @@ object PanelZeta {
         user: OsuUser,
         lease: RenderResourceLease,
         remote: RemoteImageSource? = null,
-    ): String {
+    ): String = withImages(user, lease, remote) { avatar, banner, bytes ->
+        toSvg(user.username, avatar, banner, ColorWasm.topHex(bytes))
+    }
+
+    private fun <T> withImages(
+        user: OsuUser,
+        lease: RenderResourceLease,
+        remote: RemoteImageSource?,
+        block: (String, String, ByteArray) -> T,
+    ): T {
         val assets = assets(lease, remote)
         val avatar = assets.avatar(user.avatarUrl)
             ?: throw IllegalStateException("缺少 Zeta 头像素材")
         val bannerData = bannerBytes(user, assets, remote)
-        return toSvg(
-            name = user.username,
-            avatarUrl = avatar,
-            bannerUrl = lease.registerImage(bannerData).url,
-            color = ColorWasm.topHex(bannerData, 5),
-        )
+        return block(avatar, lease.registerImage(bannerData).url, bannerData)
     }
 
     fun toSvg(
@@ -58,24 +62,27 @@ object PanelZeta {
         remote: RemoteImageSource?,
         htmlRenderer: HtmlRenderer,
         policy: RenderOutputPolicy,
-    ): ByteArray {
+    ): ByteArray = withImages(user, lease, remote) { avatar, banner, bytes ->
         val outputFormat = policy.defaultFormat
-        val svg = toSvg(user, lease, remote)
         val font = lease.register(fontBytes(), "font/ttf").url
         val style = "<style>@font-face{font-family:'$FONT_FAMILY';src:url('${Svg.escape(font)}') format('truetype');" +
             "font-weight:800;font-style:normal;}</style>"
-        return htmlRenderer.render(
-            SvgDocument.toHtml(Svg.setText(svg, style, "<defs>"), whiteBackground = outputFormat == ScreenshotType.JPEG),
-            ScreenshotOptions(
-                width = WIDTH,
-                height = HEIGHT,
-                format = outputFormat,
-                jpegQuality = policy.qualityFor(outputFormat),
-                allowedResourceUrls = lease.resourceUrls(),
-                resourceLease = lease,
-                timeoutMillis = policy.svgScreenshotTimeoutMillis,
-            ),
-        )
+        ColorWasm.withBrowserColor(bytes) { color, script ->
+            val svg = toSvg(user.username, avatar, banner, color)
+            val worker = if (script.isEmpty()) "" else """<script data-banner="${Svg.escape(banner)}">$script</script>"""
+            htmlRenderer.render(
+                SvgDocument.toHtml(Svg.setText(svg, style, "<defs>") + worker, whiteBackground = outputFormat == ScreenshotType.JPEG),
+                ScreenshotOptions(
+                    width = WIDTH,
+                    height = HEIGHT,
+                    format = outputFormat,
+                    jpegQuality = policy.qualityFor(outputFormat),
+                    allowedResourceUrls = lease.resourceUrls(),
+                    resourceLease = lease,
+                    timeoutMillis = policy.svgScreenshotTimeoutMillis,
+                ),
+            )
+        }
     }
 
     private fun assets(lease: RenderResourceLease, remote: RemoteImageSource?): ImageAssets =

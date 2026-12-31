@@ -1066,7 +1066,8 @@ font-size 原来是 16
 
 
 * {
-    font-family: Torus, alibaba, "Apple Color Emoji", sans-serif, serif, "Segoe UI Emoji", "Noto Color Emoji"
+    /* 旧版未挂载 /font, 正文实际使用系统回退字体. */
+    font-family: "Apple Color Emoji", sans-serif, serif, "Segoe UI Emoji", "Noto Color Emoji"
 }
 
 body {

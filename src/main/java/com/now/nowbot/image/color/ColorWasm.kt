@@ -7,24 +7,25 @@ import com.dylibso.chicory.runtime.Instance
 import com.dylibso.chicory.runtime.WasmFunctionHandle
 import com.dylibso.chicory.wasm.Parser
 import com.dylibso.chicory.wasm.WasmModule
+import com.dylibso.chicory.wasm.WasmWriter
 import com.dylibso.chicory.wasm.types.FunctionType
 import com.dylibso.chicory.wasm.types.MemoryLimits
+import com.dylibso.chicory.wasm.types.RawSection
+import com.dylibso.chicory.wasm.types.SectionId
 import com.dylibso.chicory.wasm.types.ValType
 import com.dylibso.chicory.wasm.types.Value
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Runs the original img-color wasm module in Chicory. The module is unchanged; only the
- * wasm-bindgen host shim (three imports and the Rgb pointer/externref table) is adapted.
- */
 object ColorWasm {
     private const val MODULE_PATH = "/wasm/img-color.wasm"
     private const val MODULE_SHA256 = "c2019bba2fec844be621c3ba3f813ddc056518d7faf222a699ed7f653b4584a4"
@@ -70,18 +71,51 @@ object ColorWasm {
 
     private val permits = Semaphore(MAX_INSTANCES)
     private val pool = ArrayBlockingQueue<InstanceEntry>(MAX_INSTANCES)
-    private val module: WasmModule by lazy { loadModule() }
+    private val module: WasmModule by lazy { Parser.parse(ByteArrayInputStream(moduleBytes())) }
 
-    fun topHex(imageBytes: ByteArray, count: Int = 5): String {
+    private fun cacheKey(imageBytes: ByteArray, count: Int): String {
         require(count in 1..16) { "颜色数量必须在 1..16" }
         require(imageBytes.isNotEmpty()) { "图片数据为空" }
         require(imageBytes.size <= MAX_INPUT_BYTES) { "图片数据超过 ${MAX_INPUT_BYTES} 字节" }
+        return "$count:${sha256(imageBytes)}"
+    }
 
-        val key = "$count:${sha256(imageBytes)}"
+    fun topHex(imageBytes: ByteArray, count: Int = 5): String {
+        val key = cacheKey(imageBytes, count)
         cache.getIfPresent(key)?.let { return it }
         val hex = withInstance { entry -> extract(entry, imageBytes, count) }
         cache.put(key, hex)
         return hex
+    }
+
+    internal fun <T> withBrowserColor(imageBytes: ByteArray, render: (String, String) -> T): T {
+        cache.getIfPresent(cacheKey(imageBytes, 5))?.let { return render(it, "") }
+        permits.acquire()
+        return try {
+            render("var(--banner-color)", browserScript)
+        } finally {
+            permits.release()
+        }
+    }
+
+    private val browserScript by lazy {
+        // 原模块只声明初始页数. 浏览器没有 withMemoryLimits, 需为同一内存段补齐上限.
+        val writer = WasmWriter()
+        Parser.parseWithoutDecoding(moduleBytes()) { section ->
+            val raw = section as RawSection
+            if (raw.sectionId() == SectionId.MEMORY) {
+                check(raw.contents().contentEquals(byteArrayOf(1, 0, 21)))
+                val memory = ByteArrayOutputStream()
+                memory.write(byteArrayOf(1, 1, 21))
+                WasmWriter.writeVarUInt32(memory, MAX_MEMORY_PAGES)
+                writer.writeSection(SectionId.MEMORY, memory.toByteArray())
+            } else {
+                writer.writeSection(raw)
+            }
+        }
+        val script = checkNotNull(javaClass.getResource("/wasm/img-color.js")).readText()
+        script.replace("__TIMEOUT_MS__", TIMEOUT_MILLIS.toString())
+            .replace("__WASM_BASE64__", Base64.getEncoder().encodeToString(writer.bytes()))
     }
 
     private fun extract(entry: InstanceEntry, imageBytes: ByteArray, count: Int): String {
@@ -212,12 +246,12 @@ object ColorWasm {
         return InstanceEntry(instance, budget)
     }
 
-    private fun loadModule(): WasmModule {
+    private fun moduleBytes(): ByteArray {
         val bytes = ColorWasm::class.java.getResourceAsStream(MODULE_PATH)?.use { it.readBytes() }
             ?: throw IllegalStateException("找不到颜色模块: $MODULE_PATH")
         val actual = sha256(bytes)
         check(actual == MODULE_SHA256) { "颜色模块 hash 不匹配: $actual" }
-        return Parser.parse(ByteArrayInputStream(bytes))
+        return bytes
     }
 
     private fun sha256(bytes: ByteArray): String {

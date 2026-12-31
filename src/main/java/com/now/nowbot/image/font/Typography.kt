@@ -288,8 +288,12 @@ object Typography {
         val iterator = path.getPathIterator(null)
         val coordinates = DoubleArray(6)
         while (!iterator.isDone) {
-            when (iterator.currentSegment(coordinates)) {
+            val segment = iterator.currentSegment(coordinates)
+            iterator.next()
+            when (segment) {
                 PathIterator.SEG_MOVETO -> {
+                    // FontBox 在 CFF 字形闭合后可能额外移笔, 空轮廓也会影响 Chrome 的抗锯齿.
+                    if (iterator.isDone) break
                     builder.append('M')
                     appendPoint(builder, x + coordinates[0] * scale, baseline - coordinates[1] * scale)
                 }
@@ -316,7 +320,6 @@ object Typography {
                 }
                 PathIterator.SEG_CLOSE -> builder.append('Z')
             }
-            iterator.next()
         }
     }
 
