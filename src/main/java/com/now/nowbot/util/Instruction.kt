@@ -1114,7 +1114,10 @@ enum class Instruction(val pattern: Pattern) {
         appendRange()
     }),
 
-    ANNUAL_SUMMARY(Pattern.compile("^!结总度年(?=\\s|:|$)(?<${FLAG_DATA}>.*)$")),
+    ANNUAL_SUMMARY(CommandPatternBuilder.create {
+        appendCommandsIgnoreAll("year\\s*summary", "summary", "year", "z", "年度总结")
+        appendCaptureGroup(FLAG_DATA, PATTERN_ANYTHING, ANY)
+    }),
 
     PLAYER_CHART_VS(CommandPatternBuilder.create {
         appendCommands("chartvs(?=\\s|:|$)")

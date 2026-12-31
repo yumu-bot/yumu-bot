@@ -83,6 +83,24 @@ data class YearBotTotals(
     val maxNightCalls: Int = 0,
     /** 所有玩家中, 单个玩家单个群聊/单聊 (会话) 调用次数的最高值. */
     val maxSessionCalls: Int = 0,
+    /** 所有玩家中, 单个玩家全年调用次数的最高值. */
+    val maxUserCalls: Int = 0,
+    /** 所有玩家中, 单个玩家活跃天数的最高值. */
+    val maxActiveDays: Int = 0,
+    /** 所有玩家中, 单个玩家最长连续使用天数的最高值. */
+    val maxStreakDays: Int = 0,
+    /** 所有玩家中, 单个玩家使用功能种数的最高值. */
+    val maxServices: Int = 0,
+    /** 所有玩家中, 单个玩家只使用过一次的功能种数的最高值. */
+    val maxOneTimeServices: Int = 0,
+    /** 所有玩家中, 单个玩家使用群聊/单聊个数的最高值. */
+    val maxSessions: Int = 0,
+    /** 所有玩家中, 单个玩家最长停用间隔天数的最高值. */
+    val maxGapDays: Int = 0,
+    /** 所有玩家中, 单个玩家单小时调用次数的最高值. */
+    val maxPeakHourCalls: Int = 0,
+    /** 所有玩家中, 单个玩家单月调用次数的最高值. */
+    val maxMonthlyCalls: Int = 0,
     val monthlyCounts: List<Int> = emptyList(),
     val hourlyCounts: List<Int> = emptyList(),
     val topServices: List<YearBotServiceUsage> = emptyList(),
@@ -93,6 +111,7 @@ enum class YearBotStoryType(val title: String, val category: YearStoryCategory) 
     MOST_USED_SERVICE("最常用的 Bot 功能", YearStoryCategory.PERSISTENCE),
     BUSIEST_BOT_DAY("最活跃的 Bot 使用日", YearStoryCategory.RECORD),
     BOT_STREAK("连续使用 Bot 最长天数", YearStoryCategory.PERSISTENCE),
+    BOT_ACTIVE_DAYS("使用天数", YearStoryCategory.PERSISTENCE),
     BOT_PEAK_HOUR("最常用的使用时段", YearStoryCategory.TIME),
     BOT_NIGHT_OWL("深夜还在使用 Bot", YearStoryCategory.TIME),
     BOT_SERVICE_EXPLORER("使用过的 Bot 功能数", YearStoryCategory.BREAKTHROUGH),

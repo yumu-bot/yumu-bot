@@ -28,6 +28,15 @@ data class YearBotRecords(
     val maxDailyCalls: Int = 0,
     val maxNightCalls: Int = 0,
     val maxSessionCalls: Int = 0,
+    val maxUserCalls: Int = 0,
+    val maxActiveDays: Int = 0,
+    val maxStreakDays: Int = 0,
+    val maxServices: Int = 0,
+    val maxOneTimeServices: Int = 0,
+    val maxSessions: Int = 0,
+    val maxGapDays: Int = 0,
+    val maxPeakHourCalls: Int = 0,
+    val maxMonthlyCalls: Int = 0,
 )
 
 /**
@@ -126,11 +135,48 @@ object YearBotStatistics {
             .filter { it.groupID != -1L }
             .groupBy { it.userID to it.groupID }
             .values.maxOfOrNull { it.size } ?: 0
+        var maxUserCalls = 0
+        var maxActiveDays = 0
+        var maxStreakDays = 0
+        var maxServices = 0
+        var maxOneTimeServices = 0
+        var maxSessions = 0
+        var maxGapDays = 0
+        var maxPeakHourCalls = 0
+        var maxMonthlyCalls = 0
+        annual.groupBy { it.userID }.values.forEach { userCalls ->
+            maxUserCalls = max(maxUserCalls, userCalls.size)
+
+            val dayGroups = userCalls.groupBy { it.time.atZone(ZONE).toLocalDate() }
+            maxActiveDays = max(maxActiveDays, dayGroups.size)
+            val days = dayGroups.keys.sorted()
+            maxStreakDays = max(maxStreakDays, longestStreak(days).days)
+            maxGapDays = max(maxGapDays, longestGap(days, dayGroups)?.days?.toInt() ?: 0)
+
+            val services = userCalls.groupBy { it.name }
+            maxServices = max(maxServices, services.size)
+            maxOneTimeServices = max(maxOneTimeServices, services.values.count { it.size == 1 })
+            maxSessions = max(maxSessions, userCalls.filter { it.groupID != -1L }
+                .map { it.groupID }.distinct().size)
+            maxPeakHourCalls = max(maxPeakHourCalls,
+                userCalls.groupBy { it.time.atZone(ZONE).hour }.values.maxOf { it.size })
+            maxMonthlyCalls = max(maxMonthlyCalls,
+                userCalls.groupBy { it.time.atZone(ZONE).monthValue }.values.maxOf { it.size })
+        }
         return YearBotRecords(
             maxServiceCalls = maxServiceCalls,
             maxDailyCalls = maxDailyCalls,
             maxNightCalls = maxNightCalls,
             maxSessionCalls = maxSessionCalls,
+            maxUserCalls = maxUserCalls,
+            maxActiveDays = maxActiveDays,
+            maxStreakDays = maxStreakDays,
+            maxServices = maxServices,
+            maxOneTimeServices = maxOneTimeServices,
+            maxSessions = maxSessions,
+            maxGapDays = maxGapDays,
+            maxPeakHourCalls = maxPeakHourCalls,
+            maxMonthlyCalls = maxMonthlyCalls,
         )
     }
 
@@ -253,6 +299,13 @@ object YearBotStatistics {
                 50 + strength(streak.days.toDouble(), 30.0) * 30,
             )
         }
+        add(
+            YearBotStoryType.BOT_ACTIVE_DAYS,
+            calls,
+            mapOf("days" to dayGroups.size.toDouble()),
+            "全年使用：${dayGroups.size} 天。",
+            40 + strength(dayGroups.size.toDouble(), 200.0) * 40,
+        )
 
         val peakHour = hourlyCounts.indices.maxByOrNull { hourlyCounts[it] } ?: 0
         if (hourlyCounts[peakHour] > 0) {
@@ -351,7 +404,7 @@ object YearBotStatistics {
         }
 
         val ordered = candidates
-            .filter { it.quality >= 40 }
+            .filter { it.quality >= 40 && it.type != YearBotStoryType.BOT_ACTIVE_DAYS }
             .sortedWith(compareByDescending<YearBotStory> { it.quality }.thenBy { it.type.ordinal })
         val selected = mutableListOf<YearBotStory>()
         // 最常用功能和最活跃的一天是 Bot 使用统计的核心, 优先保留.
@@ -365,6 +418,13 @@ object YearBotStatistics {
             } ?: break
             remaining.remove(chosen)
             selected += chosen
+        }
+        // 使用天数固定放在连续使用天数下方.
+        candidates.firstOrNull { it.type == YearBotStoryType.BOT_ACTIVE_DAYS }?.let { activeDays ->
+            if (selected.none { it.type == YearBotStoryType.BOT_ACTIVE_DAYS }) selected += activeDays
+            selected.remove(activeDays)
+            val streakIndex = selected.indexOfFirst { it.type == YearBotStoryType.BOT_STREAK }
+            if (streakIndex >= 0) selected.add(streakIndex + 1, activeDays) else selected.add(activeDays)
         }
         return selected
     }

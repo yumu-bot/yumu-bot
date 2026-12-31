@@ -62,6 +62,15 @@ class YearBotTotalsService(
             maxDailyCalls = records.maxDailyCalls,
             maxNightCalls = records.maxNightCalls,
             maxSessionCalls = records.maxSessionCalls,
+            maxUserCalls = records.maxUserCalls,
+            maxActiveDays = records.maxActiveDays,
+            maxStreakDays = records.maxStreakDays,
+            maxServices = records.maxServices,
+            maxOneTimeServices = records.maxOneTimeServices,
+            maxSessions = records.maxSessions,
+            maxGapDays = records.maxGapDays,
+            maxPeakHourCalls = records.maxPeakHourCalls,
+            maxMonthlyCalls = records.maxMonthlyCalls,
             monthlyCounts = usage.monthlyCounts,
             hourlyCounts = usage.hourlyCounts,
             topServices = usage.topServices,
@@ -69,7 +78,7 @@ class YearBotTotalsService(
     }
 
     companion object {
-        private const val TOTALS = "year_bot_totals"
+        private const val TOTALS = "year_bot_totals_v2"
         private val ZONE = ZoneId.of("Asia/Shanghai")
         private val log = LoggerFactory.getLogger(YearBotTotalsService::class.java)
     }
