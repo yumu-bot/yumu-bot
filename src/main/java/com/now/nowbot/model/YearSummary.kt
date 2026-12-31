@@ -53,7 +53,6 @@ data class YearBotUsage(
     val monthlyCounts: List<Int> = emptyList(),
     val hourlyCounts: List<Int> = emptyList(),
     val topServices: List<YearBotServiceUsage> = emptyList(),
-    val notes: List<String> = emptyList(),
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -108,17 +107,17 @@ data class YearBotTotals(
 )
 
 enum class YearBotStoryType(val title: String, val category: YearStoryCategory) {
-    BOT_USAGE("Bot 使用概况", YearStoryCategory.PERSISTENCE),
-    MOST_USED_SERVICE("最常用的 Bot 功能", YearStoryCategory.PERSISTENCE),
-    BUSIEST_BOT_DAY("最活跃的 Bot 使用日", YearStoryCategory.RECORD),
-    BOT_STREAK("连续使用 Bot 最长天数", YearStoryCategory.PERSISTENCE),
-    BOT_ACTIVE_DAYS("使用天数", YearStoryCategory.PERSISTENCE),
-    BOT_PEAK_HOUR("最常用的使用时段", YearStoryCategory.TIME),
-    BOT_NIGHT_OWL("深夜还在使用 Bot", YearStoryCategory.TIME),
-    BOT_SERVICE_EXPLORER("使用过的 Bot 功能数", YearStoryCategory.BREAKTHROUGH),
-    BOT_SESSION_COMPANION("最常使用的会话", YearStoryCategory.PERSISTENCE),
+    BOT_USAGE("机器人调用概况", YearStoryCategory.PERSISTENCE),
+    MOST_USED_SERVICE("最常调用的功能", YearStoryCategory.PERSISTENCE),
+    BUSIEST_BOT_DAY("最活跃的调用日", YearStoryCategory.RECORD),
+    BOT_STREAK("连续调用最长天数", YearStoryCategory.PERSISTENCE),
+    BOT_ACTIVE_DAYS("总调用天数", YearStoryCategory.PERSISTENCE),
+    BOT_PEAK_HOUR("最常用的时段", YearStoryCategory.TIME),
+    BOT_NIGHT_OWL("最晚用的时刻", YearStoryCategory.TIME),
+    BOT_SERVICE_EXPLORER("调用过的功能数", YearStoryCategory.BREAKTHROUGH),
+    BOT_SESSION_COMPANION("最常调用的单聊或群聊", YearStoryCategory.PERSISTENCE),
     BOT_RETURN_AFTER_GAP("长时间停用后的回归", YearStoryCategory.PERSISTENCE),
-    BOT_MONTHLY_CHAMPION("最活跃的 Bot 使用月份", YearStoryCategory.RECORD),
+    BOT_MONTHLY_CHAMPION("最活跃的调用月份", YearStoryCategory.RECORD),
 }
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -132,7 +131,6 @@ data class YearBotStory(
     val firstCallAt: Instant? = null,
     @get:JsonFormat(shape = JsonFormat.Shape.STRING)
     val lastCallAt: Instant? = null,
-    val notes: List<String> = emptyList(),
 ) {
     val title: String get() = type.title
     val category: YearStoryCategory get() = type.category
@@ -161,7 +159,6 @@ data class YearModeSummary(
     val comment: String,
     val activity: YearActivity,
     val selectedStories: List<YearStory>,
-    val notes: List<String>,
     val daily: List<YearDailyStats> = emptyList(),
 )
 
@@ -222,21 +219,21 @@ enum class YearStoryType(val title: String, val category: YearStoryCategory) {
     MOST_PLAYED("游玩次数最多", YearStoryCategory.PERSISTENCE),
     MOST_RETRIES("连续重试最多", YearStoryCategory.PERSISTENCE),
     LATEST_PLAY("最晚游玩时间", YearStoryCategory.TIME),
-    MOST_REGRETFUL("高 PP 少 Miss 成绩", YearStoryCategory.REGRET),
+    MOST_REGRETFUL("高表现分低失误成绩", YearStoryCategory.REGRET),
     CLOCK_OUT("结束前刷新纪录", YearStoryCategory.BREAKTHROUGH),
-    IMMEDIATE_RETRY("少 Miss 后重试", YearStoryCategory.PERSISTENCE),
+    IMMEDIATE_RETRY("立刻重试", YearStoryCategory.PERSISTENCE),
     COMEBACK("连续游玩提升", YearStoryCategory.BREAKTHROUGH),
-    LAST_TRY_BEST("最后一次准确率最高", YearStoryCategory.PERSISTENCE),
-    REVENGE("间隔后首次通过", YearStoryCategory.BREAKTHROUGH),
-    FORMER_LIMIT("间隔后准确率提升", YearStoryCategory.BREAKTHROUGH),
-    PP_STREAK("连续刷新 PP 纪录", YearStoryCategory.BREAKTHROUGH),
-    FINAL_STEP("达标前尝试次数", YearStoryCategory.PERSISTENCE),
-    BARELY_CROSSED("首次达到 PP 档位", YearStoryCategory.RECORD),
+    LAST_TRY_BEST("收官成绩", YearStoryCategory.PERSISTENCE),
+    REVENGE("攻克困难谱面", YearStoryCategory.BREAKTHROUGH),
+    FORMER_LIMIT("准确率提升", YearStoryCategory.BREAKTHROUGH),
+    PP_STREAK("连续刷新表现分纪录", YearStoryCategory.BREAKTHROUGH),
+    FINAL_STEP("达标前尝试", YearStoryCategory.PERSISTENCE),
+    BARELY_CROSSED("首次达到表现分要求", YearStoryCategory.RECORD),
     TWO_SELVES("单日准确率提升", YearStoryCategory.BREAKTHROUGH),
-    UNBROKEN_RECORD("未刷新的 PP 纪录", YearStoryCategory.REGRET),
-    SHORTEST_RECORD("刷新纪录最短间隔", YearStoryCategory.RECORD),
-    INVISIBLE_PROGRESS("准确率提升与 Miss 减少", YearStoryCategory.BREAKTHROUGH),
-    REPEATED_MISS("相同 Miss 次数", YearStoryCategory.REGRET),
+    UNBROKEN_RECORD("难以撼动的表现分纪录", YearStoryCategory.REGRET),
+    SHORTEST_RECORD("刷新记录的西部快枪手", YearStoryCategory.RECORD),
+    INVISIBLE_PROGRESS("稳步提升的底力", YearStoryCategory.BREAKTHROUGH),
+    REPEATED_MISS("不同成绩也有相同的失误个数", YearStoryCategory.REGRET),
 }
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -254,7 +251,6 @@ data class YearStory(
     val description: String,
     val quality: Double,
     val sessionKey: Long? = null,
-    val notes: List<String> = emptyList(),
     val metricUnit: String? = null,
 ) {
     val title: String get() = type.title
@@ -269,7 +265,7 @@ data class YearStory(
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class YearBestScores(
     val title: String = "今年新增最佳成绩",
-    val description: String = "目标年内取得、目前仍在个人最佳中的成绩，按 PP 降序取前 20 条。",
+    val description: String = "年内取得，仍在个人最佳榜单上的成绩，按表现分降序取前 20 条。",
     val count: Int = 0,
     val metricUnit: String? = null,
     val scores: List<LazerScore> = emptyList(),

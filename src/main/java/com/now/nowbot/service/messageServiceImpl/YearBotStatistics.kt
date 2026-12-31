@@ -96,11 +96,6 @@ object YearBotStatistics {
             monthlyCounts = monthlyCounts.toList(),
             hourlyCounts = hourlyCounts.toList(),
             topServices = topServices.take(5),
-            notes = listOf(
-                "Bot 使用数据来自 service_call_stat 新表，仅统计有回复的 Bot 功能调用。",
-                "使用次数按调用者账号统计，不包含被其他玩家查询时的记录。",
-                "时间段与活跃日按北京时间统计，响应耗时为 handleMessage 的处理耗时。",
-            ),
         )
 
         val botStories = stories(
@@ -198,7 +193,7 @@ object YearBotStatistics {
         val lines = mutableListOf<String>()
         val overview = mutableListOf<String>()
         if (YearBotStoryType.BOT_ACTIVE_DAYS !in selectedTypes) {
-            overview += "${count(usage.activeDays)} 个活跃日"
+            overview += "${count(usage.activeDays)} 天活跃"
         }
         if (YearBotStoryType.BOT_STREAK !in selectedTypes) {
             overview += "最长连续 ${count(usage.longestStreakDays)} 天"
@@ -208,20 +203,20 @@ object YearBotStatistics {
             overview += "${count(usage.distinctServices)} 种功能"
         }
         if (YearBotStoryType.BOT_SESSION_COMPANION !in selectedTypes) {
-            overview += "${count(usage.distinctSessions)} 个会话"
+            overview += "${count(usage.distinctSessions)} 个单聊或群聊"
         }
         lines += overview.joinToString("，") + "。"
 
         usage.busiestDay?.takeIf { YearBotStoryType.BUSIEST_BOT_DAY !in selectedTypes }?.let { day ->
-            lines += "最活跃日：$day（${count(usage.busiestDayCount)} 次）。"
+            lines += "最多调用日期：$day（${count(usage.busiestDayCount)} 次）。"
         }
         if (YearBotStoryType.BOT_STREAK !in selectedTypes &&
             usage.streakStart != null && usage.streakEnd != null
         ) {
-            lines += "最长连续：${usage.streakStart} 至 ${usage.streakEnd}。"
+            lines += "最长连续调用：${usage.streakStart} 至 ${usage.streakEnd}。"
         }
         if (YearBotStoryType.MOST_USED_SERVICE !in selectedTypes && usage.topServices.isNotEmpty()) {
-            lines += "Top 功能：" + usage.topServices.take(5)
+            lines += "常用功能：" + usage.topServices.take(5)
                 .joinToString("，") { "${it.name} ${count(it.count)} 次" } + "。"
         }
         if (YearBotStoryType.BOT_PEAK_HOUR !in selectedTypes) {
@@ -240,7 +235,6 @@ object YearBotStatistics {
             quality = 100.0,
             firstCallAt = firstCallAt,
             lastCallAt = lastCallAt,
-            notes = usage.notes,
         )
     }
 
@@ -264,7 +258,6 @@ object YearBotStatistics {
             metrics: Map<String, Double>,
             description: String,
             quality: Double,
-            notes: List<String> = emptyList(),
         ) {
             if (evidence.isEmpty()) return
             val ordered = evidence.sortedBy { it.time }
@@ -275,7 +268,6 @@ object YearBotStatistics {
                 quality = quality.coerceIn(0.0, 100.0),
                 firstCallAt = ordered.first().time,
                 lastCallAt = ordered.last().time,
-                notes = notes,
             )
         }
 
@@ -286,9 +278,9 @@ object YearBotStatistics {
                 YearBotStoryType.MOST_USED_SERVICE,
                 serviceGroups.getValue(topService.name),
                 mapOf("calls" to topService.count.toDouble(), "share" to share),
-                "今年最常把 Bot 当成固定工具，仅 ${topService.name} 就叫了 ${count(topService.count)} 次（占全年 ${
+                "最爱用的服务是 ${topService.name}，调用了 ${count(topService.count)} 次，占全年总调用数的 ${
                     number(share * 100)
-                }%）。",
+                }%。",
                 45 + strength(topService.count.toDouble(), 100.0) * 30 + share * 15,
             )
         }
@@ -300,7 +292,7 @@ object YearBotStatistics {
             YearBotStoryType.BUSIEST_BOT_DAY,
             busiestDay.value,
             mapOf("calls" to busiestDay.value.size.toDouble()),
-            "把 Bot 叫得最勤的一天是 ${busiestDay.key.format(DATE_FORMAT)}，单日拉满 ${
+            "最经常调用机器人的日期是 ${busiestDay.key.format(DATE_FORMAT)}，一天内调用了 ${
                 count(busiestDay.value.size)
             } 次。",
             45 + strength(busiestDay.value.size.toDouble(), 20.0) * 30,
@@ -316,7 +308,7 @@ object YearBotStatistics {
                 mapOf("days" to streak.days.toDouble()),
                 "从 ${streak.start.format(DATE_FORMAT)} 到 ${
                     streak.end.format(DATE_FORMAT)
-                } 没断过，几乎每天都在找它。",
+                } 持续使用机器人。它已经成为了你的伴侣。",
                 50 + strength(streak.days.toDouble(), 30.0) * 30,
             )
         }
@@ -324,7 +316,7 @@ object YearBotStatistics {
             YearBotStoryType.BOT_ACTIVE_DAYS,
             calls,
             mapOf("days" to dayGroups.size.toDouble()),
-            "全年一共 ${count(dayGroups.size)} 天有它的陪伴，断断续续也算常客。",
+            "这一年里，你有 ${count(dayGroups.size)} 天使用过机器人。断断续续，也算常来。",
             40 + strength(dayGroups.size.toDouble(), 200.0) * 40,
         )
 
@@ -336,7 +328,7 @@ object YearBotStatistics {
                 YearBotStoryType.BOT_PEAK_HOUR,
                 peakCalls,
                 mapOf("hour" to peakHour.toDouble(), "calls" to peakCalls.size.toDouble(), "share" to share),
-                "最容易在 $peakHour 点前后想起它，单这一档就贡献了 ${count(peakCalls.size)} 次。",
+                "在 $peakHour 点前后，调用机器人的次数最多。这个小时内就调用了 ${count(peakCalls.size)} 次。",
                 40 + strength(peakCalls.size.toDouble(), 30.0) * 25 + strength(share, 0.3) * 15,
             )
         }
@@ -354,7 +346,7 @@ object YearBotStatistics {
                 YearBotStoryType.BOT_NIGHT_OWL,
                 nightCalls,
                 mapOf("calls" to nightCalls.size.toDouble(), "share" to share),
-                "最晚一次在 ${
+                "最晚调用在 ${
                     latestNight?.time?.atZone(ZONE)?.format(TIME_FORMAT) ?: "--:--"
                 }。",
                 45 + strength(nightCalls.size.toDouble(), 30.0) * 25 + strength(share, 0.3) * 20,
@@ -370,7 +362,7 @@ object YearBotStatistics {
                     "services" to serviceGroups.size.toDouble(),
                     "oneTimeServices" to oneTimers.toDouble(),
                 ),
-                "爱尝鲜，翻过 ${count(serviceGroups.size)} 种功能，其中 ${count(oneTimers)} 种只点开过一次。",
+                "你使用过机器人的 ${count(serviceGroups.size)} 种功能，其中 ${count(oneTimers)} 种功能今年只调用过一次。",
                 40 + strength(serviceGroups.size.toDouble(), 20.0) * 30 +
                         (oneTimers.toDouble() / serviceGroups.size) * 15,
             )
@@ -385,7 +377,7 @@ object YearBotStatistics {
                     "sessions" to sessionGroups.size.toDouble(),
                     "callsInTopSession" to topSession.value.size.toDouble(),
                 ),
-                "在 ${count(sessionGroups.size)} 个会话里出没，最熟的那个群/频道里叫了 ${
+                "你在不同的 ${count(sessionGroups.size)} 个单聊或者群聊里调用过机器人。最经常调用的单聊或群聊中，你调用了 ${
                     count(topSession.value.size)
                 } 次。",
                 40 + strength(sessionGroups.size.toDouble(), 5.0) * 20 +
@@ -398,9 +390,9 @@ object YearBotStatistics {
                 YearBotStoryType.BOT_RETURN_AFTER_GAP,
                 listOf(gap.previous, gap.current),
                 mapOf("gapDays" to gap.days.toDouble()),
-                "在 ${gap.previous.time.atZone(ZONE).format(DATE_FORMAT)} 之后消失了 ${
+                "从 ${gap.previous.time.atZone(ZONE).format(DATE_FORMAT)} 之后，连续 ${
                     gap.days
-                } 天，直到 ${gap.current.time.atZone(ZONE).format(DATE_FORMAT)} 才又把它叫醒。",
+                } 天没有调用机器人。直到 ${gap.current.time.atZone(ZONE).format(DATE_FORMAT)} 这天，才重新拾起它。",
                 50 + strength(gap.days.toDouble(), 60.0) * 30,
             )
         }
@@ -413,7 +405,7 @@ object YearBotStatistics {
                 YearBotStoryType.BOT_MONTHLY_CHAMPION,
                 monthCalls,
                 mapOf("month" to peakMonth.toDouble(), "calls" to monthCalls.size.toDouble(), "share" to share),
-                "$peakMonth 月存在感最高，单月叫了 ${count(monthCalls.size)} 次，是今年最上头的一阵。",
+                "你在 $peakMonth 月的调用最多，总计 ${count(monthCalls.size)} 次，有问必答的感觉真奇妙。",
                 40 + strength(monthCalls.size.toDouble(), 100.0) * 25 + share * 15,
             )
         }
