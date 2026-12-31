@@ -227,7 +227,7 @@ enum class YearStoryType(val title: String, val category: YearStoryCategory) {
     REVENGE("攻克困难谱面", YearStoryCategory.BREAKTHROUGH),
     FORMER_LIMIT("准确率提升", YearStoryCategory.BREAKTHROUGH),
     PP_STREAK("连续刷新表现分纪录", YearStoryCategory.BREAKTHROUGH),
-    FINAL_STEP("达标前尝试", YearStoryCategory.PERSISTENCE),
+    FINAL_STEP("再创辉煌", YearStoryCategory.PERSISTENCE),
     BARELY_CROSSED("首次达到表现分要求", YearStoryCategory.RECORD),
     TWO_SELVES("单日准确率提升", YearStoryCategory.BREAKTHROUGH),
     UNBROKEN_RECORD("难以撼动的表现分纪录", YearStoryCategory.REGRET),
@@ -265,7 +265,7 @@ data class YearStory(
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class YearBestScores(
     val title: String = "今年新增最佳成绩",
-    val description: String = "年内取得，仍在个人最佳榜单上的成绩，按表现分降序取前 20 条。",
+    val description: String = "一年内获得的最佳成绩。此处只展示前 20 个。",
     val count: Int = 0,
     val metricUnit: String? = null,
     val scores: List<LazerScore> = emptyList(),

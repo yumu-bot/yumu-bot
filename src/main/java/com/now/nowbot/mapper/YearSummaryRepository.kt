@@ -56,7 +56,8 @@ data class YearSummaryScore(
         get() = tachyon.mods.orEmpty().distinct().sorted().joinToString(",") +
                 "|" + (tachyon.modsData ?: "{}")
     val pp: Double get() = tachyon.pp.toDouble()
-    val accuracy: Double get() = tachyon.accuracy.toDouble()
+    // 与绘图模块展示的 legacy_accuracy 保持一致, 避免统计口径和卡片上的准确率不一致.
+    val accuracy: Double get() = lazer.accuracy
     val combo: Int get() = tachyon.maxCombo
     val passed: Boolean get() = tachyon.passed
     val perfect: Boolean get() = tachyon.perfect

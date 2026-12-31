@@ -98,6 +98,7 @@ class YearSummaryService(
             .filter { it.id in evidenceIDs }.distinctBy { it.id }.toList()
         // 只重算即将展出的证据成绩; 故事选择和统计仍使用库内 PP, 不改变整体计算成本.
         val evidenceScores = evidence.map { it.toLazerScore() }
+        extendMissingBeatmaps(evidenceScores)
         recalculateDisplayedPP(evidenceScores)
         val (bestScoreCount, bestScores) = fetchBestScores(userID, eligibleModes, start, cutoff)
         // 绘图模块会展示谱面别名, 传出去的 LazerScore 需要先补上 alias.
@@ -256,9 +257,15 @@ class YearSummaryService(
 
             val lastTime = lastValue(snapshots, timeSelector)
             if (lastTime != null) {
-                playTime += "$name 的游玩时长累计到 ${decimalText(lastTime)} 小时${
-                    deltaSuffix(maxDelta(daily, timeSelector, false), "单日最多", "小时")
-                }。"
+                val timeDelta = maxDelta(daily, timeSelector, false)
+                val timeDeltaValue = timeDelta.value
+                playTime += if (timeDeltaValue != null && timeDeltaValue > 24.0) {
+                    "这一天的记录，打破了一天24小时的物理规律。也许是数据有问题..."
+                } else {
+                    "$name 的游玩时长累计到 ${decimalText(lastTime)} 小时${
+                        deltaSuffix(timeDelta, "单日最多", "小时")
+                    }。"
+                }
             }
 
             val latestRank = snapshots.lastOrNull {
@@ -770,6 +777,34 @@ class YearSummaryService(
             .distinctBy { it.scoreID }
         return best.size to best
             .take(BEST_SCORE_LIMIT)
+    }
+
+    /**
+     * 补全年度总结里缺少谱面的成绩.
+     *
+     * 成绩来自 tachyon_score, 谱面信息由 LEFT JOIN 本地 osu_beatmap / osu_mapset 得到;
+     * 本地没有收录过的谱面会整条缺失, 但成绩本身带有 beatmap ID, 可以直接向 osu API 获取.
+     * 补全后的谱面会被写回数据库, 下次读取时就不会再缺.
+     * best_scores 来自 score API, 谱面必然完整, 不在这里处理.
+     */
+    private fun extendMissingBeatmaps(scores: Collection<LazerScore>) {
+        val missing = scores.filter { score ->
+            score.beatmap.beatmapID <= 0L ||
+                    score.beatmap.beatmapsetID <= 0L ||
+                    score.beatmap.difficultyName.isBlank() ||
+                    score.beatmapset.title.isBlank() ||
+                    score.beatmapset.covers.cover.isBlank()
+        }
+        if (missing.isEmpty()) return
+
+        runCatching { beatmapApiService.applyBeatmapExtendFromAPI(missing) }
+            .onFailure {
+                log.warn(
+                    "年度总结：补全缺失谱面失败, beatmapIDs={}",
+                    missing.map { score -> score.beatmapID },
+                    it,
+                )
+            }
     }
 
     /**

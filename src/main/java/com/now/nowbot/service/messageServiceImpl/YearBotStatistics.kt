@@ -308,7 +308,7 @@ object YearBotStatistics {
                 mapOf("days" to streak.days.toDouble()),
                 "从 ${streak.start.format(DATE_FORMAT)} 到 ${
                     streak.end.format(DATE_FORMAT)
-                } 持续使用机器人。它已经成为了你的伴侣。",
+                } 持续使用机器人。它已经成为了称手的工具。",
                 50 + strength(streak.days.toDouble(), 30.0) * 30,
             )
         }
@@ -348,7 +348,7 @@ object YearBotStatistics {
                 mapOf("calls" to nightCalls.size.toDouble(), "share" to share),
                 "最晚调用在 ${
                     latestNight?.time?.atZone(ZONE)?.format(TIME_FORMAT) ?: "--:--"
-                }。",
+                }。也许入睡之前查一次成绩能睡得更舒心。",
                 45 + strength(nightCalls.size.toDouble(), 30.0) * 25 + strength(share, 0.3) * 20,
             )
         }
