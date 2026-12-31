@@ -43,7 +43,7 @@ class ImageService(
     }
 
     fun getPanelYear(summary: YearSummary): List<ByteArray> {
-        return withRenderErrors("Year") { dispatcher.renderYear(summary) }.onEach { requireContent("Year", it) }
+        return listOf(getPanel(summary, "Z"))
     }
 
     @Deprecated("Use getPanelA6")

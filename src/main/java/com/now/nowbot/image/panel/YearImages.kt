@@ -5,7 +5,7 @@ import com.now.nowbot.image.draw.ImageAssets
 import com.now.nowbot.image.draw.RemoteImageSource
 import com.now.nowbot.image.render.RenderBudget
 import com.now.nowbot.image.resource.RenderResourceMediaTypes
-import com.now.nowbot.model.YearSummaryBeatmap
+import com.now.nowbot.model.osu.Beatmapset
 import dev.matrixlab.webp4j.WebPCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -81,10 +81,10 @@ internal class YearImages(avatarUrl: String?, urls: Set<String>, remote: RemoteI
         private const val MAX_PIXELS = 4L * 1024 * 1024
         private val COVER_PATH = Regex("""/beatmaps/[1-9]\d*/covers/[\w@.-]+""")
 
-        fun coverUrl(map: YearSummaryBeatmap): String? {
-            val id = map.beatmapsetID
-            if (id != null && id > 0) return "https://assets.ppy.sh/beatmaps/$id/covers/cover.jpg"
-            val url = map.coverUrl?.toHttpUrlOrNull() ?: return null
+        fun coverUrl(set: Beatmapset): String? {
+            val id = set.beatmapsetID
+            if (id > 0) return "https://assets.ppy.sh/beatmaps/$id/covers/cover.jpg"
+            val url = set.covers.cover.toHttpUrlOrNull() ?: return null
             return url.takeIf {
                 it.isHttps && it.host == "assets.ppy.sh" && it.port == 443 && COVER_PATH.matches(it.encodedPath)
             }?.toString()

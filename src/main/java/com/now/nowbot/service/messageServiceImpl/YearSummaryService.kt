@@ -5,8 +5,14 @@ import com.now.nowbot.mapper.YearSummaryRepository
 import com.now.nowbot.mapper.YearSummaryScore
 import com.now.nowbot.model.*
 import com.now.nowbot.model.enums.OsuMode
+import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
+import com.now.nowbot.model.osu.LazerScore
+import com.now.nowbot.service.osuApiService.OsuCalculateApiService
+import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
+import com.now.nowbot.service.osuApiService.OsuScoreApiService
 import com.now.nowbot.service.osuApiService.OsuUserApiService
 import com.now.nowbot.throwable.botRuntimeException.NoSuchElementException
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Duration
 import java.time.Instant
@@ -24,20 +30,28 @@ private typealias YearStorySink = (YearStoryType, List<YearSummaryScore>, Map<St
 class YearSummaryService(
     private val repository: YearSummaryRepository,
     private val userApi: OsuUserApiService,
+    private val botTotalsService: YearBotTotalsService,
+    private val calculateApiService: OsuCalculateApiService,
+    private val scoreApiService: OsuScoreApiService,
+    private val beatmapApiService: OsuBeatmapApiService,
 ) {
+    private val log = LoggerFactory.getLogger(YearSummaryService::class.java)
+
     fun summarize(
         userID: Long,
         year: Int = LocalDate.now(ZONE).year,
         asOf: Instant = Instant.now(),
         mode: OsuMode? = null,
+        contactID: Long? = null,
     ): YearSummary {
         require(userID > 0) { "userID must be positive" }
         require(mode == null || mode.modeValue.toInt() in 0..3) { "mode must be explicit" }
         val requestedModes = mode?.let { listOf(it.modeValue) } ?: (0..3).map { it.toByte() }
         require(year in 2007..asOf.atZone(ZONE).year) { "year must be between 2007 and the cutoff year" }
-        val profile = userApi.getMicroUsers(listOf(userID))
-            .firstOrNull { it.userID == userID && it.username.isNotBlank() }
-            ?: throw NoSuchElementException.Player(userID.toString())
+        val profile = userApi.getOsuUser(userID, mode ?: OsuMode.DEFAULT)
+        if (profile.userID != userID || profile.username.isBlank()) {
+            throw NoSuchElementException.Player(userID.toString())
+        }
         val start = LocalDate.of(year, 1, 1).atStartOfDay(ZONE).toInstant()
         val end = LocalDate.of(year + 1, 1, 1).atStartOfDay(ZONE).toInstant()
         val cutoff = minOf(end, asOf)
@@ -54,35 +68,53 @@ class YearSummaryService(
         val previousTop = if (keys.isEmpty()) emptyMap() else repository.findPreviousTopPp(userID, start)
         val sessions = split(timeline, false)
         val retries = split(timeline, true)
+        val dailyByMode = eligibleModes.associateWith { mode ->
+            repository.findDailyStats(
+                userID, mode,
+                LocalDate.of(year, 1, 1),
+                LocalDate.of(year, 12, 31),
+            ).map { snapshot ->
+                YearDailyStats(
+                    date = snapshot.date.toString(),
+                    pp = snapshot.pp,
+                    playCount = snapshot.playCount,
+                    playTime = snapshot.playTime,
+                    globalRank = snapshot.globalRank,
+                    countryRank = snapshot.countryRank,
+                    globalRankPercent = snapshot.globalRankPercent,
+                )
+            }
+        }
         val modes = eligibleModes.map { mode ->
             calculateMode(
                 mode, annual.filter { it.mode == mode }, history.filter { it.mode == mode },
                 timeline, sessions, retries, start, cutoff, asOf, previousTop[mode] ?: 0.0,
+                dailyByMode[mode] ?: emptyList(),
             )
         }
         val evidenceIDs = modes.flatMap { it.selectedStories }.flatMap { it.evidenceScoreIDs }.toHashSet()
-        val evidence = (timeline.asSequence() + history.asSequence())
-            .filter { it.id in evidenceIDs }.distinctBy { it.id }
-        val evidenceScores = evidence.map { score ->
-            YearSummaryEvidenceScore(
-                scoreID = score.id,
-                beatmapID = score.beatmapID,
-                mode = score.mode,
-                endedAt = score.endedAt,
-                mods = score.modsKey.substringBefore('|').split(',').filter { it.isNotBlank() },
-                pp = score.pp.takeIf { it.isFinite() },
-                accuracy = score.accuracy.takeIf { it.isFinite() },
-                combo = score.combo,
-                misses = score.misses,
-                passed = score.passed,
-                perfect = score.perfect,
-                beatmap = score.beatmap,
-            )
-        }.toList()
+        // 证据成绩必须全部来自当年, 历史成绩只用于纪录等基线计算.
+        val evidence = annual.asSequence()
+            .filter { it.id in evidenceIDs }.distinctBy { it.id }.toList()
+        // 只重算即将展出的证据成绩; 故事选择和统计仍使用库内 PP, 不改变整体计算成本.
+        val evidenceScores = evidence.map { it.toLazerScore() }
+        recalculateDisplayedPP(evidenceScores)
+        val (bestScoreCount, bestScores) = fetchBestScores(userID, eligibleModes, start, cutoff)
+        // 绘图模块会展示谱面别名, 传出去的 LazerScore 需要先补上 alias.
+        beatmapApiService.applyAlias(evidenceScores)
+        beatmapApiService.applyAlias(bestScores)
+        // Bot 使用记录按调用者账号 (QQ/频道联系人) 统计, 与 osu! 账号无关.
+        val botSummary = if (contactID == null) {
+            YearBotStatistics.summarize(emptyList(), start, cutoff)
+        } else {
+            YearBotStatistics.summarize(repository.findBotCalls(contactID, start, cutoff), start, cutoff)
+        }
+        val botTotals = botTotalsService.get(year, asOf)
+        val dailyMaxIncreases = dailyMaxIncreases(dailyByMode)
         return YearSummary(
             userID,
             profile.username,
-            profile.avatarUrl?.takeIf { it.isNotBlank() },
+            profile.avatarUrl.takeIf { it.isNotBlank() },
             year,
             ZONE.id,
             cutoff,
@@ -91,7 +123,54 @@ class YearSummaryService(
             requestedModes.filterNot { it in eligibleModes }.map { mode ->
                 YearSummarySkippedMode(mode, annual.count { it.mode == mode }, "年内成绩不足 $MIN_SCORES 条")
             },
+            dailyMaxIncreases = dailyMaxIncreases,
             scores = evidenceScores,
+            bestScores = YearBestScores(count = bestScoreCount, scores = bestScores),
+            bot = botSummary.usage,
+            botStories = botSummary.stories,
+            botSummary = botSummary.summary,
+            botTotals = botTotals,
+            user = profile,
+        )
+    }
+
+    /**
+     * 按绘图模块的展示口径计算四个每日指标的最大单日变化及发生日期.
+     *
+     * 缺失或为 0 的数据沿用前一个有效值, 因此只比较相邻的有效快照; 开头没有有效值时忽略.
+     * 多个模式合并比较, 与绘图模块原先跨所有曲线取最大增量保持一致.
+     */
+    private fun dailyMaxIncreases(dailyByMode: Map<Byte, List<YearDailyStats>>): YearDailyMaxIncreases {
+        fun maxDelta(selector: (YearDailyStats) -> Double?, decrease: Boolean): YearDailyDelta {
+            var max: Double? = null
+            var date: String? = null
+            var hasData = false
+            dailyByMode.values.forEach { daily ->
+                var previous: Double? = null
+                val snapshots = daily.associateBy { it.date }.values.sortedBy { it.date }
+                for (snapshot in snapshots) {
+                    val current = selector(snapshot)?.takeIf { it.isFinite() && it > 0.0 } ?: continue
+                    hasData = true
+                    val last = previous
+                    if (last != null) {
+                        val change = if (decrease) last - current else current - last
+                        val currentMax = max
+                        if (change > 0.0 && (currentMax == null || change > currentMax)) {
+                            max = change
+                            date = snapshot.date
+                        }
+                    }
+                    previous = current
+                }
+            }
+            return if (!hasData) YearDailyDelta() else YearDailyDelta(max ?: 0.0, date)
+        }
+
+        return YearDailyMaxIncreases(
+            pp = maxDelta({ it.pp }, false),
+            playCount = maxDelta({ it.playCount?.toDouble() }, false),
+            playTime = maxDelta({ it.playTime?.takeIf { time -> time > 0 }?.div(3600.0) }, false),
+            globalRank = maxDelta({ it.globalRank?.toDouble() }, true),
         )
     }
 
@@ -106,7 +185,9 @@ class YearSummaryService(
         cutoff: Instant,
         asOf: Instant,
         previousTop: Double,
+        daily: List<YearDailyStats>,
     ): YearModeSummary {
+        val annualIDs = scores.mapTo(mutableSetOf()) { it.id }
         val candidates = mutableMapOf<YearStoryType, MutableList<YearStory>>()
         val modeSessions =
             sessions.map { segment -> segment.filter { it.mode == mode && it.endedAt >= start && it.endedAt < cutoff } }
@@ -131,6 +212,8 @@ class YearSummaryService(
             notes: List<String> = emptyList(),
         ) {
             if (evidence.isEmpty()) return
+            // 每项故事的证据都必须是当年成绩, 不能引用跨年历史成绩.
+            if (evidence.any { it.id !in annualIDs }) return
             val bucket = candidates.getOrPut(type) { mutableListOf() }
             if (bucket.size == 3 && quality < bucket.minOf { it.quality }) return
             val ordered = evidence.distinctBy { it.id }.sortedWith(SCORE_ORDER)
@@ -156,12 +239,13 @@ class YearSummaryService(
         }
         scores.maxByOrNull { (it.endedAt.atZone(ZONE).toLocalTime().toSecondOfDay() + 64800) % 86400 }?.let { latest ->
             val time = latest.endedAt.atZone(ZONE).toLocalTime()
-            val night = time.hour < 6
+            val shifted = (time.toSecondOfDay() + 64800) % 86400
+            val night = shifted >= 43200
             add(
                 YearStoryType.LATEST_PLAY, listOf(latest), mapOf("localSecondOfDay" to time.toSecondOfDay().toDouble()),
                 "最晚成绩结束时间: ${latest.endedAt.atZone(ZONE).format(TIME_FORMAT)}.",
-                if (night) 55.0 + time.hour * 4 else 25.0,
-                notes = listOf("游戏日以北京时间 06:00 为界; 成绩结束时间不代表入睡时间")
+                if (night) 55.0 + (shifted - 43200) / 43200.0 * 40.0 else 25.0,
+                notes = listOf("深夜按北京时间 18:00 至次日 06:00 计算; 成绩结束时间不代表入睡时间")
             )
         }
         scores.filter { it.competitive() && it.nearFullCombo() && it.pp >= ppThreshold }.forEach { score ->
@@ -198,22 +282,21 @@ class YearSummaryService(
                 )
             }
             if (best != null) {
-                val baseline = segment.firstOrNull { it.validPass() }
                 val failedBefore = segment.takeWhile { it.id != best.id }.count { !it.passed }
                 val gain =
-                    if (baseline != null && baseline.endedAt < best.endedAt) best.accuracy - baseline.accuracy else 0.0
+                    if (first.endedAt < best.endedAt) best.accuracy - first.accuracy else 0.0
                 if ((!first.passed && failedBefore >= 2) || gain >= 0.02) {
                     val description = if (!first.passed && failedBefore >= 2) {
                         "本段最高准确率通关前失败 $failedBefore 次, 通关准确率 ${number(best.accuracy * 100)}%."
                     } else {
-                        "本段通关准确率 ${number((baseline?.accuracy ?: best.accuracy) * 100)}% -> ${
+                        "本段准确率 ${number(first.accuracy * 100)}% -> ${
                             number(
                                 best.accuracy * 100
                             )
                         }%."
                     }
                     add(
-                        YearStoryType.COMEBACK, listOfNotNull(first, baseline, best),
+                        YearStoryType.COMEBACK, listOf(first, best),
                         mapOf("failedBeforeBest" to failedBefore.toDouble(), "accuracyGain" to gain), description,
                         55 + strength(failedBefore.toDouble(), 10.0) * 20 + strength(gain, 0.08) * 25
                     )
@@ -281,7 +364,7 @@ class YearSummaryService(
             val plays = values.sortedWith(SCORE_ORDER)
             addLongTermStories(plays, start, cutoff, ::add)
         }
-        addDailyStories(scores, history, ::add)
+        addDailyStories(scores, ::add)
         addMilestones(scores, previousTop, ::add)
         addShortRecords(scores, history, ::add)
 
@@ -310,9 +393,9 @@ class YearSummaryService(
                 "游玩段和 RE 段按结束时间推断, 空开始时间不按 0 处理; 跨年段仅计年内成绩",
                 "少 miss: 判定至少 100, miss 占比不超过 1%, 准确率至少 95%(catch 99%); 不保证消除 miss 即可 FC",
                 "切换模式打断 RE 和连续纪录; 段末纪录后的无成绩时段检查所有模式, 观察至少 6 小时",
-                "单日 PP 为同谱面最高 PP 正向增量合计, 未加权, 非账户 PP 净增",
-                "个人纪录仅限库内历史; 包含相关谱面年初前成绩",
+                "个人纪录基线参考库内历史, 包含相关谱面年初前成绩; 但仅展示年内证据成绩",
             ),
+            daily,
         )
     }
 
@@ -451,7 +534,7 @@ class YearSummaryService(
         }
     }
 
-    private fun addDailyStories(scores: List<YearSummaryScore>, history: List<YearSummaryScore>, add: YearStorySink) {
+    private fun addDailyStories(scores: List<YearSummaryScore>, add: YearStorySink) {
         scores.filter { it.validPass() }.groupBy { it.key() to it.day() }.values.forEach { plays ->
             val worst = plays.minByOrNull { it.accuracy } ?: return@forEach
             val best = plays.maxByOrNull { it.accuracy } ?: return@forEach
@@ -464,31 +547,6 @@ class YearSummaryService(
                     55 + strength(gain, 0.12) * 35
                 )
             }
-        }
-        val bestByMap = history.filter { it.competitive() }.groupBy { it.beatmapID }
-            .mapValues { (_, plays) -> plays.maxOf { it.pp } }.toMutableMap()
-        val gains = mutableMapOf<LocalDate, Double>()
-        val evidence = mutableMapOf<LocalDate, MutableList<YearSummaryScore>>()
-        scores.filter { it.competitive() }.forEach { score ->
-            val previous = bestByMap[score.beatmapID] ?: 0.0
-            if (score.pp > previous + EPSILON) {
-                gains.merge(score.day(), score.pp - previous, Double::plus)
-                evidence.getOrPut(score.day()) { mutableListOf() } += score
-                bestByMap[score.beatmapID] = score.pp
-            }
-        }
-        gains.entries.sortedByDescending { it.value }.take(3).forEach { (day, gain) ->
-            val plays = evidence.getValue(day)
-            emit(
-                add,
-                YearStoryType.BEST_PP_DAY,
-                plays,
-                mapOf("unweightedRecordPpGain" to gain, "recordCount" to plays.size.toDouble()),
-                "$day, 同谱面最高 PP 正向增量合计 ${number(gain)} PP.",
-                50 + strength(plays.size.toDouble(), 10.0) * 20 + strength(gain, 500.0) * 20,
-                beatmapID = null,
-                notes = listOf("北京时间自然日, 同谱面跨 Mod 取最高 PP; 新谱面从 0 计, 未加权, 非账户 PP 净增")
-            )
         }
     }
 
@@ -564,6 +622,54 @@ class YearSummaryService(
         beatmapID: Long? = evidence.firstOrNull()?.beatmapID,
         notes: List<String> = emptyList(),
     ) = add(type, evidence, metrics, description, quality, beatmapID, notes)
+
+    /**
+     * 年度总结「今年新增最佳成绩」章节的数据.
+     *
+     * 通过 score API 拉取当前个人最佳, 只保留目标年内取得的成绩, 按 PP 降序取前 20 条.
+     */
+    private fun fetchBestScores(
+        userID: Long,
+        modes: List<Byte>,
+        start: Instant,
+        cutoff: Instant,
+    ): Pair<Int, List<LazerScore>> {
+        val best = modes.flatMap { mode ->
+            runCatching {
+                scoreApiService.getBestScores(userID, mode.toOsuMode(), 0, BEST_FETCH_LIMIT)
+            }.onFailure {
+                log.warn("年度总结获取个人最佳失败: userID={}, mode={}", userID, mode, it)
+            }.getOrDefault(emptyList())
+                .filter { score ->
+                    val endedAt = score.endedTime.toInstant()
+                    endedAt >= start && endedAt < cutoff
+                }
+        }
+            .sortedByDescending { it.pp }
+            .distinctBy { it.scoreID }
+        return best.size to best
+            .take(BEST_SCORE_LIMIT)
+    }
+
+    /**
+     * 只对即将展出的成绩重算 PP.
+     *
+     * applyPP 只在 pp <= 1e-4 时才会计算, 所以先清空再按谱面分组调用;
+     * 重算失败时恢复原值, 不影响展示.
+     */
+    private fun recalculateDisplayedPP(scores: Collection<LazerScore>) {
+        if (scores.isEmpty()) return
+
+        val original = scores.associate { it.scoreID to it.pp }
+        scores.forEach { it.pp = 0.0 }
+        scores.groupBy { it.beatmapID }.values.forEach { sameBeatmap ->
+            calculateApiService.applyPPToScoresWithSameBeatmap(sameBeatmap)
+        }
+        scores.forEach { score ->
+            score.pp = score.pp.takeIf { it.isFinite() && it > 0.0 }
+                ?: original[score.scoreID] ?: 0.0
+        }
+    }
 
     private fun split(scores: List<YearSummaryScore>, retry: Boolean): List<List<YearSummaryScore>> {
         val segments = mutableListOf<MutableList<YearSummaryScore>>()
@@ -674,8 +780,10 @@ class YearSummaryService(
         private val PERFORMANCE_ORDER = compareBy<YearSummaryScore> { it.accuracy }
         private val ASSISTED_MODS = setOf("AT", "RX", "AP", "CN")
         private const val MIN_SCORES = 50
+        private const val BEST_SCORE_LIMIT = 20
+        private const val BEST_FETCH_LIMIT = 200
         private const val REST_SECONDS = 21600L
-        private const val RULE_VERSION = 1
+        private const val RULE_VERSION = 2
         private const val EPSILON = 0.01
     }
 }

@@ -14,6 +14,7 @@ import java.time.ZoneId
 @Table(
     name = "service_call_stat",
     indexes = [
+        Index(name = "idx_call_user_time", columnList = "user_id, time DESC"),
         Index(name = "idx_call_group_time", columnList = "group_id, time DESC"),
         Index(name = "idx_call_group_name_time", columnList = "group_id, name, time DESC"),
     ]

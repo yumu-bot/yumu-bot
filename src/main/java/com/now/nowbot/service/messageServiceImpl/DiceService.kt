@@ -844,15 +844,23 @@ import kotlin.time.Duration.Companion.seconds
                 }
             }
 
-            // 更换主语、和谐
-            run {
-                left = changeCase(left)
-                right = changeCase(right)
-                iis = changeCase(iis)
-            }
-
             // 如果还是有空格，那么进入多匹配模式。
+            // 必须在 changeCase 之前检测：changeCase 会把“还是”里的“还”当作语气词删掉，
+            // 变成“是”，导致 A还是B还是C 无法被识别为多选，只能退化成 left/right 二选一。
             run {
+                // CHOICE/OR 的 c1 会把前面的选项吞掉（如 “A B C” 只留下 B、C，
+                // “A和B和C” 只留下 A、B和C），也可能把句尾疑问词当成选项，
+                // 所以直接用原句按多选分隔符重新统计项数。
+                if (split == CHOICE || split == OR) {
+                    val options = splitMultiple(s)
+                    val rightHasQuestion =
+                        right.isNotBlank() && right.replace(TRAILING_QUESTION, "").trim() != right
+
+                    if (options.size > 2 || rightHasQuestion) {
+                        return chooseMultiple(s)
+                    }
+                }
+
                 val lm = MULTIPLE.pattern.matcher(left)
                 val rm = MULTIPLE.pattern.matcher(right)
 
@@ -867,6 +875,13 @@ import kotlin.time.Duration.Companion.seconds
                 ) {
                     return chooseMultiple(s) // LR一样的
                 }
+            }
+
+            // 更换主语、和谐
+            run {
+                left = changeCase(left)
+                right = changeCase(right)
+                iis = changeCase(iis)
             }
 
             if (result < boundary - 0.002f) { // 选第一个
@@ -996,18 +1011,7 @@ import kotlin.time.Duration.Companion.seconds
          * @throws DiceException 不知道该选什么
          */
         @Throws(DiceException::class) private fun chooseMultiple(str: String?): String { // A是B1还是B2还是B3？
-            // 这个时候 A 是主语，不能加入匹配
-            var s = str ?: ""
-            val m =
-                Pattern.compile("(?<m1>[\\S\\s]*)(?<c3>((?<![要还哪那就])是|喜欢|属于))(?<m2>[\\S\\s]*)?").matcher(s)
-
-            if (m.matches() && m.group("m2") != null) {
-                s = m.group("m2")
-            }
-
-            val strings = s.split(
-                "还是|\\s*(?<![A-Za-z])or(?![A-Za-z])\\s*|或者?是?|[是或与,，.。/?!、？！:：]|\\s+".toRegex()
-            ).dropLastWhile { it.isEmpty() }.filter { it.isNotBlank() }
+            val strings = splitMultiple(str)
 
             if (strings.isEmpty() || strings.size == 1) {
                 throw DiceException.NotMatched()
@@ -1034,6 +1038,73 @@ import kotlin.time.Duration.Companion.seconds
             val r = round(getRandom(strings.size) - 1.0).toInt()
             return String.format("当然%s啦！", changeCase(strings[r])) // lr format一样的
         }
+
+        /**
+         * 按多选分隔符把原句拆成选项，供 [chooseMultiple] 和项数判断共用。
+         *
+         * @param str 字符串
+         * @return 选项列表
+         */
+        private fun splitMultiple(str: String?): List<String> {
+            // 这个时候 A 是主语，不能加入匹配
+            var s = str ?: ""
+            val m =
+                Pattern.compile("(?<m1>[\\S\\s]*)(?<c3>((?<![要还哪那就])是|喜欢|属于))(?<m2>[\\S\\s]*)?").matcher(s)
+
+            // 只有 m2 里确实还有分隔符（即「主语 + 选项列表」）时才剥掉主语，
+            // 否则像「苹果 香蕉 梨 你更喜欢哪个」会被「喜欢」误切成只剩「哪个」。
+            if (m.matches() && m.group("m2") != null && MULTIPLE_SPLITTER.containsMatchIn(m.group("m2"))) {
+                s = m.group("m2")
+            }
+
+            val strings = s.split(MULTIPLE_SPLITTER)
+                .dropLastWhile { it.isEmpty() }.filter { it.isNotBlank() }.toMutableList()
+
+            // 去掉句尾的疑问词/疑问短语，例如「苹果 香蕉 梨 哪个好」里的「哪个好」。
+            // 只处理末尾，且「梨哪个好」只剥掉「哪个好」保留「梨」。
+            while (strings.isNotEmpty()) {
+                val last = strings.last()
+
+                if (PURE_QUESTION_TOKEN.matches(last)) {
+                    strings.removeAt(strings.lastIndex)
+                    continue
+                }
+
+                val stripped = last.replace(TRAILING_QUESTION, "").trim()
+                if (stripped != last) {
+                    if (stripped.isBlank()) {
+                        strings.removeAt(strings.lastIndex)
+                        continue
+                    }
+                    strings[strings.lastIndex] = stripped
+                }
+                break
+            }
+
+            return strings
+        }
+
+        // 多选选项之间的分隔符
+        private val MULTIPLE_SPLITTER =
+            "还是|\\s*(?<![A-Za-z])or(?![A-Za-z])\\s*|或者?是?|[是或与和跟,，.。/?!、？！:：]|\\s+".toRegex()
+
+        // 疑问词的前缀（「你觉得」「选」「更喜欢」等）
+        private const val QUESTION_PREFIX =
+            "(?:[你我他她它]们?)?(?:觉得|认为|看|想|猜|说|选|要|会|(?:更|最)?喜欢)?"
+
+        // 疑问核心（「哪个」「谁」「吃什么」等，排除「为什么」这类本身是词的）
+        private const val QUESTION_CORE =
+            "(?:哪一个|哪个|哪位|哪种|哪样|哪里|哪儿|谁|(?<![为干做是有])什么|啥|呢|吗|啊|吧|呀)"
+
+        // 疑问词后面的程度/动作和语气词（「更好」「会赢」「呢」等）
+        private const val QUESTION_TAIL =
+            "(?:更|最|比较)?(?:好|坏|高|低|大|小|强|弱|厉害|重要|合适|对|行|可以|会赢|会输|会成功|会失败|赢|输|获胜|胜出)?(?:呢|吗|啊|吧|呀)?"
+
+        // 整个 token 都是疑问词/疑问短语（如「哪个好」「你觉得呢」「选哪个」）
+        private val PURE_QUESTION_TOKEN = Regex("^$QUESTION_PREFIX$QUESTION_CORE$QUESTION_TAIL$")
+
+        // 选项末尾附带的疑问后缀（如「梨哪个好」尾部的「哪个好」）
+        private val TRAILING_QUESTION = Regex("$QUESTION_PREFIX$QUESTION_CORE$QUESTION_TAIL$")
 
         /**
          * 是否为真正的 A 不 A（或 A 没 A）问句，即 WHETHER 匹配到的前后字相同。

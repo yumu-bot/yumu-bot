@@ -66,6 +66,7 @@ import com.now.nowbot.image.panel.PanelV
 import com.now.nowbot.image.panel.PanelV2
 import com.now.nowbot.image.panel.PanelW
 import com.now.nowbot.image.panel.PanelYear
+import com.now.nowbot.image.panel.PanelZ
 import com.now.nowbot.image.panel.PanelAlpha
 import com.now.nowbot.image.panel.PanelDelta
 import com.now.nowbot.image.panel.PanelDeltaParam
@@ -484,6 +485,11 @@ class PanelRenderDispatcher(
                     othersAttributes = optionalTyped(body, "others_attributes", key),
                 )
                 renderWith(policy.defaultFormat) { assets -> PanelW.render(param, assets) }
+            }
+
+            "Z" -> {
+                val summary = payloadTyped<YearSummary>(payload, key)
+                renderWith(policy.defaultFormat) { assets -> PanelZ.render(summary, assets) }
             }
 
             "ALPHA" -> {

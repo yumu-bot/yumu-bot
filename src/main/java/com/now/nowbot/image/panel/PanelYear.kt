@@ -13,7 +13,7 @@ import com.now.nowbot.model.YearStory
 import com.now.nowbot.model.YearStoryCategory
 import com.now.nowbot.model.YearStoryType.*
 import com.now.nowbot.model.YearSummary
-import com.now.nowbot.model.YearSummaryEvidenceScore
+import com.now.nowbot.model.osu.LazerScore
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
@@ -34,11 +34,11 @@ internal class PanelYear(private val summary: YearSummary, remote: RemoteImageSo
 
     private val scores = summary.scores.associateBy { it.scoreID }
     private val images = YearImages(summary.avatarUrl, summary.modes.flatMap { it.selectedStories }
-        .flatMap { evidence(it) }.mapNotNullTo(linkedSetOf()) { YearImages.coverUrl(it.beatmap) }, remote, assets)
+        .flatMap { evidence(it) }.mapNotNullTo(linkedSetOf()) { YearImages.coverUrl(it.beatmapset) }, remote, assets)
     private val integer = NumberFormat.getIntegerInstance(Locale.US)
     private var svgBytes = 0L
 
-    private fun evidence(story: YearStory): List<YearSummaryEvidenceScore> {
+    private fun evidence(story: YearStory): List<LazerScore> {
         val ids = story.evidenceScoreIDs
         return (if (ids.size > 2) listOf(ids.first(), ids.last()) else ids).mapNotNull(scores::get)
     }
@@ -105,27 +105,10 @@ internal class PanelYear(private val summary: YearSummary, remote: RemoteImageSo
             require(value.length <= 4096 && textLength <= 24000) { "Year 文字超出限制" }
             facts += value
             val fontSize = size.toDouble()
-            fun line(text: String) {
+            wrapYearText(value, fontSize, width.toDouble()) { text ->
                 y += fontSize * 1.45
                 require(y + 40 <= MAX_HEIGHT) { "Year 图片过高" }
                 parts += Fonts.puHuiTi.textPath(text, x.toDouble(), y, fontSize, fill = color)
-            }
-            for (paragraph in value.lines()) {
-                var start = 0
-                var index = 0
-                var used = 0.0
-                while (index < paragraph.length) {
-                    val char = Character.toString(paragraph.codePointAt(index))
-                    val advance = Fonts.puHuiTi.width(char, fontSize)
-                    if (index > start && used + advance > width) {
-                        line(paragraph.substring(start, index))
-                        start = index
-                        used = 0.0
-                    }
-                    index += char.length
-                    used += advance
-                }
-                line(paragraph.substring(start))
             }
         }
 
@@ -166,13 +149,7 @@ internal class PanelYear(private val summary: YearSummary, remote: RemoteImageSo
         private fun storyCard(story: YearStory) {
             val top = y
             val start = parts.size
-            val color = when (story.category) {
-                YearStoryCategory.PERSISTENCE -> PINK
-                YearStoryCategory.BREAKTHROUGH -> "#96d9c4"
-                YearStoryCategory.REGRET -> "#e9bd81"
-                YearStoryCategory.TIME -> "#b3b1ed"
-                YearStoryCategory.RECORD -> BLUE
-            }
+            val color = story.category.yearColor()
             y += 18
             paragraph(story.title, 30, color)
             paragraph(metrics(story), 32, "#fff")
@@ -184,35 +161,36 @@ internal class PanelYear(private val summary: YearSummary, remote: RemoteImageSo
             y += 20
         }
 
-        private fun scoreRow(score: YearSummaryEvidenceScore) {
+        private fun scoreRow(score: LazerScore) {
             val top = y + 20
             val start = parts.size
             y = top + 12
             val map = score.beatmap
-            val cover = YearImages.coverUrl(map)?.let(images.covers::get)?.let(::imageUrl)
+            val set = score.beatmapset
+            val cover = YearImages.coverUrl(set)?.let(images.covers::get)?.let(::imageUrl)
             val x = if (cover == null) 92 else 244
             val width = if (cover == null) 776 else 624
             if (cover != null) parts += """<image x="92" y="${Svg.number(top + 18)}" width="132" height="96" href="$cover"/>"""
             paragraph("BID ${map.beatmapID}", 20, MUTED, x, width)
-            val name = listOfNotNull(map.artist, map.title).filter { it.isNotEmpty() }.joinToString(" - ")
-            val version = map.version?.takeIf { it.isNotEmpty() }?.let { "[$it]" }.orEmpty()
+            val name = listOf(set.artist, set.title).filter { it.isNotEmpty() }.joinToString(" - ")
+            val version = map.difficultyName.takeIf { it.isNotEmpty() }?.let { "[$it]" }.orEmpty()
             val heading = listOf(name, version).filter { it.isNotEmpty() }.joinToString(" ").replace(SPACE, " ")
             paragraph(Fonts.puHuiTi.cutStringTail(heading, 23.0, width * 2.0 - 24), 23, "#fff", x, width)
             val metadata = buildList {
-                if (!map.creator.isNullOrEmpty()) add("谱师 ${map.creator}")
-                map.starRating?.takeIf { it.isFinite() }?.let { add("${fixed(it)} 星") }
+                if (set.creator.isNotEmpty()) add("谱师 ${set.creator}")
+                if (map.starRating.isFinite()) add("${fixed(map.starRating)} 星")
             }
             paragraph(metadata.joinToString(" / "), 18, "#b7a8b4", x, width)
             val values = buildList {
-                if (!score.passed) add("未通关") else if (score.perfect) add("FC")
-                add("Mods " + if (score.mods.isEmpty()) "NM" else score.mods.joinToString(" "))
-                score.pp?.takeIf { it.isFinite() }?.let { add("${fixed(it)} PP") }
-                score.accuracy?.takeIf { it.isFinite() }?.let { add("${fixed(it * 100)}% 准确率") }
-                add("${score.combo}x Combo")
-                score.misses?.let { add("$it Miss") }
+                if (!score.passed) add("未通关") else if (score.perfectCombo || score.fullCombo) add("FC")
+                add("Mods " + if (score.mods.isEmpty()) "NM" else score.mods.joinToString(" ") { it.acronym })
+                score.ppDouble?.takeIf { it.isFinite() }?.let { add("${fixed(it)} PP") }
+                if (score.accuracy.isFinite()) add("${fixed(score.accuracy * 100)}% 准确率")
+                add("${score.maxCombo}x Combo")
+                add("${score.statistics.miss} Miss")
             }
             paragraph(values.joinToString(" / "), 21, TEXT, x, width)
-            paragraph("成绩结束: ${DATE.format(score.endedAt)}", 18, "#b7a8b4", x, width)
+            paragraph("成绩结束: ${DATE.format(score.endedTime)}", 18, "#b7a8b4", x, width)
             y = maxOf(y + 20, top + if (cover == null) 40 else 132)
             parts.add(start, Svg.rect(76.0, top, 808.0, y - top, 12.0, "#2c252e"))
         }
@@ -246,7 +224,6 @@ internal class PanelYear(private val summary: YearSummary, remote: RemoteImageSo
                 metric("accuracy", "准确率") { "${fixed(it * 100)}%" }
                 count("misses", "个 Miss")
             }
-            BEST_PP_DAY -> metric("unweightedRecordPpGain", "pp 未加权谱面纪录提升")
             CLOCK_OUT -> metric("recordPpGain", "pp 同图同 Mod 纪录提升")
             IMMEDIATE_RETRY -> metric("estimatedRestartSeconds", "秒 估算重开间隔")
             COMEBACK, FORMER_LIMIT, TWO_SELVES, INVISIBLE_PROGRESS ->
@@ -288,5 +265,33 @@ internal class PanelYear(private val summary: YearSummary, remote: RemoteImageSo
             val existing = numbers(facts).toSet()
             return numbers(comment).any { it in existing } || facts.contains(comment.trim())
         }
+    }
+}
+
+internal fun YearStoryCategory.yearColor(): String = when (this) {
+    YearStoryCategory.PERSISTENCE -> "#f4a9c5"
+    YearStoryCategory.BREAKTHROUGH -> "#96d9c4"
+    YearStoryCategory.REGRET -> "#e9bd81"
+    YearStoryCategory.TIME -> "#b3b1ed"
+    YearStoryCategory.RECORD -> "#92c9ea"
+}
+
+internal fun wrapYearText(value: String, fontSize: Double, width: Double, line: (String) -> Unit) {
+    for (paragraph in value.lineSequence()) {
+        var start = 0
+        var index = 0
+        var used = 0.0
+        while (index < paragraph.length) {
+            val char = Character.toString(paragraph.codePointAt(index))
+            val advance = Fonts.puHuiTi.width(char, fontSize)
+            if (index > start && used + advance > width) {
+                line(paragraph.substring(start, index))
+                start = index
+                used = 0.0
+            }
+            index += char.length
+            used += advance
+        }
+        line(paragraph.substring(start))
     }
 }

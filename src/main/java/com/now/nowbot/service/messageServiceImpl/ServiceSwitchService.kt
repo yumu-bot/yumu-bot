@@ -98,12 +98,12 @@ class ServiceSwitchService(
             listOf("old_avatar", "sb_old_avatar", "take", "newbie_restrict", "trans", "kita")
         ),
 
-        CUSTOM(listOf("u", "customize", "自定"),
+        CUSTOM(listOf("u", "customize", "自定", "自定义"),
             listOf("custom")
         ),
 
-        PRIVATE(listOf("e", "private", "私服"),
-            listOf("sb_set_mode", "sb_info", "sb_score_pr", "sb_score", "sb_bp", "sb_today_bp")
+        PRIVATE(listOf("e", "private", "私服", "ppysb", "偏偏要上班"),
+            listOf("sb_set_mode", "sb_bind", "sb_info", "sb_score_pr", "sb_score", "sb_bp", "sb_today_bp")
         ),
 
         ;
