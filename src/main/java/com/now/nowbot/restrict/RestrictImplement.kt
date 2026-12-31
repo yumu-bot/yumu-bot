@@ -70,6 +70,16 @@ class RestrictImplement(
             return false
         }
 
+        fun notifyWaiters(event: MessageEvent, isCommand: Boolean = filterMessage(event.textMessage)) {
+            if (isCommand) {
+                // 新指令取消旧的问答, 但仍需唤醒 AsyncLock.
+                AsyncMessageUtil.cancelPrompts(event)
+                AsyncMessageUtil.putLocks(event)
+            } else {
+                AsyncMessageUtil.put(event)
+            }
+        }
+
         fun onMessage(event: MessageEvent, errorHandle: (MessageEvent, Throwable) -> Unit) {
             val delegate = instance ?: throw IllegalStateException("RestrictImplement 未被 Spring 初始化，请检查启动流程！")
             delegate.onMessage(event, errorHandle)
@@ -181,11 +191,10 @@ class RestrictImplement(
      */
     fun onMessage(event: MessageEvent, errorHandle: (MessageEvent, Throwable) -> Unit) {
         val textMessage = event.textMessage
+        val isCommand = filterMessage(textMessage)
+        notifyWaiters(event, isCommand)
 
-        if (!filterMessage(textMessage)) {
-            // 普通消息才交给正在等待回答的会话（例如 !aw 的编号回复）。
-            AsyncMessageUtil.put(event)
-
+        if (!isCommand) {
             // 不是指令时，交给正在等待普通输入的会话（例如 !am 手动补录别名）。
             val messageText = textMessage.trim()
 
@@ -199,12 +208,6 @@ class RestrictImplement(
             }
             return
         }
-
-        // 指令不应该被旧的一问一答会话当成回答：
-        // 静默取消这些会话，避免它们稍后超时再发一条提示；
-        // AsyncLock 等旧式等待仍需收到消息，保持原有行为。
-        AsyncMessageUtil.cancelPrompts(event)
-        AsyncMessageUtil.putLocks(event)
 
         val messageText = textMessage.trim()
         val uid = event.sender.contactID

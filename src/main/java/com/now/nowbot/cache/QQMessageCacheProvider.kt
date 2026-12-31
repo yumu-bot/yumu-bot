@@ -28,16 +28,17 @@ class QQMessageCacheProvider(
         instance = this
     }
 
-    fun putMessage(message: GroupMessageEvent) {
-        val senderID = message.sender?.userId ?: message.userId ?: return
-        val botID = message.selfId ?: return
+    fun putMessage(message: GroupMessageEvent): Boolean {
+        val senderID = message.sender?.userId ?: message.userId ?: return false
+        val botID = message.selfId ?: return false
         val isBot = senderID == botID || senderID in botContainer.robots.keys
-        val time = message.time ?: return
+        val time = message.time ?: return false
         repository.put(
-            message.groupId ?: return, message.messageId?.toLong() ?: return, senderID, botID, isBot,
+            message.groupId ?: return false, message.messageId?.toLong() ?: return false, senderID, botID, isBot,
             if (time >= 10_000_000_000L) time / 1000 else time,
             if (isBot) null else mapper.writeValueAsString(message)
         )
+        return !isBot
     }
 
     // Shiro 可能过滤机器人自身事件, 发送成功时需要主动记录.

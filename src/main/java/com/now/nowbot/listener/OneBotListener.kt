@@ -3,6 +3,7 @@ package com.now.nowbot.listener
 import com.mikuac.shiro.annotation.GroupMessageHandler
 import com.mikuac.shiro.annotation.common.Shiro
 import com.mikuac.shiro.core.Bot
+import com.mikuac.shiro.core.BotContainer
 import com.mikuac.shiro.dto.event.message.GroupMessageEvent
 import com.now.nowbot.cache.QQMessageCacheProvider
 import com.now.nowbot.qq.event.MessageEvent
@@ -11,8 +12,11 @@ import com.now.nowbot.restrict.RestrictImplement
 import com.now.nowbot.restrict.RestrictUtils.isSuperAdmin
 import com.now.nowbot.service.IdempotentService
 import com.now.nowbot.service.MessageService
+import com.now.nowbot.service.PostgresNotificationService
+import com.now.nowbot.service.RecoverableRestoreService
 import com.now.nowbot.throwable.BotException
 import com.now.nowbot.throwable.botRuntimeException.LogException
+import com.now.nowbot.util.AsyncMessageUtil
 import com.now.nowbot.util.ContextUtil
 import kotlinx.coroutines.TimeoutCancellationException
 import org.slf4j.Logger
@@ -25,11 +29,13 @@ import org.springframework.stereotype.Component
 import org.springframework.web.client.UnknownHttpStatusCodeException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import java.util.*
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeoutException
 import java.util.zip.CRC32C
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import com.now.nowbot.qq.onebot.event.GroupMessageEvent as OneBotGroupMessageEvent
 
 ////////////////////////////////////////////////////////////////////
 //                          _ooOoo_                               //
@@ -61,8 +67,31 @@ import kotlin.time.Duration.Companion.seconds
 class OneBotListener(
     private val idempotentService: IdempotentService,
     private val messageCacheProvider: QQMessageCacheProvider,
+    private val notifications: PostgresNotificationService,
+    private val bots: BotContainer,
 ) {
     var log: Logger = LoggerFactory.getLogger(OneBotListener::class.java)
+    private val instanceID = UUID.randomUUID().toString()
+
+    init {
+        notifications.subscribe(REPLY, ::receiveReply)
+    }
+
+    private fun receiveReply(payload: String) {
+        val parts = payload.split(':')
+        if (parts.size != 4 || parts[0] == instanceID) return
+        val group = parts[1].toLongOrNull() ?: return
+        val sender = parts[2].toLongOrNull() ?: return
+        val message = parts[3].toLongOrNull() ?: return
+        if (!AsyncMessageUtil.hasWaiter(group, sender)) return
+
+        val event = messageCacheProvider.getMessage(group, message, sender) ?: return
+        val bot = bots.robots[event.selfId] ?: RecoverableRestoreService.findBotForGroup(group)
+        ?: bots.robots.values.firstOrNull { bot ->
+            runCatching { bot.groupList.data?.any { it.groupId == group } == true }.getOrDefault(false)
+        } ?: return
+        RestrictImplement.notifyWaiters(OneBotGroupMessageEvent(bot, event))
+    }
 
     @Throws(BeansException::class)
     fun init(beanMap: MutableMap<String?, MessageService<*>?>?) {
@@ -79,11 +108,13 @@ class OneBotListener(
         val messageID = "onebot:${groupEvent.groupId}:${groupEvent.sender.userId}:$time:${crc.value}"
 
         idempotentService.executeIdempotent(messageID, bot.selfId, 30) {
-            messageCacheProvider.putMessage(
-                message = groupEvent
-            )
+            if (messageCacheProvider.putMessage(groupEvent)) {
+                val payload = "$instanceID:${groupEvent.groupId}:${groupEvent.sender.userId}:${groupEvent.messageId}"
+                runCatching { notifications.publish(REPLY, payload) }
+                    .onFailure { log.warn("发送群消息回复通知失败", it) }
+            }
 
-            val event = com.now.nowbot.qq.onebot.event.GroupMessageEvent(bot, groupEvent)
+            val event = OneBotGroupMessageEvent(bot, groupEvent)
 
             if (event.sender.contactID == 365246692L) {
                 ContextUtil.setContext("isTest", java.lang.Boolean.TRUE)
@@ -137,6 +168,7 @@ class OneBotListener(
     }
 
     companion object {
+        private const val REPLY = "nowbot_reply"
         val RECALL_TIME: Duration = 100.seconds
         private var messageServiceMap: MutableMap<String?, MessageService<*>?>? = null
     }

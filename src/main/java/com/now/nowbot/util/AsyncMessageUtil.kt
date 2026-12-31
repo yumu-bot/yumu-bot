@@ -6,11 +6,7 @@ import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.qq.message.MessageReceipt
 import com.now.nowbot.throwable.TipsRuntimeException
 import org.slf4j.LoggerFactory
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
+import java.util.concurrent.*
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -287,6 +283,12 @@ object AsyncMessageUtil {
 
     // ========== 底层 API ==========
 
+    fun hasWaiter(group: Long, sender: Long): Boolean {
+        fun waiting(key: String) = promptFutures[key]?.isDone == false || lockManager.isWaiting(key)
+        return waiting(generateKey(group, sender)) || waiting(generateKey(group = group)) ||
+                waiting(generateKey(sender = sender))
+    }
+
     /**
      * 通知匹配的锁（用于消息分发）
      */
@@ -464,6 +466,9 @@ object AsyncMessageUtil {
                 timeouts[key] = System.currentTimeMillis() + timeout
             }
         }
+
+        fun isWaiting(key: String): Boolean =
+            futures[key]?.isDone == false && (timeouts[key] ?: 0L) > System.currentTimeMillis()
 
         fun completeFuture(key: String, message: MessageEvent): Boolean {
             val future = futures[key] ?: return false
