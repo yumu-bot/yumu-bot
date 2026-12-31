@@ -96,11 +96,18 @@ class AnnualSummaryService(
         }
         val targetUsername = target?.username ?: requestedName.ifBlank { targetID.toString() }
         // Bot 使用统计按调用者的 QQ/频道联系人记录, 与 osu! 账号无关.
-        // 查自己时用发送者 contactID; 查别人时要换成目标玩家绑定的 QQ, 否则会统计到管理员自己头上.
-        val botContactID = if (self?.userID == targetID) {
-            event.sender.contactID
+        // 查自己时用发送者 contactID; 查别人时优先用本次指令里直接指定的 QQ (at / qq=),
+        // 只有按名字 / uid 查询时才需要从 osu! 账号反查 QQ.
+        // 一个 osu! 账号可能绑定多个 QQ, 直接使用指令中的 QQ 可以避免反查产生歧义.
+        val specifiedQQ = if (event.hasAt()) {
+            event.target
         } else {
-            bindDao.getQQOrNull(targetID)
+            context[ExtractType.QQ].firstOrNull()?.toLongOrNull()
+        }
+        val botContactID = when {
+            self?.userID == targetID -> event.sender.contactID
+            specifiedQQ != null -> specifiedQQ
+            else -> bindDao.getQQOrNull(targetID)
         }
         // 默认模式同样走 CommandUtil.getMode：显式模式 > 群组默认模式 > 玩家绑定模式 > OSU。
         val mode = commandUtil.getMode(context, event, targetID)

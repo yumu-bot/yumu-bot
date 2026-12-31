@@ -14,7 +14,9 @@ interface BindQQMapper : JpaRepository<QQBindLite, Long>, JpaSpecificationExecut
     @Query("select qb from QQBindLite qb where qb.osuUser.userID in (:userIDs)")
     fun findAllByUserID(userIDs: Iterable<Long>): List<QQBindLite>
 
-    @Query("select qb from QQBindLite qb where qb.osuUser.userID = :userID")
+    // 一个 osu 账号原则上只绑定一个 QQ；历史数据可能因旧版本未清理而产生重复行，
+    // 这里限制返回一条，避免单条查询直接抛 NonUniqueResultException。
+    @Query("select qb from QQBindLite qb where qb.osuUser.userID = :userID order by qb.qq asc limit 1")
     fun findByUserID(userID: Long): QQBindLite?
 
     @Query("select count(o) from OsuBindUserLite o where o.userID = :userID")

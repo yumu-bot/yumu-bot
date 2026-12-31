@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional
 
 interface SBQQBindMapper: JpaRepository<SBQQBindLite, Long>, JpaSpecificationExecutor<SBQQBindLite> {
 
-    @Query("select qq from SBQQBindLite qb where qb.bindUserLite.userID = :userID")
+    @Query("select qb from SBQQBindLite qb where qb.bindUserLite.userID = :userID order by qb.qq asc limit 1")
     fun findByUserID(userID: Long?): SBQQBindLite?
 
     @Query("select count(o) from SBBindUserLite o where o.userID = :userID") fun countByUserID(userID: Long?): Int
