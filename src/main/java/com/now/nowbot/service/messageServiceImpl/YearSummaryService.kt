@@ -112,6 +112,12 @@ class YearSummaryService(
         val botTotals = botTotalsService.get(year, asOf)
         val dailyMaxIncreases = dailyMaxIncreases(dailyByMode)
         val dailyDescriptions = dailyTips(dailyByMode)
+        val botStories = botSummary.stories.map { story ->
+            story.copy(metricUnit = botStoryMetricUnit(story.type))
+        }
+        val botSummaryStory = botSummary.summary?.let { story ->
+            story.copy(metricUnit = botStoryMetricUnit(story.type))
+        }
         return YearSummary(
             userID,
             profile.username,
@@ -127,10 +133,10 @@ class YearSummaryService(
             dailyMaxIncreases = dailyMaxIncreases,
             dailyTips = dailyDescriptions,
             scores = evidenceScores,
-            bestScores = YearBestScores(count = bestScoreCount, scores = bestScores),
+            bestScores = YearBestScores(count = bestScoreCount, metricUnit = "x", scores = bestScores),
             bot = botSummary.usage,
-            botStories = botSummary.stories,
-            botSummary = botSummary.summary,
+            botStories = botStories,
+            botSummary = botSummaryStory,
             botTotals = botTotals,
             user = profile,
         )
@@ -507,7 +513,7 @@ class YearSummaryService(
                 YearStoryType.COMEBACK, YearStoryType.REVENGE, YearStoryType.FORMER_LIMIT -> ids.takeLast(2)
                 else -> if (ids.size > 2) listOf(ids.first(), ids.last()) else ids
             }
-            story.copy(evidenceScoreIDs = samples)
+            story.copy(evidenceScoreIDs = samples, metricUnit = storyMetricUnit(story.type))
         }
         val dailyCounts = scores.groupingBy { it.day() }.eachCount().toSortedMap()
         val beatmapCount = scores.map { it.beatmapID }.distinct().size
@@ -831,6 +837,42 @@ class YearSummaryService(
     private fun storyTieBreak(story: YearStory): Double = with(story.metrics) {
         get("attempts") ?: get("repetitions") ?: get("unweightedRecordPpGain") ?: get("pp") ?: get("accuracyGain")
         ?: get("recordCount") ?: get("daysAway") ?: 0.0
+    }
+
+    private fun storyMetricUnit(type: YearStoryType): String? = when (type) {
+        YearStoryType.MOST_PLAYED,
+        YearStoryType.MOST_RETRIES,
+        YearStoryType.LAST_TRY_BEST,
+        YearStoryType.PP_STREAK,
+        YearStoryType.FINAL_STEP,
+        -> "x"
+
+        YearStoryType.REVENGE,
+        YearStoryType.UNBROKEN_RECORD,
+        -> "d"
+
+        YearStoryType.IMMEDIATE_RETRY -> "s"
+
+        else -> null
+    }
+
+    private fun botStoryMetricUnit(type: YearBotStoryType): String? = when (type) {
+        YearBotStoryType.BOT_USAGE,
+        YearBotStoryType.MOST_USED_SERVICE,
+        YearBotStoryType.BUSIEST_BOT_DAY,
+        YearBotStoryType.BOT_NIGHT_OWL,
+        YearBotStoryType.BOT_SERVICE_EXPLORER,
+        YearBotStoryType.BOT_SESSION_COMPANION,
+        -> "x"
+
+        YearBotStoryType.BOT_STREAK,
+        YearBotStoryType.BOT_ACTIVE_DAYS,
+        YearBotStoryType.BOT_RETURN_AFTER_GAP,
+        -> "d"
+
+        YearBotStoryType.BOT_PEAK_HOUR -> "h"
+
+        else -> null
     }
 
     private fun selectStories(candidates: List<YearStory>): List<YearStory> {

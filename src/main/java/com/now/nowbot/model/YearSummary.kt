@@ -127,6 +127,7 @@ data class YearBotStory(
     val description: String,
     val metrics: Map<String, Double>,
     val quality: Double,
+    val metricUnit: String? = null,
     @get:JsonFormat(shape = JsonFormat.Shape.STRING)
     val firstCallAt: Instant? = null,
     @get:JsonFormat(shape = JsonFormat.Shape.STRING)
@@ -254,6 +255,7 @@ data class YearStory(
     val quality: Double,
     val sessionKey: Long? = null,
     val notes: List<String> = emptyList(),
+    val metricUnit: String? = null,
 ) {
     val title: String get() = type.title
     val category: YearStoryCategory get() = type.category
@@ -269,6 +271,7 @@ data class YearBestScores(
     val title: String = "今年新增最佳成绩",
     val description: String = "目标年内取得、目前仍在个人最佳中的成绩，按 PP 降序取前 20 条。",
     val count: Int = 0,
+    val metricUnit: String? = null,
     val scores: List<LazerScore> = emptyList(),
 )
 
