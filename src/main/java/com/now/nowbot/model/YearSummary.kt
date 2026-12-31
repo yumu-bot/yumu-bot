@@ -247,7 +247,7 @@ data class YearStory(
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class YearBestScores(
     val title: String = "今年新增最佳成绩",
-    val description: String = "目标年内取得、目前仍在个人最佳中的成绩, 按 PP 降序取前 20 条.",
+    val description: String = "目标年内取得、目前仍在个人最佳中的成绩，按 PP 降序取前 20 条。",
     val count: Int = 0,
     val scores: List<LazerScore> = emptyList(),
 )

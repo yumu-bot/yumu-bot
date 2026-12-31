@@ -47,7 +47,7 @@ class AnnualSummaryService(
         if (!matcher.matches()) return false
         val now = LocalDate.now(ZONE)
         if (!isOpen(event, now)) {
-            throw TipsException("年度总结仅在每年 1 月 (UTC+8) 开放, 当前暂不可用.")
+            throw TipsException("年度总结仅在每年 1 月 (UTC+8) 开放，当前暂不可用。")
         }
 
         // 与 ScorePRService 使用同一套玩家参数解析: 模式、玩家名、uid、at 等都先剥离,
@@ -64,11 +64,11 @@ class AnnualSummaryService(
         val context = pipeline.context
         val modes = context[ExtractType.MODE]
         if (modes.size > 1) {
-            throw TipsException("请只指定一个模式, 用法: !年度总结 [玩家名] [:模式].")
+            throw TipsException("请只指定一个模式，用法: !年度总结 [玩家名] [:模式]。")
         }
         val explicitMode = modes.singleOrNull().toOsuMode()
         if (modes.isNotEmpty() && explicitMode.modeValue.toInt() !in 0..3) {
-            throw TipsException("无效模式, 请使用 :o / :t / :c / :m 或 :0 / :1 / :2 / :3.")
+            throw TipsException("无效模式，请使用 :o / :t / :c / :m 或 :0 / :1 / :2 / :3。")
         }
 
         val self = bindDao.getBindFromQQOrNull(event.sender.contactID)
@@ -81,12 +81,12 @@ class AnnualSummaryService(
                 context,
                 event,
                 onNull = { isMyself ->
-                    if (isMyself) throw TipsException("未绑定账号, 年度总结不可用.")
+                    if (isMyself) throw TipsException("未绑定账号，年度总结不可用。")
                     else throw NoSuchElementException.Player()
                 },
             ) ?: throw NoSuchElementException.Player()
         } else {
-            self?.userID ?: throw TipsException("未绑定账号, 年度总结不可用.")
+            self?.userID ?: throw TipsException("未绑定账号，年度总结不可用。")
         }
 
         val target = if (self?.userID == targetID) {
@@ -128,12 +128,12 @@ class AnnualSummaryService(
         if (summary.modes.isEmpty()) {
             val reason = summary.skippedModes.firstOrNull { it.mode == param.mode.modeValue }?.reason
                 ?: "没有可用的年度统计数据"
-            event.replyAsync("${summary.year} 年 ${param.mode.fullName} 年度总结不可用: $reason.")
+            event.replyAsync("${summary.year} 年 ${param.mode.fullName} 年度总结不可用: $reason。")
             return null
         }
         val images = imageService.getPanelYear(summary)
         if (images.isEmpty()) {
-            event.replyAsync("${summary.year} 年 ${param.mode.fullName} 没有可展示的年度总结图片.")
+            event.replyAsync("${summary.year} 年 ${param.mode.fullName} 没有可展示的年度总结图片。")
             return null
         }
         images.forEach { event.reply(it) }
