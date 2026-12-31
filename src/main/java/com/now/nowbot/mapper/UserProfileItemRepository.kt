@@ -16,6 +16,9 @@ interface UserProfileItemRepository : JpaRepository<UserProfileItem, UserProfile
     @Query("select new com.now.nowbot.entity.UserProfileKey(p.userId, p.type) from UserProfileItem p where p.review.reviewId = :id")
     fun findReviewKey(id: UUID): UserProfileKey?
 
+    @Query("select p from UserProfileItem p where p.userId = :userId and p.review.reviewId is not null order by p.lastUpdate desc, p.type")
+    fun findPendingReviews(userId: Long): List<UserProfileItem>
+
     @Query(
         value = "SELECT 1 FROM pg_advisory_xact_lock(hashtext('custom'), hashtext(cast(:userId as text)))",
         nativeQuery = true

@@ -11,6 +11,7 @@ import com.now.nowbot.qq.onebot.event.GroupMessageEvent
 import com.now.nowbot.restrict.RestrictUtils.isSuperAdmin
 import com.now.nowbot.service.BountyChallengeService
 import com.now.nowbot.service.MessageService
+import com.now.nowbot.service.ScoreTranslationService
 import com.now.nowbot.throwable.botRuntimeException.PermissionException
 import com.now.nowbot.util.Instruction
 import com.now.nowbot.util.JacksonUtil
@@ -27,6 +28,7 @@ import com.now.nowbot.throwable.botRuntimeException.IllegalArgumentException as 
 @Service("BOUNTY")
 class BountyService(
     private val challenge: BountyChallengeService,
+    private val translation: ScoreTranslationService,
     private val bounties: BountyRepository,
     private val completions: BountyCompletionRepository,
 ) : MessageService<String> {
@@ -48,6 +50,7 @@ class BountyService(
         val lines = param.lines()
         val tokens = lines.first().trim().split(REGEX_SPACE_MORE)
         val action = tokens.first().lowercase()
+        if (action == "trans") return translation.translate(param.drop(action.length).trimStart())
         if (action != "add" && lines.size > 1) return HELP
         val args = tokens.drop(1).map { it.toLongOrNull()?.takeIf { n -> n > 0 } ?: return HELP }
         val count = when (action) {
@@ -196,6 +199,7 @@ class BountyService(
         val HELP = """
             !by | !by <编号> | !by history
             !by template [BID] 生成发布模板, 名额留空不限, 截止最长 30 天
+            !by trans <成绩条件> 将自然语言转换为 ScoreIR
             !by check [编号] 检查最近 100 条成绩
             !by submit <编号> <Score ID> 补交成绩
             !by me | !by proof <编号> 查看记录和凭证

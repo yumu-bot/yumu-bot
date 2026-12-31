@@ -39,11 +39,7 @@ object ContextUtil {
     }
 
     val isTestUser
-        get() = getContext(
-            "isTest",
-            java.lang.Boolean.FALSE,
-            Boolean::class.java
-        )!!
+        get() = getContext("isTest", Boolean::class.javaObjectType) == true
 
     @JvmStatic
     val isBreakAop

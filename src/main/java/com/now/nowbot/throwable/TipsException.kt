@@ -2,11 +2,7 @@ package com.now.nowbot.throwable
 
 open class TipsException : Exception, BotException {
     override var message: String? = ""
-        get() {
-            return field?.ifBlank {
-                super.message!!
-            } ?: super.message!!
-        }
+        get() = field?.takeIf { it.isNotBlank() } ?: super.message
     final override var image: ByteArray? = null
 
     constructor()

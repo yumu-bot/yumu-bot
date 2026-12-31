@@ -34,14 +34,14 @@ class QQMessageCacheProvider(
         instance = this
     }
 
-    fun putMessage(message: GroupMessageEvent): Boolean {
+    fun putMessage(message: GroupMessageEvent, onFailure: ((Exception) -> Unit)? = null): Boolean {
         val groupID = message.groupId ?: return false
         val messageID = message.messageId?.toLong() ?: return false
         val senderID = message.sender?.userId ?: message.userId ?: return false
         val botID = message.selfId ?: return false
         val isBot = senderID == botID || senderID in botContainer.robots.keys
         val time = message.time ?: return false
-        val cached = writeCache(groupID, messageID) {
+        val cached = writeCache(groupID, messageID, onFailure) {
             repository.put(
                 groupID, messageID, senderID, botID, isBot,
                 if (time >= 10_000_000_000L) time / 1000 else time,
@@ -64,10 +64,13 @@ class QQMessageCacheProvider(
     }
 
     // 缓存故障不能中断收信或触发已发送消息的重试.
-    private inline fun writeCache(groupID: Long, messageID: Long, write: () -> Int): Boolean = try {
+    private inline fun writeCache(
+        groupID: Long, messageID: Long, noinline onFailure: ((Exception) -> Unit)? = null, write: () -> Int
+    ): Boolean = try {
         write() > 0
     } catch (e: Exception) {
         log.warn("群消息缓存写入失败, group={}, message={}", groupID, messageID, e)
+        onFailure?.invoke(e)
         false
     }
 

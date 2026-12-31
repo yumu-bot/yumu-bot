@@ -39,8 +39,9 @@ class CustomReview(
     var sourceGroupId: Long?,
     var sourceBotId: Long?,
 
+    // 仅兼容之前存入数据库的待审图片.
     @JdbcTypeCode(SqlTypes.VARBINARY)
-    var reviewImage: ByteArray,
+    var reviewImage: ByteArray? = null,
 
     @Column(unique = true)
     var reviewId: UUID = UUID.randomUUID(),

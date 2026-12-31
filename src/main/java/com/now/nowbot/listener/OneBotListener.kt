@@ -101,36 +101,43 @@ class OneBotListener(
     @GroupMessageHandler
     @Async
     fun handle(bot: Bot, groupEvent: GroupMessageEvent) {
-        val time = groupEvent.time.let { if (it < 10_000_000_000L) it else it / 1000L }
-        if (System.currentTimeMillis() / 1000L - time > 30) return
+        val senderID = groupEvent.sender?.userId ?: groupEvent.userId ?: return
+        val event = OneBotGroupMessageEvent(bot, groupEvent)
+        if (senderID == 365246692L) ContextUtil.setContext("isTest", true)
+        try {
+            val time = groupEvent.time.let { if (it < 10_000_000_000L) it else it / 1000L }
+            if (System.currentTimeMillis() / 1000L - time > 30) return
 
-        val crc = CRC32C().apply { update(groupEvent.rawMessage.orEmpty().toByteArray(Charsets.UTF_8)) }
-        val messageID = "onebot:${groupEvent.groupId}:${groupEvent.sender.userId}:$time:${crc.value}"
-
-        idempotentService.executeIdempotent(messageID, bot.selfId, 30) {
-            if (messageCacheProvider.putMessage(groupEvent)) {
-                val payload = "$instanceID:${groupEvent.groupId}:${groupEvent.sender.userId}:${groupEvent.messageId}"
-                runCatching { notifications.publish(REPLY, payload) }
-                    .onFailure { log.warn("发送群消息回复通知失败", it) }
-            }
-
-            val event = OneBotGroupMessageEvent(bot, groupEvent)
-
-            if (event.sender.contactID == 365246692L) {
-                ContextUtil.setContext("isTest", java.lang.Boolean.TRUE)
-            }
-
-            try {
-                RestrictImplement.onMessage(event) { messageEvent: MessageEvent, e: Throwable ->
-                    this.errorHandle(messageEvent, e)
+            val crc = CRC32C().apply { update(groupEvent.rawMessage.orEmpty().toByteArray(Charsets.UTF_8)) }
+            val messageID = "onebot:${groupEvent.groupId}:$senderID:$time:${crc.value}"
+            idempotentService.executeIdempotent(messageID, bot.selfId, 30) {
+                val report: ((Throwable) -> Unit)? = if (ContextUtil.isTestUser) {
+                    { e -> replyTestException(event, e) }
+                } else null
+                if (messageCacheProvider.putMessage(groupEvent, report)) {
+                    val payload = "$instanceID:${groupEvent.groupId}:$senderID:${groupEvent.messageId}"
+                    runCatching { notifications.publish(REPLY, payload) }.onFailure {
+                        log.warn("发送群消息回复通知失败", it)
+                        report?.invoke(it)
+                    }
                 }
-            } finally {
-                ContextUtil.remove()
+
+                RestrictImplement.onMessage(event, ::errorHandle)
             }
+        } catch (e: Exception) {
+            if (!ContextUtil.isTestUser) throw e
+            errorHandle(event, e)
+        } finally {
+            ContextUtil.remove()
         }
     }
 
     fun errorHandle(event: MessageEvent, e: Throwable) {
+        if (ContextUtil.isTestUser) {
+            if (e !is BotException) log.warn("测试消息处理异常", e)
+            replyTestException(event, e)
+            return
+        }
         when (e) {
             is BotException -> handleBotException(event, e)
             is SocketTimeoutException,
@@ -140,11 +147,29 @@ class OneBotListener(
             is UnknownHttpStatusCodeException
                 -> handleNetworkException(event, e)
             is LogException -> log.info(e.message)
-            is ExecutionException -> event.replyAsync(MessageChain(e.cause!!.message!!))
+            is ExecutionException -> event.replyAsync(MessageChain(e.cause ?: e))
             is IllegalArgumentException -> log.error("正则异常", e)
             is DecodingException -> log.error("JSON 解码异常", e)
             else -> handleOtherException(event, e)
         }
+    }
+
+    private fun replyTestException(event: MessageEvent, e: Throwable) {
+        val seen = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+        var root = e
+        while (seen.add(root)) root = root.cause ?: (root as? LogException)?.throwable ?: break
+
+        val text = if (root === e) e.description() else "${e.description()}\n根因: ${root.description()}"
+        val image = (e as? BotException)?.image ?: (root as? BotException)?.image
+        event.replyAndRecallAsync(if (image == null) text else MessageChain(text, image), RECALL_TIME)
+    }
+
+    private fun Throwable.description(): String {
+        val type = javaClass.simpleName.ifEmpty { javaClass.name }
+        val detail = message?.trim()?.take(500) ?: return type
+        if (detail.isEmpty()) return type
+        if (SENSITIVE.containsMatchIn(detail)) return "$type: [已隐藏敏感信息]"
+        return "$type: $detail"
     }
 
     private fun handleBotException(event: MessageEvent, e: BotException) {
@@ -169,6 +194,9 @@ class OneBotListener(
 
     companion object {
         private const val REPLY = "nowbot_reply"
+        private val SENSITIVE = Regex(
+            """(?i)\bbearer\s+|\b(?:authorization|cookie|password|(?:access[_-]?|refresh[_-]?)?token|client[_-]?secret|api[_-]?key)["']?\s*[:=]"""
+        )
         val RECALL_TIME: Duration = 100.seconds
         private var messageServiceMap: MutableMap<String?, MessageService<*>?>? = null
     }
