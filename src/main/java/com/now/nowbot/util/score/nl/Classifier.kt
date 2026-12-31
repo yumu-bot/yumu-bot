@@ -1,117 +1,120 @@
-package com.now.nowbot.util.score.nl;
+package com.now.nowbot.util.score.nl
 
-import ai.onnxruntime.OnnxTensor;
-import ai.onnxruntime.OrtEnvironment;
-import ai.onnxruntime.OrtException;
-import ai.onnxruntime.OrtSession;
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtException
+import ai.onnxruntime.OrtSession
+import java.text.Normalizer
+import java.util.regex.Matcher
+import java.util.regex.Pattern
 
-import java.text.Normalizer;
-import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+internal class Classifier(model: ByteArray) : AutoCloseable {
+    companion object {
+        val NUMBER: Pattern = Pattern.compile("[0-9]+(?:\\.[0-9]+)?")
+        private val ENV = OrtEnvironment.getEnvironment()
+        private val BLANK = Pattern.compile("[\\s\\p{Z}]+")
+        private val JUDGEMENT = Pattern.compile("50|100|200|300|320")
 
-final class Classifier implements AutoCloseable {
-    static final         Pattern              NUMBER    = Pattern.compile("[0-9]+(?:\\.[0-9]+)?");
-    private static final OrtEnvironment       ENV       = OrtEnvironment.getEnvironment();
-    private static final Pattern              BLANK     = Pattern.compile("[\\s\\p{Z}]+");
-    private static final Pattern              JUDGEMENT = Pattern.compile("50|100|200|300|320");
-    final                Segmenter            segmenter;
-    private final        OrtSession           session;
-    private final        Map<String, Integer> vocab     = new HashMap<>();
-    private final        String[]             fields, actions, links;
+        fun clean(text: String): String =
+            BLANK.matcher(Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase()).replaceAll("")
 
-    Classifier(byte[] model) throws OrtException {
-        try (var options = new OrtSession.SessionOptions()) {
-            options.setIntraOpNumThreads(1);
-            options.setInterOpNumThreads(1);
-            session = ENV.createSession(model, options);
+        fun judgement(text: String, m: Matcher): Boolean {
+            if (!JUDGEMENT.matcher(m.group()).matches()) return false
+            val left = text.substring(0, m.start()).trimEnd(Character::isWhitespace)
+            val right = text.substring(m.end()).trimStart(Character::isWhitespace)
+            return left.endsWith("n") || left.endsWith("count") ||
+                    (left.endsWith("判定") && !left.matches(Regex(".*[0-9]判定"))) || right.startsWith("判定") ||
+                    right.startsWith("的个数") || right.startsWith("的数量") || right.startsWith("的次数") ||
+                    right.startsWith("判的个数") || right.startsWith("判数")
         }
+    }
+
+    val segmenter: Segmenter
+    private val session = OrtSession.SessionOptions().use { options ->
+        options.setIntraOpNumThreads(1)
+        options.setInterOpNumThreads(1)
+        ENV.createSession(model, options)
+    }
+    private val vocab = HashMap<String, Int>()
+    private val fields: Array<String>
+    private val actions: Array<String>
+    private val links: Array<String>
+
+    init {
         try {
-            var meta = session.getMetadata().getCustomMetadata();
-            if (!List.of("scorenl-1", "scorenl-1.1").contains(meta.getOrDefault("version", ""))) {
-                throw new IllegalArgumentException("Not a supported ScoreNL model");
-            }
-            for (String gram : meta.get("vocab").split("\n")) vocab.put(gram, vocab.size() + 1);
-            fields = meta.get("field").split("\n");
-            actions = meta.get("action").split("\n");
-            links = meta.get("link").split("\n");
-            segmenter = new Segmenter(meta.get("connectors").split("\n"));
-        } catch (RuntimeException | OrtException e) {
-            session.close();
-            throw e;
+            val meta = session.metadata.customMetadata
+            require(meta["version"] in listOf("scorenl-1", "scorenl-1.1")) { "Not a supported ScoreNL model" }
+            val newline = Pattern.compile("\n")
+            for (gram in newline.split(meta["vocab"]!!)) vocab[gram] = vocab.size + 1
+            fields = newline.split(meta["field"]!!)
+            actions = newline.split(meta["action"]!!)
+            links = newline.split(meta["link"]!!)
+            segmenter = Segmenter(newline.split(meta["connectors"]!!))
+        } catch (e: Exception) {
+            if (e is RuntimeException || e is OrtException) session.close()
+            throw e
         }
     }
 
-    static String clean(String text) {
-        return BLANK.matcher(Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)).replaceAll("");
-    }
-
-    static boolean judgement(String text, Matcher m) {
-        if (!JUDGEMENT.matcher(m.group()).matches()) return false;
-        String left = text.substring(0, m.start()).stripTrailing(), right = text.substring(m.end()).stripLeading();
-        return left.endsWith("n") || left.endsWith("count") || (left.endsWith("判定") && !left.matches(".*[0-9]判定")) || right.startsWith("判定")
-                || right.startsWith("的个数") || right.startsWith("的数量") || right.startsWith("的次数")
-                || right.startsWith("判的个数") || right.startsWith("判数");
-    }
-
-    private static int best(float[] logits) {
-        int best = 0;
-        for (int i = 0; i < logits.length; i++) {
-            if (!Float.isFinite(logits[i])) throw new IllegalStateException("Non-finite ONNX output");
-            if (logits[i] > logits[best]) best = i;
+    private fun best(logits: FloatArray): Int {
+        var best = 0
+        for (i in logits.indices) {
+            check(logits[i].isFinite()) { "Non-finite ONNX output" }
+            if (logits[i] > logits[best]) best = i
         }
-        return best;
+        return best
     }
 
-    private static double score(float[] logits, int best) {
-        double sum = 0;
-        for (float v : logits) sum += Math.exp(v - logits[best]);
-        return 1.0 / sum;
+    private fun score(logits: FloatArray, best: Int): Double {
+        var sum = 0.0
+        for (v in logits) sum += Math.exp((v - logits[best]).toDouble())
+        return 1.0 / sum
     }
 
-    private List<Integer> encode(String raw) {
-        String text = Normalizer.normalize(raw, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
-        Matcher m = NUMBER.matcher(text);
-        StringBuilder word = new StringBuilder("^");
-        while (m.find()) m.appendReplacement(word, judgement(text, m) ? m.group() : "#");
-        String compact = BLANK.matcher(m.appendTail(word).append('$')).replaceAll("");
-        List<Integer> ids = new ArrayList<>();
-        for (int n = 1; n <= 3; n++) {
-            for (int i = 0; i + n <= compact.length(); i++) {
-                Integer id = vocab.get(compact.substring(i, i + n));
-                if (id != null) ids.add(id);
+    private fun encode(raw: String): List<Int> {
+        val text = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase()
+        val m = NUMBER.matcher(text)
+        val word = StringBuilder("^")
+        while (m.find()) m.appendReplacement(word, if (judgement(text, m)) m.group() else "#")
+        val compact = BLANK.matcher(m.appendTail(word).append('$')).replaceAll("")
+        val ids = mutableListOf<Int>()
+        for (n in 1..3) {
+            for (i in 0..compact.length - n) {
+                vocab[compact.substring(i, i + n)]?.let { ids.add(it) }
             }
         }
-        return ids;
+        return ids
     }
 
-    List<Prediction> classify(List<String> text) throws OrtException {
-        var ids = text.stream().map(this::encode).toList();
-        int width = ids.stream().mapToInt(List::size).max().orElseThrow() + 1;
-        long[][] values = new long[ids.size()][width];
-        for (int i = 0; i < ids.size(); i++) {
-            for (int j = 0; j < ids.get(i).size(); j++) values[i][j] = ids.get(i).get(j);
+    @Suppress("UNCHECKED_CAST")
+    fun classify(text: List<String>): List<Prediction> {
+        val ids = text.map(::encode)
+        val width = ids.maxOf { it.size } + 1
+        val values = Array(ids.size) { LongArray(width) }
+        for (i in ids.indices) {
+            for (j in ids[i].indices) values[i][j] = ids[i][j].toLong()
         }
-        try (var input = OnnxTensor.createTensor(ENV, values);
-             var result = session.run(Map.of("tokens", input))) {
-            float[][] field = (float[][]) result.get("field").orElseThrow().getValue();
-            float[][] action = (float[][]) result.get("action").orElseThrow().getValue();
-            float[][] link = (float[][]) result.get("link").orElseThrow().getValue();
-            List<Prediction> predictions = new ArrayList<>();
-            for (int i = 0; i < ids.size(); i++) {
-                int f = best(field[i]), a = best(action[i]);
-                predictions.add(new Prediction(fields[f], actions[a], links[best(link[i])],
-                        score(field[i], f), score(action[i], a)));
+        OnnxTensor.createTensor(ENV, values).use { input ->
+            session.run(mapOf("tokens" to input)).use { result ->
+                val field = result.get("field").orElseThrow().value as Array<FloatArray>
+                val action = result.get("action").orElseThrow().value as Array<FloatArray>
+                val link = result.get("link").orElseThrow().value as Array<FloatArray>
+                return ids.indices.map { i ->
+                    val f = best(field[i])
+                    val a = best(action[i])
+                    Prediction(fields[f], actions[a], links[best(link[i])], score(field[i], f), score(action[i], a))
+                }
             }
-            return predictions;
         }
     }
 
-    @Override
-    public void close() throws OrtException {
-        session.close();
-    }
+    override fun close() = session.close()
 
-    record Prediction(String field, String action, String link, double fieldScore, double actionScore) {
-    }
+    data class Prediction(
+        val field: String,
+        val action: String,
+        val link: String,
+        val fieldScore: Double,
+        val actionScore: Double
+    )
 }

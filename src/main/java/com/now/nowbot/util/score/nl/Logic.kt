@@ -1,146 +1,134 @@
-package com.now.nowbot.util.score.nl;
+package com.now.nowbot.util.score.nl
 
-import java.util.ArrayList;
-import java.util.List;
+internal class Logic {
+    private val tokens = mutableListOf<Token>()
+    private val doubts = mutableListOf<Doubt>()
+    private var pos = 0
+    private var variant = 0
 
-import static com.now.nowbot.util.score.nl.Node.*;
+    companion object {
+        fun gap(text: String): String = Classifier.clean(text).replace('\u3001', ',').replace('\u3002', ';')
+            .replace(Regex("(?:只看|只要|只留|筛选|满足)(?=\\()|(?<=\\))(?:的成绩|的)$"), "")
+            .replace(Regex("(?:不要|并非|非|不是|排除|不满足|不)(?=\\()"), "!")
 
-final class Logic {
-    private final List<Token> tokens = new ArrayList<>();
-    private final List<Doubt> doubts = new ArrayList<>();
-    private       int         pos;
-    private       int         variant;
+        fun words(gap: String) = gap.replace(Regex("[!()]"), "")
 
-    static String gap(String text) {
-        return Classifier.clean(text).replace('\u3001', ',').replace('\u3002', ';')
-                .replaceAll("(?:只看|只要|只留|筛选|满足)(?=\\()|(?<=\\))(?:的成绩|的)$", "")
-                .replaceAll("(?:不要|并非|非|不是|排除|不满足|不)(?=\\()", "!");
+        private fun invalid() = IllegalArgumentException("Invalid or incomplete logical structure")
     }
 
-    static String words(String gap) {
-        return gap.replaceAll("[!()]", "");
-    }
-
-    private static IllegalArgumentException invalid() {
-        return new IllegalArgumentException("Invalid or incomplete logical structure");
-    }
-
-    Node build(List<String> parts, List<String> inputs, List<Classifier.Prediction> predictions) {
-        int count = parts.size() / 2;
-        List<Node> atoms = new ArrayList<>();
-        for (int i = 0; i < count; i++) atoms.add(Atoms.decode(inputs.get(2 * i), i + 1, predictions.get(2 * i)));
-        for (int i = 0; i <= count; i++) {
-            String gap = gap(parts.get(2 * i));
+    fun build(parts: List<String>, inputs: List<String>, predictions: List<Classifier.Prediction>): Node {
+        val count = parts.size / 2
+        val atoms = MutableList(count) { i -> Atoms.decode(inputs[2 * i], i + 1, predictions[2 * i]) }
+        for (i in 0..count) {
+            var gap = gap(parts[2 * i])
             while (gap.startsWith(")")) {
-                tokens.add(new Token(")", 0, null));
-                gap = gap.substring(1);
+                tokens.add(Token(")", 0))
+                gap = gap.substring(1)
             }
-            String words = words(gap);
+            val words = words(gap)
             if (i == count) {
-                if (!gap.matches("[,;]*")) throw invalid();
-                break;
+                if (!gap.matches(Regex("[,;]*"))) throw invalid()
+                break
             }
             if (i > 0) {
-                String relation = predictions.get(2 * i - 1).link();
-                if (gap.equals("+") || (gap.isEmpty() && atoms.get(i - 1).field().equals("lazer") && atoms.get(i).field().equals("mod"))) {
-                    relation = "AND";
+                var relation = predictions[2 * i - 1].link
+                if (gap == "+" || (gap.isEmpty() && atoms[i - 1].field == "lazer" && atoms[i].field == "mod")) {
+                    relation = "AND"
                 }
-                if (words.contains("|") || words.contains("&")) {
-                    relation = switch (words) {
-                        case "||", "|" -> "OR";
-                        case "&&", "&" -> "AND";
-                        default -> throw invalid();
-                    };
+                if ('|' in words || '&' in words) {
+                    relation = when (words) {
+                        "||", "|" -> "OR"
+                        "&&", "&" -> "AND"
+                        else -> throw invalid()
+                    }
                 }
-                if (relation.equals("RANK_TAIL")) {
-                    if (!Classifier.clean(parts.get(2 * i + 1)).equals("还是a") || !atoms.get(i).field().equals("rank"))
-                        throw invalid();
-                    atoms.set(i, atom("GE", i + 1, "rank", "A"));
-                    relation = "LOCAL";
+                if (relation == "RANK_TAIL") {
+                    if (Classifier.clean(parts[2 * i + 1]) != "还是a" || atoms[i].field != "rank") throw invalid()
+                    atoms[i] = Node.atom("GE", i + 1, "rank", "A")
+                    relation = "LOCAL"
                 }
-                tokens.add(new Token(relation, i + 1, null));
-            } else if (!words.matches("[,;]*(?:要么|既要)?")) throw invalid();
-            if (!gap.startsWith(words)) throw invalid();
-            for (int j = words.length(); j < gap.length(); j++) {
-                char c = gap.charAt(j);
-                if (c != '!' && c != '(') throw invalid();
-                tokens.add(new Token(String.valueOf(c), 0, null));
+                tokens.add(Token(relation, i + 1))
+            } else if (!words.matches(Regex("[,;]*(?:要么|既要)?"))) throw invalid()
+            if (!gap.startsWith(words)) throw invalid()
+            for (j in words.length until gap.length) {
+                val c = gap[j]
+                if (c != '!' && c != '(') throw invalid()
+                tokens.add(Token(c.toString(), 0))
             }
-            tokens.add(new Token("ATOM", i + 1, atoms.get(i)));
+            tokens.add(Token("ATOM", i + 1, atoms[i]))
         }
-        Node local = parse(0);
-        if (doubts.isEmpty()) return local;
-        if (doubts.size() > 1 || local.uncertain()) return parse(2);
-        Doubt d = doubts.get(0);
-        return choice(d.id, d.reason, local, parse(1));
+        val local = parse(0)
+        if (doubts.isEmpty()) return local
+        if (doubts.size > 1 || local.uncertain()) return parse(2)
+        val d = doubts[0]
+        return Node.choice(d.id, d.reason, local, parse(1))
     }
 
-    private Node parse(int variant) {
-        pos = 0;
-        this.variant = variant;
-        Node root = expression(0);
-        if (pos != tokens.size()) throw invalid();
-        return root;
+    private fun parse(variant: Int): Node {
+        pos = 0
+        this.variant = variant
+        val root = expression(0)
+        if (pos != tokens.size) throw invalid()
+        return root
     }
 
-    private Node term(int depth) {
-        if (depth > 8 || pos >= tokens.size()) throw invalid();
-        Token t = tokens.get(pos++);
-        return switch (t.op) {
-            case "!" -> not(term(depth + 1));
-            case "(" -> {
-                Node nested = expression(depth + 1);
-                if (pos >= tokens.size() || !tokens.get(pos++).op.equals(")")) throw invalid();
-                yield nested;
+    private fun term(depth: Int): Node {
+        if (depth > 8 || pos >= tokens.size) throw invalid()
+        val t = tokens[pos++]
+        return when (t.op) {
+            "!" -> Node.not(term(depth + 1))
+            "(" -> {
+                val nested = expression(depth + 1)
+                if (pos >= tokens.size || tokens[pos++].op != ")") throw invalid()
+                nested
             }
-            case "ATOM" -> {
-                Node n = t.atom;
-                if (!n.op().equals("CHOICE")) yield n;
-                if (variant == 0) doubts.add(new Doubt(n.id(), n.value()));
-                yield variant == 2 ? unknown(n.id(), "mod", n.value()) : n.children().get(variant);
+
+            "ATOM" -> {
+                val n = t.atom!!
+                if (n.op != "CHOICE") return n
+                if (variant == 0) doubts.add(Doubt(n.id, n.value))
+                if (variant == 2) Node.unknown(n.id, "mod", n.value) else n.children[variant]
             }
-            default -> throw invalid();
-        };
+
+            else -> throw invalid()
+        }
     }
 
-    private Node expression(int depth) {
-        List<Node> branches = new ArrayList<>();
-        branches.add(term(depth));
-        int focus = -1;
-        while (pos < tokens.size() && !tokens.get(pos).op.equals(")")) {
-            Token link = tokens.get(pos++);
-            Node right = term(depth);
-            String relation = link.op;
-            if (relation.equals("OR")) {
-                branches.add(right);
-                focus = -1;
-                continue;
+    private fun expression(depth: Int): Node {
+        val branches = mutableListOf(term(depth))
+        var focus = -1
+        while (pos < tokens.size && tokens[pos].op != ")") {
+            val link = tokens[pos++]
+            var right = term(depth)
+            var relation = link.op
+            if (relation == "OR") {
+                branches.add(right)
+                focus = -1
+                continue
             }
-            int last = branches.size() - 1;
-            if (relation.equals("PAUSE") && last > 0 && focus < 0) {
-                if (variant == 0) doubts.add(new Doubt(link.id, "AMBIGUOUS_SCOPE"));
-                if (variant == 1) relation = "GLOBAL";
-                if (variant == 2)
-                    right = unknown(link.id, right.field().isEmpty() ? "_" : right.field(), "AMBIGUOUS_SCOPE");
+            val last = branches.lastIndex
+            if (relation == "PAUSE" && last > 0 && focus < 0) {
+                when (variant) {
+                    0 -> doubts.add(Doubt(link.id, "AMBIGUOUS_SCOPE"))
+                    1 -> relation = "GLOBAL"
+                    2 -> right = Node.unknown(link.id, right.field.ifEmpty { "_" }, "AMBIGUOUS_SCOPE")
+                }
             }
-            if (relation.equals("GLOBAL")) {
-                Node all = group("OR", branches);
-                branches.clear();
-                branches.add(and(all, right));
-                focus = -1;
+            if (relation == "GLOBAL") {
+                val all = Node.group("OR", branches)
+                branches.clear()
+                branches.add(Node.and(all, right))
+                focus = -1
             } else {
-                if (relation.equals("FIRST")) focus = 0;
-                if (relation.equals("LOCAL")) focus = last;
-                int target = focus < 0 ? last : focus;
-                branches.set(target, and(branches.get(target), right));
+                if (relation == "FIRST") focus = 0
+                if (relation == "LOCAL") focus = last
+                val target = if (focus < 0) last else focus
+                branches[target] = Node.and(branches[target], right)
             }
         }
-        return group("OR", branches);
+        return Node.group("OR", branches)
     }
 
-    private record Token(String op, int id, Node atom) {
-    }
-
-    private record Doubt(int id, String reason) {
-    }
+    private data class Token(val op: String, val id: Int, val atom: Node? = null)
+    private data class Doubt(val id: Int, val reason: String)
 }

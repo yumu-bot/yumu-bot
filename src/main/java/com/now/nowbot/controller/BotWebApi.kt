@@ -61,6 +61,7 @@ import kotlin.time.Duration.Companion.days
     private val calculateApiService: OsuCalculateApiService,
     private val imageService: ImageService,
     private val discussionApiService: OsuDiscussionApiService,
+    private val diceService: DiceService,
     private val infoDao: OsuUserInfoDao,
     private val ppMinusDao: PPMinusDao,
 ) {
@@ -755,10 +756,11 @@ import kotlin.time.Duration.Companion.days
                 if (compare.isNullOrBlank()) {
                     message = String.format("%.0f", DiceService.getRandom(100))
                 } else {
-                    val isOnlyNumbers = compare.matches(REGEX_NUMBER)
+                    val text = compare.trim()
+                    val isOnlyNumbers = text.matches(REGEX_NUMBER)
 
                     if (isOnlyNumbers) {
-                        val r = DiceService.getRandom(compare.toIntOrNull() ?: 100)
+                        val r = DiceService.getRandom(text.toIntOrNull() ?: 100)
 
                         message = if (r <= 1) {
                             String.format("%.2f", r)
@@ -766,7 +768,7 @@ import kotlin.time.Duration.Companion.days
                             String.format("%.0f", r)
                         }
                     } else {
-                        message = DiceService.compare(compare)
+                        message = diceService.compare(text)
                     }
                 }
             } else {

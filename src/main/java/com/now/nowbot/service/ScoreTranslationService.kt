@@ -30,22 +30,22 @@ class ScoreTranslationService {
         } catch (_: IllegalArgumentException) {
             return "无法完整解析条件, 请检查数值, 括号和连接词. 一次最多支持 16 个条件."
         }
-        val preview = result.preview()
-        if (preview.action() == "PREVIEW") return preview.cel()
-        if (preview.action() == "CONFLICT") {
-            return preview.ids().joinToString(", ", prefix = "以下条件相互冲突: ") { "\"${result.span(it).text()}\"" }
+        val preview = result.preview
+        if (preview.action == "PREVIEW") return preview.cel
+        if (preview.action == "CONFLICT") {
+            return preview.ids.joinToString(", ", prefix = "以下条件相互冲突: ") { "\"${result.span(it).text}\"" }
         }
 
-        val id = preview.ids().first()
-        val part = "\"${result.span(id).text()}\""
-        val node = result.root().part(id)
-        return when (preview.action()) {
+        val id = preview.ids.first()
+        val part = "\"${result.span(id).text}\""
+        val node = result.root.part(id)
+        return when (preview.action) {
             "UNSUPPORTED" -> "暂不支持 $part, 请改用单条成绩的筛选条件."
-            "INVALID_VALUE" -> if (node?.field() == "acc") {
+            "INVALID_VALUE" -> if (node?.field == "acc") {
                 "$part 的准确率无效, 请填写 0% 到 100% 之间的值."
             } else "$part 的取值无效, 请检查数值和单位."
 
-            "ASK" -> when (node?.value()) {
+            "ASK" -> when (node?.value) {
                 "MISSING_THRESHOLD" -> "请补充 $part 的具体值和比较方式, 例如 pp >= 300."
                 "MISSING_OPERATOR", "AMBIGUOUS_COMPARISON" -> "请说明 $part 的比较方式, 例如大于, 等于或至少."
                 "AMBIGUOUS_UNIT" -> "请明确 $part 的单位."
@@ -59,7 +59,7 @@ class ScoreTranslationService {
     }
 
     private fun Node.part(partID: Int): Node? =
-        if (id() == partID) this else children().firstNotNullOfOrNull { it.part(partID) }
+        if (id == partID) this else children.firstNotNullOfOrNull { it.part(partID) }
 
     private fun unavailable(e: Throwable): String {
         log.warn("ScoreNL 加载或推理失败", e)
