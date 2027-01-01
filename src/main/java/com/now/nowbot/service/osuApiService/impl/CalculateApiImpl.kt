@@ -37,6 +37,7 @@ import me.aloic.rosupp.ScoreMode
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
 import kotlin.use
@@ -336,9 +337,14 @@ class CalculateApiImpl(
 
     override fun applyPPToScores(scores: Collection<LazerScore>) {
         runBlocking(Dispatchers.IO) {
-            val deferred = scores.map {
+            val deferred = scores.map { score ->
                 async {
-                    applyPPToScore(it)
+                    try {
+                        applyPPToScore(score)
+                    } catch (e: Exception) {
+                        if (e is CancellationException || e is InterruptedException) throw e
+                        log.warn("应用表现分：计算失败。scoreID={}", score.scoreID, e)
+                    }
                 }
             }
 

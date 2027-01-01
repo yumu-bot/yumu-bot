@@ -20,7 +20,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.*
-import java.util.concurrent.CancellationException
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -97,10 +96,10 @@ class YearSummaryService(
         // 证据成绩必须全部来自当年, 历史成绩只用于纪录等基线计算.
         val evidence = annual.asSequence()
             .filter { it.id in evidenceIDs }.distinctBy { it.id }.toList()
-        // 只重算即将展出的证据成绩; 故事选择和统计仍使用库内 PP, 不改变整体计算成本.
+        // 只补算即将展出的证据成绩缺失的 PP; 故事选择和统计仍使用库内 PP, 不改变整体计算成本.
         val evidenceScores = evidence.map { it.toLazerScore() }
         extendMissingBeatmaps(evidenceScores)
-        recalculateDisplayedPP(evidenceScores)
+        calculateApiService.applyPPToScores(evidenceScores)
         val (bestScoreCount, bestScores) = fetchBestScores(userID, eligibleModes, start, cutoff)
         // 绘图模块会展示谱面别名, 传出去的 LazerScore 需要先补上 alias.
         beatmapApiService.applyAlias(evidenceScores)
@@ -806,31 +805,6 @@ class YearSummaryService(
                     it,
                 )
             }
-    }
-
-    /**
-     * 只对即将展出的成绩重算 PP.
-     *
-     * applyPP 只在 pp <= 1e-4 时才会计算, 所以先清空再按谱面分组调用;
-     * 重算失败时恢复原值, 不影响展示.
-     */
-    private fun recalculateDisplayedPP(scores: Collection<LazerScore>) {
-        if (scores.isEmpty()) return
-
-        scores.groupBy { it.beatmapID }.forEach { (beatmapID, sameBeatmap) ->
-            val original = sameBeatmap.map { it.pp }
-            sameBeatmap.forEach { it.pp = 0.0 }
-            try {
-                calculateApiService.applyPPToScoresWithSameBeatmap(sameBeatmap)
-            } catch (e: Exception) {
-                if (e is CancellationException || e is InterruptedException) throw e
-                log.warn("年度总结重算 PP 失败, 保留原值: beatmapID={}", beatmapID, e)
-            } finally {
-                sameBeatmap.forEachIndexed { index, score ->
-                    if (!score.pp.isFinite() || score.pp <= 0.0) score.pp = original[index]
-                }
-            }
-        }
     }
 
     private fun split(scores: List<YearSummaryScore>, retry: Boolean): List<List<YearSummaryScore>> {
