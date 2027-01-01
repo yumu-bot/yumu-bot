@@ -15,10 +15,7 @@ import org.springframework.context.event.EventListener
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.stereotype.Service
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 
@@ -92,6 +89,10 @@ class RecoverableRestoreService(
      * 机器人反复重连时直接使用这里的结果，不会重复请求群列表。
      */
     private val botGroups = ConcurrentHashMap<Long, Set<Long>>()
+    private val groupRequests = ConcurrentHashMap<Bot, CompletableFuture<Set<Long>?>>()
+    private val groupExecutor = Executors.newThreadPerTaskExecutor(
+        Thread.ofVirtual().name("recoverable-groups-", 0).factory()
+    )
 
     private val running = AtomicBoolean(true)
 
@@ -205,7 +206,19 @@ class RecoverableRestoreService(
                 botContainer.robots[selfId]?.let { return it }
             }
         }
-        return null
+        if (!running.get()) return null
+
+        // 没有群任务时不预热缓存, 审核等首次查询只等到有一个在线账号匹配.
+        val match = CompletableFuture<Bot?>()
+        val requests = botContainer.robots.values.map { bot ->
+            groupsFor(bot).thenAccept { groups ->
+                if (groups != null && groupID in groups && botContainer.robots[bot.selfId] === bot) {
+                    match.complete(bot)
+                }
+            }
+        }
+        CompletableFuture.allOf(*requests.toTypedArray()).whenComplete { _, _ -> match.complete(null) }
+        return match.completeOnTimeout(null, 2, TimeUnit.SECONDS).join()
     }
 
     /**
@@ -242,6 +255,7 @@ class RecoverableRestoreService(
             }
 
             scheduler.shutdownNow()
+            groupExecutor.shutdownNow()
             worker.interrupt()
 
             try {
@@ -263,22 +277,43 @@ class RecoverableRestoreService(
             return
         }
 
-        val groups = botGroups[bot.selfId] ?: requestGroupIDs(bot)
-        if (groups == null && running.get() && attempt < MAX_RESUME_ATTEMPTS) {
-            scheduler.schedule({ scanBot(bot, attempt + 1) }, RESUME_RETRY_DELAY_SECONDS, TimeUnit.SECONDS)
+        if (botGroups[bot.selfId] == null && pendingGroupTasks().isEmpty()) {
+            scanningBots.remove(bot)
             return
         }
 
-        scanningBots.remove(bot)
-        if (!running.get() || botContainer.robots[bot.selfId] !== bot) return
-        if (groups == null) {
-            log.warn("可恢复任务: 机器人 {} 获取群列表失败 {} 次, 等待下次上线", bot.selfId, attempt)
-            return
-        }
-        if (groups.isEmpty()) return
+        groupsFor(bot).whenCompleteAsync({ groups, error ->
+            if (!running.get() || botContainer.robots[bot.selfId] !== bot) {
+                scanningBots.remove(bot)
+                return@whenCompleteAsync
+            }
+            if (error != null) log.warn("可恢复任务: 机器人 {} 查询群列表异常", bot.selfId, error)
+            if (groups == null && attempt < MAX_RESUME_ATTEMPTS) {
+                scheduler.schedule({ scanBot(bot, attempt + 1) }, RESUME_RETRY_DELAY_SECONDS, TimeUnit.SECONDS)
+                return@whenCompleteAsync
+            }
 
-        botGroups[bot.selfId] = groups
-        scanTasks(bot, groups)
+            scanningBots.remove(bot)
+            if (groups == null) {
+                log.warn("可恢复任务: 机器人 {} 获取群列表失败 {} 次, 等待下次上线", bot.selfId, attempt)
+            } else if (groups.isNotEmpty()) {
+                // 等待回执期间, 其他账号可能已恢复并结束了同一任务.
+                scanTasks(bot, groups)
+            }
+        }, scheduler)
+    }
+
+    private fun groupsFor(bot: Bot): CompletableFuture<Set<Long>?> {
+        botGroups[bot.selfId]?.let { return CompletableFuture.completedFuture(it) }
+        val request = groupRequests.computeIfAbsent(bot) {
+            CompletableFuture.supplyAsync({
+                val groups = botGroups[bot.selfId] ?: requestGroupIDs(bot)
+                if (!groups.isNullOrEmpty() && botContainer.robots[bot.selfId] === bot) botGroups[bot.selfId] = groups
+                groups
+            }, groupExecutor)
+        }
+        request.whenComplete { _, _ -> groupRequests.remove(bot, request) }
+        return request
     }
 
     private fun requestGroupIDs(bot: Bot): Set<Long>? {
@@ -354,6 +389,17 @@ class RecoverableRestoreService(
     }
 
     private fun scanTasks(bot: Bot, groups: Set<Long>) {
+        pendingGroupTasks().forEach { (task, targets) ->
+            val taskID = task.id ?: return@forEach
+            val matched = targets intersect groups
+            if (matched.isNotEmpty() && queuedIDs.add(taskID)) {
+                log.info("可恢复任务: 机器人 {} 匹配到任务 id={}, name={}, 准备恢复", bot.selfId, taskID, task.name)
+                queue.offer(RestoreJob(bot, task, matched))
+            }
+        }
+    }
+
+    private fun pendingGroupTasks(): List<Pair<Recoverable, Set<Long>>> {
         val tasks = try {
             recoverableDao.findUnfinished()
         } catch (e: Exception) {
@@ -361,14 +407,13 @@ class RecoverableRestoreService(
                 "可恢复任务：读取未完成任务失败：{}",
                 e.message ?: e::class.java.simpleName,
             )
-            return
+            return emptyList()
         }
 
-        if (tasks.isEmpty()) return
-
+        val pending = mutableListOf<Pair<Recoverable, Set<Long>>>()
         tasks.forEach { task ->
             val taskID = task.id ?: return@forEach
-            if (taskID in restoredIDs) return@forEach
+            if (taskID in restoredIDs || taskID in queuedIDs) return@forEach
 
             if (task.expired) {
                 failExpired(task)
@@ -406,17 +451,9 @@ class RecoverableRestoreService(
                 emptySet()
             }
 
-            val matched = targetGroups intersect groups
-            if (matched.isEmpty()) return@forEach
-
-            if (queuedIDs.add(taskID)) {
-                log.info(
-                    "可恢复任务：机器人 {} 匹配到任务 id={}, name={}，准备恢复",
-                    bot.selfId, taskID, task.name,
-                )
-                queue.offer(RestoreJob(bot, task, matched))
-            }
+            if (targetGroups.isNotEmpty()) pending.add(task to targetGroups)
         }
+        return pending
     }
 
     private fun processQueue() {

@@ -15,7 +15,7 @@ import com.now.nowbot.service.divingFishApiService.MaimaiApiService
 import com.now.nowbot.service.lxnsApiService.LxMaiApiService
 import com.now.nowbot.service.messageServiceImpl.UpdateTriggerService.UpdateType.*
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
-import com.now.nowbot.throwable.botRuntimeException.PermissionException.DeniedException.*
+import com.now.nowbot.throwable.botRuntimeException.PermissionException.DeniedException.BelowSuperAdministrator
 import com.now.nowbot.throwable.botRuntimeException.UnsupportedOperationException
 import com.now.nowbot.util.AsyncMessageUtil
 import com.now.nowbot.util.DataUtil
@@ -159,11 +159,11 @@ class UpdateTriggerService(
                     onSuccess = {
                         val startTime = System.currentTimeMillis()
 
-                        event.replyAsync("已提交更新指令，系统正在后台处理...")
-                        dailyStatisticsService.collectInfoAndScores {
+                        val started = dailyStatisticsService.collectInfoAndScores {
                             val endTime = System.currentTimeMillis()
                             event.replyAsync("每日数据更新已完成，耗时：${DataUtil.time2HMS(endTime - startTime)}")
                         }
+                        event.replyAsync(if (started) "已提交更新指令, 系统正在后台处理..." else "每日统计正在运行, 未重复提交.")
                     }
                 )
             }

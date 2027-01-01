@@ -724,7 +724,7 @@ class BeatmapApiImpl(
         }
     }
 
-    private fun getGrouping(x: IntArray, groups: Int = 26): IntArray {
+    private fun getGrouping(x: IntArray, groups: Int = DENSITY_GROUPS): IntArray {
         require(groups >= 1)
 
         if (x.isEmpty()) return IntArray(groups)
@@ -850,44 +850,31 @@ class BeatmapApiImpl(
     }
 
     override fun getBeatmapObjectGrouping26(beatmap: Beatmap): IntArray {
-
+        val id = beatmap.beatmapID
+        val cached = beatmapCountMapper.getDensityResultByBeatmapID(id)
         val md5 = beatmap.md5
 
-        var result: IntArray? = null
-
-        if (!md5.isNullOrBlank()) {
-            val entity = beatmapCountMapper.getDensityResultByBeatmapID(beatmap.beatmapID)
-
-            result = entity?.takeIf { it.hash == UUIDConverter.md5ToUUID(md5) }?.density?.toDensityArray()
-        }
-
-        if (result == null) {
-            result = beatmapCountMapper.getDensityByBeatmapID(beatmap.beatmapID)?.toDensityArray()
-        }
-
-
-        if (result == null) {
-            val count = getBeatmapCountLite(beatmap.beatmapID)
-
-            if (count == null) {
-                log.warn("谱面密度：获取谱面 {} 文件失败，无法计算 density", beatmap.beatmapID)
-                return intArrayOf(0)
-            }
-
-            result = try {
-                beatmapCountMapper.saveAndFlush(count).density
-            } catch (e: DataIntegrityViolationException) {
-                // 首次访问同一张谱面时，并发请求可能已经先一步插入。
-                // 此时回查即可；如果回查仍为空，则按失败处理。
-                log.debug("谱面密度：谱面 {} 可能已被并发写入，尝试回查: {}", beatmap.beatmapID, e.message)
-                beatmapCountMapper.getDensityResultByBeatmapID(beatmap.beatmapID)?.density?.toDensityArray()
+        if (cached != null && (md5.isNullOrBlank() || cached.hash == UUIDConverter.md5ToUUID(md5))) {
+            val density = cached.density
+            if (density?.size == DENSITY_GROUPS && density.any { (it ?: 0) > 0 }) {
+                return IntArray(density.size) { density[it] ?: 0 }
             }
         }
 
-        return result ?: intArrayOf(0)
+        val count = getBeatmapCountLite(id)
+        val density = count?.density
+        if (count == null || density == null || density.none { it > 0 }) {
+            log.warn("谱面密度: 未获取到谱面 {} 的有效物件数据", id)
+            return intArrayOf()
+        }
+
+        try {
+            beatmapCountMapper.saveAndFlush(count)
+        } catch (e: DataIntegrityViolationException) {
+            log.debug("谱面密度: 谱面 {} 缓存写入冲突, 使用本次计算结果: {}", id, e.message)
+        }
+        return density
     }
-
-    private fun Array<Int?>.toDensityArray(): IntArray = IntArray(size) { this[it] ?: 0 }
 
     override fun getFailTime(beatmapID: Long, index: Int): Int {
         if (index <= 0) return 0
@@ -1615,6 +1602,7 @@ class BeatmapApiImpl(
 
     companion object {
         private val log: Logger = LoggerFactory.getLogger(BeatmapApiImpl::class.java)
+        private const val DENSITY_GROUPS = 26
 
         private val IMG_BUFFER_PATH: String = if (System.getenv("BUFFER_PATH").isNullOrBlank().not()) {
             System.getenv("BUFFER_PATH")

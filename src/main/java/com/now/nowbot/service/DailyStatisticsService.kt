@@ -53,10 +53,10 @@ class DailyStatisticsService(
         }
     }
 
-    fun collectInfoAndScores(callback: () -> Unit = {}) {
+    fun collectInfoAndScores(callback: () -> Unit = {}): Boolean {
         if (!isRunning.compareAndSet(false, true)) {
-            log.warn("任务已在运行中，跳过本次触发")
-            return
+            log.info("任务已在运行中, 跳过本次触发")
+            return false
         }
 
         Thread.ofVirtual().name("DailyStat-Main").start {
@@ -69,6 +69,7 @@ class DailyStatisticsService(
                 isRunning.set(false)
             }
         }
+        return true
     }
 
     fun collectPercentiles() {

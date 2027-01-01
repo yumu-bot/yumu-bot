@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository
 @Repository
 interface BeatmapCountMapper : JpaRepository<BeatmapCountLite, Long> {
 
+    // 直接返回数组会被 Spring Data 当作多行结果, 而非一行中的数组列.
     @Query("""
         select density, hash from beatmap_count 
         where id = :beatmapID
@@ -17,15 +18,6 @@ interface BeatmapCountMapper : JpaRepository<BeatmapCountLite, Long> {
     fun getDensityResultByBeatmapID(
         @Param("beatmapID") beatmapID: Long
     ): BeatmapCountLite.DensityResult?
-
-    @Query("""
-        select density from beatmap_count 
-        where id = :beatmapID 
-        limit 1
-        """, nativeQuery = true)
-    // 数据库里的 density 数组中可能存在 NULL 元素，不能直接映射到原始类型 int[]，
-    // 否则 Spring 的集合转数组转换会因 null 无法赋给 int 而抛出 ConversionFailedException。
-    fun getDensityByBeatmapID(@Param("beatmapID") beatmapID: Long): Array<Int?>?
 
     @Query("""
         SELECT b.beatmapID as beatmapID, b.delta as delta 
