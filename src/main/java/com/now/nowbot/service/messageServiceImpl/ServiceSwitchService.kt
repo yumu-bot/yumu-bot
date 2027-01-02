@@ -28,6 +28,7 @@ import com.now.nowbot.util.command.FLAG_NAME
 import com.now.nowbot.util.command.FLAG_QQ_GROUP
 import com.now.nowbot.util.command.FLAG_QQ_ID
 import com.now.nowbot.util.command.FLAG_SERVICE
+import com.now.nowbot.util.command.REGEX_SEPARATOR_NO_SPACE
 import com.now.nowbot.util.command.REGEX_SPACE_MORE
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -45,15 +46,15 @@ class ServiceSwitchService(
 ) : MessageService<SwitchParam> {
 
     enum class ServiceType(private val typeAlias: List<String>, val services: List<String>) {
-        BOT(listOf("o", "bot", "内部", "机器"),
-            listOf("help", "ping", "bind", "switch", "revoke", "echo", "service_count", "sys_info", "login", "check", "update", "fetch", "refresh_file")
+        BOT(listOf("o", "z", "bot", "内部", "机器"),
+            listOf("help", "ping", "bind", "switch", "revoke", "echo", "service_count", "sys_info", "login", "check", "update", "fetch", "refresh_file", "block", "group_statistics")
         ),
 
         SCORE(listOf("s", "scores", "成绩", "分数"),
-            listOf("set_mode", "sb_set_mode", "set_group_mode", "score_pr", "sb_score_pr", "pr_card", "uu_pr", "score", "sb_score", "uu_score", "bp", "sb_bp", "today_bp", "sb_today_bp", "bp_analysis", "uu_ba", "bp_analysis_legacy", "bp_fix", "top_plays", "recent_best", "bp_history")
+            listOf("set_mode", "sb_set_mode", "set_group_mode", "score_pr", "sb_score_pr", "pr_card", "uu_pr", "score", "sb_score", "uu_score", "bp", "sb_bp", "today_bp", "sb_today_bp", "bp_analysis", "uu_ba", "bp_analysis_legacy", "bp_fix", "top_plays", "recent_best", "bp_history", "bounty", "player_chart", "popular", "score_vs")
         ),
 
-        PLAYER(listOf("p", "player", "players", "user", "users", "玩家", "用户"),
+        PLAYER(listOf("p", "player", "players", "user", "users", "u", "玩家", "用户"),
             listOf(
                 "info",
                 "info_card",
@@ -70,24 +71,29 @@ class ServiceSwitchService(
                 "get_name",
                 "pp_plus",
                 "elite_duel_rating",
-                "group_filter"
+                "group_filter",
+                "annual_summary",
+                "group_collect",
+                "osu_avatar_card",
+                "quick_play_info",
+                "user_play_statistics"
             )
         ),
 
-        BEATMAP(listOf("b", "beatmap", "maps", "beatmaps", "谱面", "图"),
-            listOf("map", "audio", "explore", "qualified_map", "nomination", "map_minus", "map_minus_legacy", "leader_board", "group_leader_board", "get_cover", "view", "refresh_file")
+        BEATMAP(listOf("b", "beatmap", "maps", "beatmaps", "谱面", "图", "谱"),
+            listOf("map", "audio", "explore", "qualified_map", "nomination", "map_minus", "map_minus_legacy", "leader_board", "group_leader_board", "get_cover", "view", "refresh_file", "pp_plus_map")
         ),
 
-        MATCH(listOf("m", "match", "tour", "tournament", "matches", "multiplayer", "mp", "比赛", "房间"),
-            listOf("mu_rating", "series_rating", "match_listener", "match_now", "match_recent", "match_round", "get_pool")
+        MATCH(listOf("m", "t", "match", "tour", "tournament", "matches", "multiplayer", "mp", "比赛", "房间"),
+            listOf("mu_rating", "series_rating", "match_listener", "match_now", "match_recent", "match_round", "get_pool", "map_pool", "match_map", "quick_play")
         ),
 
-        CHAT(listOf("c", "chat", "chats", "聊天"),
-            listOf()
+        CHAT(listOf("h", "chat", "chats", "聊天"),
+            listOf("private_message")
         ),
 
-        FUN(listOf("f", "fun", "amuse", "amusement", "娱乐", "玩"),
-            listOf("dice", "guess")
+        FUN(listOf("f", "fun", "game", "amuse", "amusement", "entertainment", "娱乐", "玩", "游戏"),
+            listOf("dice", "guess", "draw")
         ),
 
         MAIMAI(listOf("i", "mai", "maimai", "chu", "chunithm", "舞萌", "舞萌中二", "中二", "中二节奏"),
@@ -95,15 +101,19 @@ class ServiceSwitchService(
         ),
 
         AID(listOf("a", "aid", "other", "辅助"),
-            listOf("old_avatar", "sb_old_avatar", "take", "newbie_restrict", "trans", "kita")
+            listOf("old_avatar", "sb_old_avatar", "take", "newbie_restrict", "trans", "kita", "alias", "csv", "csv_info", "csv_newbie", "csv_ppm", "get_items", "map_4d_calculate", "newbie_play_statistics", "over_sr")
         ),
 
-        CUSTOM(listOf("u", "customize", "自定", "自定义"),
+        CUSTOM(listOf("c", "customize", "自定", "自定义"),
             listOf("custom")
         ),
 
         PRIVATE(listOf("e", "private", "私服", "ppysb", "偏偏要上班"),
             listOf("sb_set_mode", "sb_bind", "sb_info", "sb_score_pr", "sb_score", "sb_bp", "sb_today_bp")
+        ),
+
+        TEST(listOf("t", "tests", "benchmark", "测试", "验证"),
+            listOf("test", "test_fix", "test_hd", "test_markdown", "test_skill", "test_taiko_sr_calculate", "test_type", "bili_user")
         ),
 
         ;
@@ -275,9 +285,13 @@ class ServiceSwitchService(
 
         val future = CompletableFuture<List<String>>()
 
-        val ii = (input ?: "GLOBAL").trim().replace(REGEX_SPACE_MORE, "_").uppercase()
-
-        val type = ServiceType.getTypeFromInput(ii)
+        // 支持用逗号（以及 | : 、 等）分隔多个服务，例如 !so MAI_BP, CHU_BP。
+        // 这里故意不用 REGEX_SEPARATOR：它还会按空格拆分，而服务名里的空格需要
+        // 规范成下划线作为一个整体处理，例如 "MAI BP" 应视为 MAI_BP。
+        val tokens = (input ?: "GLOBAL")
+            .split(REGEX_SEPARATOR_NO_SPACE)
+            .map { it.trim().replace(REGEX_SPACE_MORE, "_").uppercase() }
+            .filter { it.isNotEmpty() }
 
         val does = when(operate) {
             OFF -> "关闭"
@@ -285,7 +299,7 @@ class ServiceSwitchService(
             // else -> "查看"
         }
 
-        if (ii.isEmpty() || ii == "GLOBAL") {
+        if (tokens.isEmpty() || tokens.any { it == "GLOBAL" }) {
             // 全局操作模式
 
             AsyncMessageUtil.doubleCheck(
@@ -316,53 +330,98 @@ class ServiceSwitchService(
             return CompletableFuture.completedFuture(emptyList())
         }
 
-        if (type == null) {
-            val service = serviceList.firstOrNull { it == ii }
+        val services = linkedSetOf<String>()
+        val types = linkedSetOf<ServiceType>()
+        val unknown = mutableListOf<String>()
 
-            if (service != null) {
-                // 单服务操作模式
-                return CompletableFuture.completedFuture(listOf(ii))
+        tokens.forEach { token ->
+            val type = ServiceType.getTypeFromInput(token)
+
+            if (type != null) {
+                // 种类操作模式
+                types.add(type)
+                services.addAll(type.services.map { it.uppercase() })
+            } else {
+                val service = serviceList.firstOrNull { it == token }
+
+                if (service != null) {
+                    // 单服务操作模式
+                    services.add(service)
+                } else {
+                    unknown.add(token)
+                }
+            }
+        }
+
+        if (unknown.isNotEmpty()) {
+            // 重复确认模式
+            val missing = unknown.joinToString(", ")
+
+            val text = buildString {
+                appendLine("没有找到服务 $missing。")
+                appendLine("您可以按类别来操作服务。")
+                appendLine()
+                appendLine("可用的类别：")
+                appendLine()
+                append(ServiceType.entries.joinToString("\n") {
+                    "${it.name}:\n${it.services.joinToString(", ")}"
+                })
             }
 
-            // 重复确认模式
-            val confirm = StringBuilder("""
-                没有找到服务 ${ii}。
-                您可以按类别来操作服务。
-                
-                可用的类别：
-                
-            """.trimIndent())
-
-            confirm.append(ServiceType.entries.joinToString("\n") {
-                "${it.name}:\n${it.services.joinToString(", ")}"
-            })
-
-            throw TipsException(confirm.toString())
-
-        } else {
-            // 种类操作模式
-            AsyncMessageUtil.doubleCheck(
-                event = event,
-                onCheck = { event.reply("""
-                    您确定要${does} ${type.name} 类别下的所有服务吗？回复 OK 确认。
-                    操作对象：${target}
-                    操作服务：${type.services.joinToString(", ")}
-                    """.trimIndent())
-                },
-
-                onFailure = {
-                    future.completeExceptionally(TipsException("${does}操作已中止。"))
-                },
-
-                onOverTime = {
-                    future.completeExceptionally(TipsException("确认超时。"))
-                },
-
-                onSuccess = {
-                    future.complete(type.services.map { it.uppercase() })
+            val markdown = buildString {
+                appendLine("## 没有找到服务")
+                appendLine()
+                appendLine("`$missing`")
+                appendLine()
+                appendLine("您可以按类别来操作服务。")
+                appendLine()
+                appendLine("### 可用的类别")
+                appendLine()
+                ServiceType.entries.forEach { type ->
+                    appendLine("**${type.name}**")
+                    appendLine()
+                    appendLine(type.services.joinToString(", "))
+                    appendLine()
                 }
-            )
+            }
+
+            // 服务列表很长，优先用 PanelA6 渲染；渲染失败时再回退为原文，避免刷屏。
+            val image = try {
+                imageService.getPanelA6(markdown, "switch").takeIf { it.isNotEmpty() }
+            } catch (e: Exception) {
+                log.warn("服务提示渲染失败，回退为原文", e)
+                null
+            }
+
+            throw if (image != null) TipsException(image = image) else TipsException(text)
         }
+
+        if (types.isEmpty()) {
+            return CompletableFuture.completedFuture(services.toList())
+        }
+
+        // 包含类别时需要确认一次；无论输入了几个服务或类别，都只确认一次。
+        AsyncMessageUtil.doubleCheck(
+            event = event,
+            onCheck = { event.reply("""
+                您确定要${does} ${types.joinToString(", ") { it.name }} 类别下的所有服务吗？回复 OK 确认。
+                操作对象：${target}
+                操作服务：${services.joinToString(", ")}
+                """.trimIndent())
+            },
+
+            onFailure = {
+                future.completeExceptionally(TipsException("${does}操作已中止。"))
+            },
+
+            onOverTime = {
+                future.completeExceptionally(TipsException("确认超时。"))
+            },
+
+            onSuccess = {
+                future.complete(services.toList())
+            }
+        )
 
         return future
     }
