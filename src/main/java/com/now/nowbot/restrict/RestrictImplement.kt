@@ -149,12 +149,26 @@ class RestrictImplement(
         }
     }
 
+    enum class BlockStatus {
+        /** 没有命中任何封禁规则。 */
+        NONE,
+
+        /** 命中了针对当前用户或群组的封禁，需要静默拦截。 */
+        RESTRICTED,
+
+        /** 命中了所有用户的全局停用，需要给出关闭提示。 */
+        GLOBAL,
+    }
+
     /**
-     * 判断当前请求是否应该被拦截
+     * 一次判断当前请求的封禁状态。
+     *
+     * 用户、群组和全局规则共用同一次前置缓存快速过滤，命中全局规则时直接返回，
+     * 避免调度流程里分别调用 isBlocked 和 isGloballyBlocked 造成重复查询。
      */
-    fun isBlocked(userID: Long, groupID: Long?, service: String): Boolean {
+    fun getBlockStatus(userID: Long, groupID: Long?, service: String): BlockStatus {
         // 1. 超级管理员拥有绝对豁免权
-        if (userID in SUPER_USERS) return false
+        if (userID in SUPER_USERS) return BlockStatus.NONE
 
         // 2. 极速前置过滤：如果用户和群聊都不在受限名单中，说明没有任何拦截规则，直接放行
         val isUserPossiblyRestricted = userID in restrictedUsers
@@ -163,28 +177,36 @@ class RestrictImplement(
         val isServicePossiblyRestricted = service in restrictedServices || "GLOBAL" in restrictedServices
 
         if (!isUserPossiblyRestricted && !isGroupPossiblyRestricted && !isServicePossiblyRestricted) {
-            return false
+            return BlockStatus.NONE
         }
 
         // 3. 详细校验：查询数据库中的具体规则（包含 GLOBAL 与指定服务）
         val now = Clock.System.now()
 
+        // 全局规则优先：同时存在个人/群组封禁时，仍需要按全局关闭给出提示。
+        if (isServicePossiblyRestricted) {
+            val serviceRules = restrictRecordRepository.findActiveRules(ALL.byte, 0L, service)
+            if (serviceRules.any { it.isCurrentlyActive(now) }) return BlockStatus.GLOBAL
+        }
+
         if (isUserPossiblyRestricted) {
             val userRules = restrictRecordRepository.findActiveRules(USER.byte, userID, service)
-            if (userRules.any { it.isCurrentlyActive(now) }) return true
+            if (userRules.any { it.isCurrentlyActive(now) }) return BlockStatus.RESTRICTED
         }
 
         if (isGroupPossiblyRestricted) {
             val groupRules = restrictRecordRepository.findActiveRules(GROUP.byte, groupID, service)
-            if (groupRules.any { it.isCurrentlyActive(now) }) return true
+            if (groupRules.any { it.isCurrentlyActive(now) }) return BlockStatus.RESTRICTED
         }
 
-        if (isServicePossiblyRestricted) {
-            val serviceRoles = restrictRecordRepository.findActiveRules(ALL.byte, 0L, service)
-            if (serviceRoles.any { it.isCurrentlyActive(now) }) return true
-        }
+        return BlockStatus.NONE
+    }
 
-        return false
+    /**
+     * 判断当前请求是否应该被拦截
+     */
+    fun isBlocked(userID: Long, groupID: Long?, service: String): Boolean {
+        return getBlockStatus(userID, groupID, service) != BlockStatus.NONE
     }
 
     /**
@@ -193,15 +215,7 @@ class RestrictImplement(
      * 与 [isBlocked] 不同，这里只关心全局规则；用户或群组的单独封禁不会触发提示。
      */
     fun isGloballyBlocked(userID: Long, service: String): Boolean {
-        // 超级管理员拥有绝对豁免权，全局关闭对其也同样不生效。
-        if (userID in SUPER_USERS) return false
-
-        if (service !in restrictedServices && "GLOBAL" !in restrictedServices) return false
-
-        val now = Clock.System.now()
-
-        return restrictRecordRepository.findActiveRules(ALL.byte, 0L, service)
-            .any { it.isCurrentlyActive(now) }
+        return getBlockStatus(userID, null, service) == BlockStatus.GLOBAL
     }
 
     /**
@@ -242,10 +256,11 @@ class RestrictImplement(
                 if (!service.isHandle(event, messageText)) continue
 
                 // 2. 命中后先检查封禁。
-                if (isBlocked(uid, gid, name)) {
-                    if (isGloballyBlocked(uid, name)) {
-                        // 全局关闭：记录下来，继续看后面有没有未关闭的服务能处理。
-                        if (globallyBlockedService == null) globallyBlockedService = name
+                val blockStatus = getBlockStatus(uid, gid, name)
+                if (blockStatus != BlockStatus.NONE) {
+                    // 全局关闭：记录下来，继续看后面有没有未关闭的服务能处理。
+                    if (blockStatus == BlockStatus.GLOBAL && globallyBlockedService == null) {
+                        globallyBlockedService = name
                     }
 
                     log.debug("请求被权限拦截: 服务名={}, 用户={}, 群组={}", name, uid, gid)
@@ -260,9 +275,10 @@ class RestrictImplement(
                 globallyBlockedService = null
                 break
             } catch (e: Throwable) {
-                if (isBlocked(uid, gid, name)) {
-                    if (isGloballyBlocked(uid, name)) {
-                        if (globallyBlockedService == null) globallyBlockedService = name
+                val blockStatus = getBlockStatus(uid, gid, name)
+                if (blockStatus != BlockStatus.NONE) {
+                    if (blockStatus == BlockStatus.GLOBAL && globallyBlockedService == null) {
+                        globallyBlockedService = name
                     }
 
                     log.debug("错误信息或提示被权限拦截: 服务名={}, 用户={}, 群组={}", name, uid, gid)
@@ -328,5 +344,21 @@ class RestrictImplement(
 
     private fun checkStopListener(): Boolean {
         return ContextUtil.getContext("StopListener", Boolean::class.java) == true
+    }
+
+    private class GlobalServiceReply(service: String) {
+        private val mixin: List<List<String>> = listOf(
+            listOf("很抱歉，", "非常抱歉，", "注意，", "不好意思，"),
+            listOf("$service 服务"),
+            listOf("目前", "现在", "暂时"),
+            listOf("被主动关闭。"),
+            listOf("如果有问题，请和开发者反馈。", "可能在功能恢复后，会正常开放。"),
+        )
+
+        override fun toString(): String {
+            return mixin.joinToString("") { mix ->
+                if (mix.isNotEmpty()) mix.random() else ""
+            }.ifEmpty { "这个功能目前无法使用。" }
+        }
     }
 }
