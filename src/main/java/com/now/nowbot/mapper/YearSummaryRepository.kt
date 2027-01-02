@@ -10,6 +10,7 @@ import com.now.nowbot.model.osu.Covers
 import com.now.nowbot.model.osu.LazerMod
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.model.osu.LazerStatistics
+import com.now.nowbot.util.JacksonUtil
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
@@ -239,7 +240,7 @@ class YearSummaryRepository(dataSource: DataSource) {
     /**
      * 读取玩家当年在新表 service_call_stat 的调用记录.
      *
-     * 只取统计需要的四列, 避免把 param JSONB 拉进内存. 表里的 time 是按
+     * 只取出 param 中的 bids 数组, 避免把整个 param JSONB 拉进内存. 表里的 time 是按
      * 服务器默认时区写入的 LocalDateTime, 这里按同一时区还原成 Instant,
      * 后续展示再统一换成北京时间.
      */
@@ -248,7 +249,9 @@ class YearSummaryRepository(dataSource: DataSource) {
         val zone = ZoneId.systemDefault()
         return jdbc.query(
             """
-            SELECT name, time, duration, group_id
+            SELECT name, time, duration, group_id,
+                   CASE WHEN jsonb_typeof(param -> 'bids') = 'array'
+                        THEN param -> 'bids' END AS bids
             FROM service_call_stat
             WHERE user_id = :contactID AND time >= :from AND time < :to
             ORDER BY time, id
@@ -263,8 +266,16 @@ class YearSummaryRepository(dataSource: DataSource) {
                 duration = (rs.getObject("duration") as? Number)?.toLong() ?: -1L,
                 groupID = (rs.getObject("group_id") as? Number)?.toLong() ?: -1L,
                 userID = contactID,
+                bids = parseBids(rs.getString("bids")),
             )
         }
+    }
+
+    private fun parseBids(json: String?): List<Long> {
+        if (json.isNullOrBlank()) return emptyList()
+        val node = JacksonUtil.toNode(json)
+        if (!node.isArray) return emptyList()
+        return node.mapNotNull { it.asLong() }
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.now.nowbot.service.messageServiceImpl
 
 import com.now.nowbot.model.YearBotCall
+import com.now.nowbot.model.YearBotBidUsage
 import com.now.nowbot.model.YearBotServiceUsage
 import com.now.nowbot.model.YearBotStory
 import com.now.nowbot.model.YearBotStoryType
@@ -75,6 +76,13 @@ object YearBotStatistics {
             }
             .sortedWith(compareByDescending<YearBotServiceUsage> { it.count }.thenBy { it.name })
 
+        val bids = annual.flatMap { it.bids }
+        val bidCounts = bids.groupingBy { it }.eachCount()
+        val topBids = bidCounts.entries
+            .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenBy { it.key })
+            .take(10)
+            .map { YearBotBidUsage(it.key, it.value) }
+
         val days = dayGroups.keys.sorted()
         val busiestDay = dayGroups.entries
             .sortedWith(compareByDescending<Map.Entry<LocalDate, List<YearBotCall>>> { it.value.size }.thenBy { it.key })
@@ -96,11 +104,15 @@ object YearBotStatistics {
             monthlyCounts = monthlyCounts.toList(),
             hourlyCounts = hourlyCounts.toList(),
             topServices = topServices.take(5),
+            totalBids = bids.size,
+            distinctBids = bidCounts.size,
+            topBids = topBids,
         )
 
         val botStories = stories(
             annual, dayGroups, serviceGroups, sessionGroups,
             monthlyCounts, hourlyCounts, topServices, streak, gap,
+            topBids, usage.totalBids, usage.distinctBids,
         )
         return YearBotSummaryResult(
             usage = usage,
@@ -248,6 +260,9 @@ object YearBotStatistics {
         topServices: List<YearBotServiceUsage>,
         streak: Streak,
         gap: Gap?,
+        topBids: List<YearBotBidUsage>,
+        totalBids: Int,
+        distinctBids: Int,
     ): List<YearBotStory> {
         val candidates = mutableListOf<YearBotStory>()
         val total = calls.size
@@ -308,7 +323,7 @@ object YearBotStatistics {
                 mapOf("days" to streak.days.toDouble()),
                 "从 ${streak.start.format(DATE_FORMAT)} 到 ${
                     streak.end.format(DATE_FORMAT)
-                } 持续使用机器人。它已经成为了称手的工具。",
+                } 持续使用机器人。它已经成为了你称手的工具。",
                 50 + strength(streak.days.toDouble(), 30.0) * 30,
             )
         }
@@ -328,7 +343,7 @@ object YearBotStatistics {
                 YearBotStoryType.BOT_PEAK_HOUR,
                 peakCalls,
                 mapOf("hour" to peakHour.toDouble(), "calls" to peakCalls.size.toDouble(), "share" to share),
-                "在 $peakHour 点前后，调用机器人的次数最多。这个小时内就调用了 ${count(peakCalls.size)} 次。",
+                "在 $peakHour 点前后，调用机器人的次数最多。这个时间段内，共调用了 ${count(peakCalls.size)} 次。",
                 40 + strength(peakCalls.size.toDouble(), 30.0) * 25 + strength(share, 0.3) * 15,
             )
         }
@@ -348,7 +363,7 @@ object YearBotStatistics {
                 mapOf("calls" to nightCalls.size.toDouble(), "share" to share),
                 "最晚调用在 ${
                     latestNight?.time?.atZone(ZONE)?.format(TIME_FORMAT) ?: "--:--"
-                }。也许入睡之前查一次成绩能睡得更舒心。",
+                }。也许在入睡之前，查一次成绩能睡得更舒心。",
                 45 + strength(nightCalls.size.toDouble(), 30.0) * 25 + strength(share, 0.3) * 20,
             )
         }
@@ -392,7 +407,7 @@ object YearBotStatistics {
                 mapOf("gapDays" to gap.days.toDouble()),
                 "从 ${gap.previous.time.atZone(ZONE).format(DATE_FORMAT)} 之后，连续 ${
                     gap.days
-                } 天没有调用机器人。直到 ${gap.current.time.atZone(ZONE).format(DATE_FORMAT)} 这天，才重新拾起它。",
+                } 天没有调用机器人。直到 ${gap.current.time.atZone(ZONE).format(DATE_FORMAT)} 这天，才重新想起它。",
                 50 + strength(gap.days.toDouble(), 60.0) * 30,
             )
         }
@@ -405,8 +420,22 @@ object YearBotStatistics {
                 YearBotStoryType.BOT_MONTHLY_CHAMPION,
                 monthCalls,
                 mapOf("month" to peakMonth.toDouble(), "calls" to monthCalls.size.toDouble(), "share" to share),
-                "你在 $peakMonth 月的调用最多，总计 ${count(monthCalls.size)} 次，有问必答的感觉真奇妙。",
+                "你在 $peakMonth 月的调用最多，总计 ${count(monthCalls.size)} 次，看着自己稳步提升，心情也会变得舒畅。",
                 40 + strength(monthCalls.size.toDouble(), 100.0) * 25 + share * 15,
+            )
+        }
+
+        if (distinctBids > 0 && topBids.isNotEmpty()) {
+            add(
+                YearBotStoryType.BOT_BIDS,
+                calls,
+                mapOf(
+                    "distinctBids" to distinctBids.toDouble(),
+                    "totalBids" to totalBids.toDouble(),
+                ),
+                "一年内，你总共查询过 ${count(totalBids)} 次谱面，即 ${count(distinctBids)} 张不重复的谱面。",
+                40 + strength(distinctBids.toDouble(), 50.0) * 25 +
+                        strength(totalBids.toDouble(), 200.0) * 15,
             )
         }
 
@@ -414,8 +443,12 @@ object YearBotStatistics {
             .filter { it.quality >= 40 && it.type != YearBotStoryType.BOT_ACTIVE_DAYS }
             .sortedWith(compareByDescending<YearBotStory> { it.quality }.thenBy { it.type.ordinal })
         val selected = mutableListOf<YearBotStory>()
-        // 最常用功能和最活跃的一天是 Bot 使用统计的核心, 优先保留.
-        listOf(YearBotStoryType.MOST_USED_SERVICE, YearBotStoryType.BUSIEST_BOT_DAY).forEach { type ->
+        // 最常用功能、最活跃的一天和查过的谱面是 Bot 使用统计的核心, 优先保留.
+        listOf(
+            YearBotStoryType.MOST_USED_SERVICE,
+            YearBotStoryType.BUSIEST_BOT_DAY,
+            YearBotStoryType.BOT_BIDS,
+        ).forEach { type ->
             ordered.firstOrNull { it.type == type }?.let { selected += it }
         }
         val remaining = ordered.filter { it.type !in selected.map { chosen -> chosen.type } }.toMutableList()

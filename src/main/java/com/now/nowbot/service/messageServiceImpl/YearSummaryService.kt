@@ -6,6 +6,7 @@ import com.now.nowbot.mapper.YearSummaryScore
 import com.now.nowbot.model.*
 import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.enums.OsuMode.Companion.toOsuMode
+import com.now.nowbot.model.osu.Beatmap
 import com.now.nowbot.model.osu.LazerScore
 import com.now.nowbot.service.osuApiService.OsuCalculateApiService
 import com.now.nowbot.service.osuApiService.OsuBeatmapApiService
@@ -110,14 +111,23 @@ class YearSummaryService(
         } else {
             YearBotStatistics.summarize(repository.findBotCalls(contactID, start, cutoff), start, cutoff)
         }
+        val botUsage = botSummary.usage.copy(
+            topBids = enrichBotBidBeatmaps(botSummary.usage.topBids),
+        )
         val botTotals = botTotalsService.get(year, asOf)
         val dailyMaxIncreases = dailyMaxIncreases(dailyByMode)
         val dailyDescriptions = dailyTips(dailyByMode)
         val botStories = botSummary.stories.map { story ->
-            story.copy(metricUnit = botStoryMetricUnit(story.type))
+            story.copy(
+                metricUnit = botStoryMetricUnit(story.type),
+                metricLabel = botStoryMetricLabel(story),
+            )
         }
         val botSummaryStory = botSummary.summary?.let { story ->
-            story.copy(metricUnit = botStoryMetricUnit(story.type))
+            story.copy(
+                metricUnit = botStoryMetricUnit(story.type),
+                metricLabel = botStoryMetricLabel(story),
+            )
         }
         return YearSummary(
             userID,
@@ -134,8 +144,13 @@ class YearSummaryService(
             dailyMaxIncreases = dailyMaxIncreases,
             dailyTips = dailyDescriptions,
             scores = evidenceScores,
-            bestScores = YearBestScores(count = bestScoreCount, metricUnit = "x", scores = bestScores),
-            bot = botSummary.usage,
+            bestScores = YearBestScores(
+                count = bestScoreCount,
+                metricUnit = "x",
+                metricLabel = "新增最佳成绩",
+                scores = bestScores,
+            ),
+            bot = botUsage,
             botStories = botStories,
             botSummary = botSummaryStory,
             botTotals = botTotals,
@@ -516,7 +531,11 @@ class YearSummaryService(
                 YearStoryType.COMEBACK, YearStoryType.REVENGE, YearStoryType.FORMER_LIMIT -> ids.takeLast(2)
                 else -> if (ids.size > 2) listOf(ids.first(), ids.last()) else ids
             }
-            story.copy(evidenceScoreIDs = samples, metricUnit = storyMetricUnit(story.type))
+            story.copy(
+                evidenceScoreIDs = samples,
+                metricUnit = storyMetricUnit(story.type),
+                metricLabel = storyMetricLabel(story),
+            )
         }
         val dailyCounts = scores.groupingBy { it.day() }.eachCount().toSortedMap()
         val beatmapCount = scores.map { it.beatmapID }.distinct().size
@@ -866,6 +885,7 @@ class YearSummaryService(
         YearBotStoryType.BOT_NIGHT_OWL,
         YearBotStoryType.BOT_SERVICE_EXPLORER,
         YearBotStoryType.BOT_SESSION_COMPANION,
+        YearBotStoryType.BOT_BIDS,
         -> "x"
 
         YearBotStoryType.BOT_STREAK,
@@ -876,6 +896,123 @@ class YearSummaryService(
         YearBotStoryType.BOT_PEAK_HOUR -> "h"
 
         else -> null
+    }
+
+    private fun storyMetricLabel(story: YearStory): String? =
+        storyMetricLabels(story.type).firstOrNull { story.metrics.containsKey(it.first) }?.second
+
+    private fun storyMetricLabels(type: YearStoryType): List<Pair<String, String>> = when (type) {
+        YearStoryType.MOST_PLAYED -> listOf(
+            "attempts" to "游玩次数",
+            "days" to "游玩天数",
+        )
+
+        YearStoryType.MOST_RETRIES -> listOf(
+            "attempts" to "连续重试次数",
+            "elapsedMinutes" to "连续重试时长",
+        )
+
+        YearStoryType.LATEST_PLAY -> listOf("localSecondOfDay" to "成绩结束时间")
+        YearStoryType.MOST_REGRETFUL -> listOf(
+            "pp" to "谱面表现分",
+            "accuracy" to "准确率",
+            "misses" to "失误数",
+        )
+
+        YearStoryType.CLOCK_OUT -> listOf("recordPpGain" to "同谱面同模组的表现分提升")
+        YearStoryType.IMMEDIATE_RETRY -> listOf("estimatedRestartSeconds" to "重试间隔")
+        YearStoryType.COMEBACK -> listOf("accuracyGain" to "准确率提升")
+        YearStoryType.LAST_TRY_BEST -> listOf("attempts" to "挑战次数")
+        YearStoryType.REVENGE -> listOf("daysAway" to "回访间隔")
+        YearStoryType.FORMER_LIMIT -> listOf("accuracyGain" to "准确率提升")
+        YearStoryType.PP_STREAK -> listOf("recordCount" to "连续刷新纪录谱面数")
+        YearStoryType.FINAL_STEP -> listOf(
+            "attemptsAfterNear" to "达成全连所需次数",
+            "passedAttemptsAfterNear" to "通过前多次失败的次数",
+        )
+
+        YearStoryType.BARELY_CROSSED -> listOf("targetPp" to "目标表现分")
+        YearStoryType.TWO_SELVES -> listOf("accuracyGain" to "准确率提升")
+        YearStoryType.UNBROKEN_RECORD -> listOf("daysUnbroken" to "纪录保持天数")
+        YearStoryType.SHORTEST_RECORD -> listOf("ppGain" to "表现分纪录提升")
+        YearStoryType.INVISIBLE_PROGRESS -> listOf("accuracyGain" to "准确率提升")
+        YearStoryType.REPEATED_MISS -> listOf("repetitions" to "相同失误数")
+    }
+
+    private fun botStoryMetricLabel(story: YearBotStory): String? =
+        botStoryMetricLabels(story.type).firstOrNull { story.metrics.containsKey(it.first) }?.second
+
+    private fun botStoryMetricLabels(type: YearBotStoryType): List<Pair<String, String>> = when (type) {
+        YearBotStoryType.MOST_USED_SERVICE -> listOf(
+            "calls" to "全年调用",
+            "share" to "调用占比",
+        )
+
+        YearBotStoryType.BUSIEST_BOT_DAY -> listOf("calls" to "单日调用")
+        YearBotStoryType.BOT_STREAK -> listOf("days" to "连续使用")
+        YearBotStoryType.BOT_ACTIVE_DAYS -> listOf("days" to "使用天数")
+        YearBotStoryType.BOT_PEAK_HOUR -> listOf(
+            "hour" to "最常用时段",
+            "calls" to "该时段调用",
+            "share" to "该时段占比",
+        )
+
+        YearBotStoryType.BOT_NIGHT_OWL -> listOf(
+            "calls" to "凌晨调用",
+            "share" to "凌晨占比",
+        )
+
+        YearBotStoryType.BOT_SERVICE_EXPLORER -> listOf(
+            "services" to "使用功能",
+            "oneTimeServices" to "只使用一次",
+        )
+
+        YearBotStoryType.BOT_SESSION_COMPANION -> listOf(
+            "callsInTopSession" to "最活跃群聊/单聊中的调用",
+            "sessions" to "使用群聊/单聊",
+        )
+
+        YearBotStoryType.BOT_RETURN_AFTER_GAP -> listOf("gapDays" to "停用间隔")
+        YearBotStoryType.BOT_MONTHLY_CHAMPION -> listOf(
+            "month" to "最活跃月份",
+            "calls" to "当月调用",
+            "share" to "当月占比",
+        )
+
+        YearBotStoryType.BOT_USAGE -> listOf("total_calls" to "全年调用")
+        YearBotStoryType.BOT_BIDS -> listOf("distinctBids" to "涉及到的谱面数量")
+    }
+
+    private fun enrichBotBidBeatmaps(bids: List<YearBotBidUsage>): List<YearBotBidUsage> {
+        if (bids.isEmpty()) return bids
+        val beatmaps = runCatching {
+            beatmapApiService.getBeatmaps(bids.map { it.beatmapID })
+        }.onFailure {
+            log.warn("年度总结：获取谱面信息失败", it)
+        }.getOrDefault(emptyList()).associateBy { it.beatmapID }
+        return bids.map { bid ->
+            val beatmap = beatmaps[bid.beatmapID] ?: return@map bid
+            bid.copy(beatmap = beatmap.toYearSummaryBeatmap())
+        }
+    }
+
+    private fun Beatmap.toYearSummaryBeatmap(): YearSummaryBeatmap {
+        val set = beatmapset
+        val covers = set?.covers
+        return YearSummaryBeatmap(
+            beatmapID = beatmapID,
+            beatmapsetID = beatmapsetID.takeIf { it > 0L } ?: set?.beatmapsetID,
+            title = set?.title?.takeIf { it.isNotBlank() },
+            artist = set?.artist?.takeIf { it.isNotBlank() },
+            version = difficultyName.takeIf { it.isNotBlank() },
+            creator = set?.creator?.takeIf { it.isNotBlank() },
+            starRating = starRating.takeIf { it.isFinite() },
+            coverUrl = covers?.list2x?.takeIf { it.isNotBlank() }
+                ?: covers?.list?.takeIf { it.isNotBlank() }
+                ?: covers?.cover2x?.takeIf { it.isNotBlank() }
+                ?: covers?.cover?.takeIf { it.isNotBlank() },
+            url = "https://osu.ppy.sh/b/$beatmapID",
+        )
     }
 
     private fun selectStories(candidates: List<YearStory>): List<YearStory> {

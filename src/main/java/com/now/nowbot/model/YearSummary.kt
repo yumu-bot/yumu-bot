@@ -53,6 +53,12 @@ data class YearBotUsage(
     val monthlyCounts: List<Int> = emptyList(),
     val hourlyCounts: List<Int> = emptyList(),
     val topServices: List<YearBotServiceUsage> = emptyList(),
+    /** 全年所有调用参数里出现过的 bid 总次数 (同一个 bid 在多次调用/同一次调用里重复出现都会累计). */
+    val totalBids: Int = 0,
+    /** 出现过的不同 bid 数量. */
+    val distinctBids: Int = 0,
+    /** 出现次数最多的前 10 个 bid. */
+    val topBids: List<YearBotBidUsage> = emptyList(),
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -60,6 +66,15 @@ data class YearBotServiceUsage(
     val name: String,
     val count: Int,
     val averageDurationMs: Long,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class YearBotBidUsage(
+    @get:JsonProperty("beatmap_id")
+    val beatmapID: Long,
+    val count: Int,
+    /** 谱面信息, 供绘图模块绘制 BP 卡片; 获取失败时为 null. */
+    val beatmap: YearSummaryBeatmap? = null,
 )
 
 /**
@@ -118,6 +133,7 @@ enum class YearBotStoryType(val title: String, val category: YearStoryCategory) 
     BOT_SESSION_COMPANION("最常调用的单聊或群聊", YearStoryCategory.PERSISTENCE),
     BOT_RETURN_AFTER_GAP("长时间停用后的回归", YearStoryCategory.PERSISTENCE),
     BOT_MONTHLY_CHAMPION("最活跃的调用月份", YearStoryCategory.RECORD),
+    BOT_BIDS("查过的谱面", YearStoryCategory.PERSISTENCE),
 }
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -127,6 +143,8 @@ data class YearBotStory(
     val metrics: Map<String, Double>,
     val quality: Double,
     val metricUnit: String? = null,
+    /** 绘图模块右侧指标文案, 由服务端下发, 避免在前端硬编码. */
+    val metricLabel: String? = null,
     @get:JsonFormat(shape = JsonFormat.Shape.STRING)
     val firstCallAt: Instant? = null,
     @get:JsonFormat(shape = JsonFormat.Shape.STRING)
@@ -145,6 +163,8 @@ data class YearBotCall(
     val duration: Long,
     val groupID: Long,
     val userID: Long = -1L,
+    /** 本次调用的 param 中记录的 bids, 没有记录时为空. */
+    val bids: List<Long> = emptyList(),
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -252,6 +272,8 @@ data class YearStory(
     val quality: Double,
     val sessionKey: Long? = null,
     val metricUnit: String? = null,
+    /** 绘图模块右侧指标文案, 由服务端下发, 避免在前端硬编码. */
+    val metricLabel: String? = null,
 ) {
     val title: String get() = type.title
     val category: YearStoryCategory get() = type.category
@@ -268,6 +290,7 @@ data class YearBestScores(
     val description: String = "一年内获得的最佳成绩。此处只展示前 20 个。",
     val count: Int = 0,
     val metricUnit: String? = null,
+    val metricLabel: String? = null,
     val scores: List<LazerScore> = emptyList(),
 )
 

@@ -42,4 +42,4 @@ data/
 .jpb
 log*.xml
 /.agents/
-/.dsh/
+/AGENTS.local.md
