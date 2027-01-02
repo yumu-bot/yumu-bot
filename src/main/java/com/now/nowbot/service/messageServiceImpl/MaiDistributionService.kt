@@ -56,7 +56,11 @@ import java.util.concurrent.ConcurrentHashMap
         }
     }
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MAI_DIST.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent, messageText: String, data: MessageService.DataValue<MaiDistParam>
     ): Boolean {
         val matcher = Instruction.MAI_DIST.matcher(messageText)

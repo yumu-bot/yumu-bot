@@ -78,7 +78,11 @@ class CustomService(
         val url: String?,
     )
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<CustomParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.CUSTOM.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<CustomParam>): Boolean {
 
         val matcher = Instruction.CUSTOM.matcher(messageText)
         if (!matcher.find()) {

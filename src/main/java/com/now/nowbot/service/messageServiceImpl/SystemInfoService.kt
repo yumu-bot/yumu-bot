@@ -18,7 +18,11 @@ import java.lang.management.ManagementFactory
 
 @Service("SYS_INFO")
 class SystemInfoService : MessageService<Boolean> {
-    @Throws(Throwable::class) override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SYSTEM_INFO.matcher(messageText).find()
+    }
+
+    @Throws(Throwable::class) override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<Boolean>

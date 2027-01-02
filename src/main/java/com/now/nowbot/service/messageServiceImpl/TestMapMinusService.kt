@@ -17,7 +17,11 @@ import java.util.regex.Matcher
 @Service("TEST_SKILL") class TestMapMinusService(
     private val beatmapApiService: OsuBeatmapApiService
 ) : MessageService<Matcher> {
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<Matcher>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.TEST_SKILL.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<Matcher>): Boolean {
 
         val m = Instruction.TEST_SKILL.matcher(messageText)
         if (m.find()) {

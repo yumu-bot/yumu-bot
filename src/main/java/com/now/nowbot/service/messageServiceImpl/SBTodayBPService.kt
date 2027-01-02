@@ -45,7 +45,11 @@ class SBTodayBPService(
     private val restrict: NewbieRestrictService,
 
     ) : MessageService<TodayBPParam> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SB_TODAY_BP.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<TodayBPParam>

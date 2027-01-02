@@ -48,7 +48,11 @@ class GuestDifficultyService(
 
     data class GuestParam(val user: OsuUser, val relatedSets: Set<Beatmapset>, val page: Int)
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.GUEST_DIFFICULTY.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<GuestParam>

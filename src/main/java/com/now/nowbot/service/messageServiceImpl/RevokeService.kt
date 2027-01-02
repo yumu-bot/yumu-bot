@@ -102,7 +102,11 @@ class RevokeService(
 
 
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.REVOKE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<RevokeParam>

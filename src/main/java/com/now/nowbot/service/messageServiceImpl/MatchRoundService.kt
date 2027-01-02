@@ -41,7 +41,11 @@ import java.util.regex.Matcher
     private val dao: ServiceCallStatisticsDao,
 ) : MessageService<Matcher> {
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<Matcher>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MATCH_ROUND.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<Matcher>): Boolean {
         val m = Instruction.MATCH_ROUND.matcher(messageText)
         if (m.find()) {
             data.value = m

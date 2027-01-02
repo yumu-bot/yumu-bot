@@ -36,7 +36,11 @@ import java.util.regex.Matcher
     private val imageService: ImageService,
 ) : MessageService<IMapperService.IMapperParam>, TencentMessageService<IMapperService.IMapperParam> {
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<IMapperParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.I_MAPPER.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<IMapperParam>): Boolean {
         val matcher = Instruction.I_MAPPER.matcher(messageText)
         if (!matcher.find()) return false
 

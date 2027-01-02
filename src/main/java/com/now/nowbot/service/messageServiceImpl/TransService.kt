@@ -12,7 +12,11 @@ import java.util.regex.Matcher
 
 @Service("TRANS")
 class TransService : MessageService<Matcher> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.TRANS.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<Matcher>,

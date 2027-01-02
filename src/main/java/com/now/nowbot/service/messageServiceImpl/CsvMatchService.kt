@@ -29,7 +29,11 @@ import java.util.regex.Matcher
     private val calculateApiService: OsuCalculateApiService
 ) : MessageService<Matcher> {
 
-    @Throws(Throwable::class) override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.CSV_MATCH.matcher(messageText).find()
+    }
+
+    @Throws(Throwable::class) override fun beforeHandle(
         event: MessageEvent, messageText: String, data: DataValue<Matcher>
     ): Boolean {
         val m = Instruction.CSV_MATCH.matcher(messageText)

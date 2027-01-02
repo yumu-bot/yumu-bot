@@ -19,7 +19,11 @@ import java.util.regex.Pattern
 
 @Service("PRIVATE_MESSAGE")
 class PrivateMessageService(private val userApiService: OsuUserApiService, private val imageService: ImageService, private val bindDao: BindDao) : MessageService<PMParam> {
-    @Throws(Throwable::class) override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return messageText.startsWith("!testmsg") && pattern.matcher(messageText).matches()
+    }
+
+    @Throws(Throwable::class) override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<PMParam>

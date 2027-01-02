@@ -40,7 +40,11 @@ class SBOldAvatarService(
     private val imageService: ImageService,
 ) : MessageService<OAParam> {
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SB_OLD_AVATAR.matcher(messageText).find() || Instruction.SB_OLD_AVATAR_CARD.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<OAParam>,

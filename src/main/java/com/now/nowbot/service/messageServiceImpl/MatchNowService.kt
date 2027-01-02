@@ -31,7 +31,11 @@ import org.springframework.stereotype.Service
     private val dao: ServiceCallStatisticsDao,
 ) : MessageService<MuRatingPanelParam>, TencentMessageService<MuRatingPanelParam> {
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MATCH_NOW.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<MuRatingPanelParam>,

@@ -154,7 +154,11 @@ class PopularService(
         val percent: Double
     )
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<PopularParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.POPULAR.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<PopularParam>): Boolean {
         val matcher = Instruction.POPULAR.matcher(messageText)
 
         if (!matcher.find()) return false

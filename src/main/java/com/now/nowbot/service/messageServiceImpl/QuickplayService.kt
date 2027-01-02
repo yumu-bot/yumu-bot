@@ -32,7 +32,11 @@ class QuickplayService(
     private val calculateApiService: OsuCalculateApiService,
     private val imageService: ImageService
 ): MessageService<QuickplayService.QuickplayParam> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.QUICK_PLAY.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<QuickplayParam>

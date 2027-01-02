@@ -32,7 +32,11 @@ class CsvPPMinusService(
 
     data class CSVPPMinusParam(val names: List<String>, val mode: OsuMode)
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.CSV_PPM.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<CSVPPMinusParam>,

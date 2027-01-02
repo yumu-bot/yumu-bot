@@ -35,7 +35,11 @@ class SBInfoService(
     private val infoDao: OsuUserInfoDao,
     private val imageService: ImageService,
 ): MessageService<InfoParam> {
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<InfoParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SB_INFO.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<InfoParam>): Boolean {
         val matcher = Instruction.SB_INFO.matcher(messageText)
 
         if (!matcher.find()) return false

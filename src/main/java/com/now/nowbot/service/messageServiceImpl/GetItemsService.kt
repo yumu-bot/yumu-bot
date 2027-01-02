@@ -418,7 +418,11 @@ class GetItemsService(
         }
     }
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<GetItemsParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.GET_MAP.matcher(messageText).find() || Instruction.GET_NEWBIE_MAP.matcher(messageText).find() || Instruction.GET_NEWBIE_SET.matcher(messageText).find() || Instruction.GET_NEWBIE_PLAYER.matcher(messageText).find() || Instruction.GET_NEWBIE_SCORE.matcher(messageText).find() || Instruction.GET_NEWBIE_BEST.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<GetItemsParam>): Boolean {
         val m = Instruction.GET_MAP.matcher(messageText)
         val m2 = Instruction.GET_NEWBIE_MAP.matcher(messageText)
         val m3 = Instruction.GET_NEWBIE_SET.matcher(messageText)

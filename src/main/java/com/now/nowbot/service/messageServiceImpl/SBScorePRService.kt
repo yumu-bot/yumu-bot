@@ -42,7 +42,11 @@ class SBScorePRService(
     private val restrict: NewbieRestrictService,
 ): MessageService<ScorePRParam> {
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SB_SCORE_PR.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<ScorePRParam>

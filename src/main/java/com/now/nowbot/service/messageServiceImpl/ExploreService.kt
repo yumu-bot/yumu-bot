@@ -91,7 +91,11 @@ class ExploreService(
         }
     }
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.EXPLORE.matcher(messageText).find() || Instruction.EXPLORE_MOST_PLAYED.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<ExploreParam>

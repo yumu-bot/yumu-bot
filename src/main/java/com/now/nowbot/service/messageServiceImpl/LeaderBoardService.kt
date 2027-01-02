@@ -63,7 +63,11 @@ class LeaderBoardService(
         val isSSPanel: Boolean = false
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.LEADER_BOARD.matcher(messageText).find() || Instruction.LEGACY_LEADER_BOARD.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<LeaderBoardParam>,

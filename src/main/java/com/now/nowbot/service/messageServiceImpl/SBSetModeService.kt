@@ -35,7 +35,11 @@ class SBSetModeService (
 
     data class SBSetModeParam(val mode: OsuMode, val user: SBBindUser)
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<SBSetModeParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SB_SET_MODE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<SBSetModeParam>): Boolean {
         val m = Instruction.SB_SET_MODE.matcher(messageText)
         if (!m.find()) return false
 

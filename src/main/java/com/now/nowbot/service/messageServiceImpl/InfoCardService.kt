@@ -21,7 +21,11 @@ class InfoCardService(
     val imageService: ImageService,
 ) : MessageService<OsuUser>, TencentMessageService<OsuUser> {
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<OsuUser>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.INFO_CARD.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<OsuUser>): Boolean {
         val matcher = Instruction.INFO_CARD.matcher(messageText)
         if (!matcher.find()) return false
 

@@ -33,7 +33,11 @@ class TeamService(
 
     data class TeamParam(val teamID: Int, val assumeTeam: Boolean = false, val page: Int = 1)
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.TEAM.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<TeamParam>

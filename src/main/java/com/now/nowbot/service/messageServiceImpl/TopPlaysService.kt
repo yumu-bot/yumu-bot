@@ -38,7 +38,11 @@ class TopPlaysService(
         val mode: OsuMode = OsuMode.OSU
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.TOP_PLAYS.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<TopPlaysParam>

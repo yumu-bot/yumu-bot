@@ -32,7 +32,11 @@ class BountyService(
     private val bounties: BountyRepository,
     private val completions: BountyCompletionRepository,
 ) : MessageService<String> {
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<String>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return event is GroupMessageEvent && Instruction.BOUNTY.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<String>): Boolean {
         if (event !is GroupMessageEvent) return false
         val matcher = Instruction.BOUNTY.matcher(messageText)
         if (!matcher.find()) return false

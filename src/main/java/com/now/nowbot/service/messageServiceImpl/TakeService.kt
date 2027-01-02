@@ -39,7 +39,11 @@ import kotlin.math.floor
         val hasBadge: Boolean = false, // 有牌子
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.TAKE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent, messageText: String, data: MessageService.DataValue<TakeParam>
     ): Boolean {
         val matcher = Instruction.TAKE.matcher(messageText)

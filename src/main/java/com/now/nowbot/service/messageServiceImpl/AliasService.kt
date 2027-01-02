@@ -1479,7 +1479,11 @@ class AliasService(
         return mapping
     }
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.ALIAS_IMPORT.matcher(messageText).find() || Instruction.ALIAS_ADD.matcher(messageText).find() || Instruction.ALIAS_DELETE.matcher(messageText).find() || Instruction.ALIAS_MANUAL.matcher(messageText).find() || Instruction.ALIAS_ADJUST.matcher(messageText).find() || Instruction.ALIAS_REVIEW.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<AliasParam>

@@ -25,7 +25,11 @@ class TestPPMinusService(
     private val ppMinusDao: PPMinusDao,
     private val imageService: ImageService,
 ) : MessageService<PPMinusParam> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.TEST_PPM.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent, messageText: String, data: MessageService.DataValue<PPMinusParam>
     ): Boolean {
         val matcher = Instruction.TEST_PPM.matcher(messageText)

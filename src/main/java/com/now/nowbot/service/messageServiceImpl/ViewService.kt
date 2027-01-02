@@ -24,7 +24,11 @@ class ViewService(
     private val imageService: ImageService,
     private val dao: ServiceCallStatisticsDao,
 ) : MessageService<ViewService.ViewParam>, TencentMessageService<ViewService.ViewParam> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.VIEW.matcher(messageText).find() || Instruction.VIEW_VARIATION.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<ViewParam>

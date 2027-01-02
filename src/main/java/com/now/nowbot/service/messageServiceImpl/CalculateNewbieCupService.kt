@@ -32,7 +32,11 @@ class CalculateNewbieCupService(
         val mode: OsuMode,
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.CALCULATE_NEWBIE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<NewbieCupParam>

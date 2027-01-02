@@ -159,7 +159,8 @@ class RestrictImplement(
         // 2. 极速前置过滤：如果用户和群聊都不在受限名单中，说明没有任何拦截规则，直接放行
         val isUserPossiblyRestricted = userID in restrictedUsers
         val isGroupPossiblyRestricted = groupID != null && groupID in restrictedGroups
-        val isServicePossiblyRestricted = service in restrictedServices
+        // 全局关闭所有服务时，restrictedServices 里只有 GLOBAL，因此也要把 GLOBAL 算进来。
+        val isServicePossiblyRestricted = service in restrictedServices || "GLOBAL" in restrictedServices
 
         if (!isUserPossiblyRestricted && !isGroupPossiblyRestricted && !isServicePossiblyRestricted) {
             return false
@@ -184,6 +185,23 @@ class RestrictImplement(
         }
 
         return false
+    }
+
+    /**
+     * 判断服务是否被全局停用（即 SwitchService 的操作对象为所有人，或关闭了所有服务）。
+     *
+     * 与 [isBlocked] 不同，这里只关心全局规则；用户或群组的单独封禁不会触发提示。
+     */
+    fun isGloballyBlocked(userID: Long, service: String): Boolean {
+        // 超级管理员拥有绝对豁免权，全局关闭对其也同样不生效。
+        if (userID in SUPER_USERS) return false
+
+        if (service !in restrictedServices && "GLOBAL" !in restrictedServices) return false
+
+        val now = Clock.System.now()
+
+        return restrictRecordRepository.findActiveRules(ALL.byte, 0L, service)
+            .any { it.isCurrentlyActive(now) }
     }
 
     /**
@@ -213,31 +231,53 @@ class RestrictImplement(
         val uid = event.sender.contactID
         val gid = (event as? GroupMessageEvent)?.group?.contactID
 
+        // 命中了全局关闭的服务时先记下来，但继续寻找是否有未关闭的服务可以处理。
+        var globallyBlockedService: String? = null
+
         for ((name, service) in serviceMap) {
             try {
                 if (checkStopListener()) break
 
-                val data = MessageService.DataValue<Any>()
+                // 1. 只做指令匹配，不产生任何副作用。
+                if (!service.isHandle(event, messageText)) continue
 
-                // 核心拦截校验
+                // 2. 命中后先检查封禁。
                 if (isBlocked(uid, gid, name)) {
+                    if (isGloballyBlocked(uid, name)) {
+                        // 全局关闭：记录下来，继续看后面有没有未关闭的服务能处理。
+                        if (globallyBlockedService == null) globallyBlockedService = name
+                    }
+
                     log.debug("请求被权限拦截: 服务名={}, 用户={}, 群组={}", name, uid, gid)
                     continue
                 }
 
-                if (service.isHandle(event, messageText, data)) {
-                    service.handleMessage(event, data.value!!)
-                    break
-                }
+                // 3. 未被拦截时才执行参数解析、权限校验、查询等副作用。
+                val data = MessageService.DataValue<Any>()
+                if (!service.beforeHandle(event, messageText, data)) continue
+
+                service.handleMessage(event, data.value!!)
+                globallyBlockedService = null
+                break
             } catch (e: Throwable) {
                 if (isBlocked(uid, gid, name)) {
+                    if (isGloballyBlocked(uid, name)) {
+                        if (globallyBlockedService == null) globallyBlockedService = name
+                    }
+
                     log.debug("错误信息或提示被权限拦截: 服务名={}, 用户={}, 群组={}", name, uid, gid)
                     break
                 } else {
+                    // 未封禁的服务真实处理时抛出的错误，按原流程交给 errorHandle，不再补发关闭提示。
+                    globallyBlockedService = null
                     errorHandle(event, e)
                     break
                 }
             }
+        }
+
+        if (globallyBlockedService != null) {
+            event.replyAsync(GlobalServiceReply(globallyBlockedService))
         }
     }
 

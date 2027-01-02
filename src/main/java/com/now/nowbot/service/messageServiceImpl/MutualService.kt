@@ -23,8 +23,12 @@ class MutualService(private val userApiService: OsuUserApiService, private val b
 
     @JvmRecord data class MutualParam(val uid: Long?, val qq: Long?, val name: String)
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MUTUAL.matcher(messageText).find()
+    }
+
     @Throws(Throwable::class)
-    override fun isHandle(
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<List<MutualParam>>,

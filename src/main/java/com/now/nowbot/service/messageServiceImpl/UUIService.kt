@@ -42,8 +42,12 @@ class UUIService(
         val mode: OsuMode,
     )
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.UU_INFO.matcher(messageText).find()
+    }
+
     @Throws(TipsException::class)
-    override fun isHandle(
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<UUIParam>,

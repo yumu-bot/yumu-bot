@@ -48,7 +48,11 @@ class MatchRecentService(
         val isMyself: Boolean = false
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MATCH_RECENT.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent, messageText: String, data: DataValue<MatchRecentParam>
     ): Boolean {
         val matcher = Instruction.MATCH_RECENT.matcher(messageText)

@@ -28,8 +28,12 @@ class TestHiddenPPService(
     private val scoreApiService: OsuScoreApiService,
 ) : MessageService<Matcher> {
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.TEST_HD.matcher(messageText).find()
+    }
+
     @Throws(Throwable::class)
-    override fun isHandle(
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<Matcher>,

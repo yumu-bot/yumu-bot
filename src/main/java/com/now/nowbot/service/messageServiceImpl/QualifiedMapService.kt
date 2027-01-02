@@ -41,7 +41,11 @@ import java.util.regex.Matcher
         val page: Int = 1,
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.QUALIFIED_MAP.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<QualifiedMapParam>,

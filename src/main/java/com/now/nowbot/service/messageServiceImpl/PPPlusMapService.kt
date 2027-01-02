@@ -36,7 +36,11 @@ class PPPlusMapService(
         val mods: List<LazerMod>,
     )
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<PPPlusParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.PP_PLUS_MAP.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<PPPlusParam>): Boolean {
         val matcher = Instruction.PP_PLUS_MAP.matcher(messageText)
         if (!matcher.find()) return false
 

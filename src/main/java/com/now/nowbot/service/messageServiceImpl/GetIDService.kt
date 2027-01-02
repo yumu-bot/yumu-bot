@@ -20,7 +20,11 @@ import java.util.concurrent.Callable
 @Service("GET_ID")
 class GetIDService(private val userApiService: OsuUserApiService, private val bindDao: BindDao) : MessageService<List<String>> {
 
-    @Throws(Throwable::class) override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.GET_ID.matcher(messageText).find()
+    }
+
+    @Throws(Throwable::class) override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<List<String>>

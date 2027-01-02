@@ -18,7 +18,11 @@ class ExtendCompressService(
     private val transactionTemplate: TransactionTemplate
 ): MessageService<Boolean> {
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return false
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<Boolean>

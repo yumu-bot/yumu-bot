@@ -45,7 +45,11 @@ class NewbiePlayStatisticsService(
         }
     }
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return SearchType.fromString(messageText) != null
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<SearchType>

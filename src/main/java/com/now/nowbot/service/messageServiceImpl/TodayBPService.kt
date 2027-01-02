@@ -58,8 +58,12 @@ class TodayBPService(
         val newbieFilteredCount: Int = 0,
     )
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.TODAY_BP.matcher(messageText).find()
+    }
+
     @Throws(Throwable::class)
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<TodayBPParam>): Boolean {
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<TodayBPParam>): Boolean {
         val matcher = Instruction.TODAY_BP.matcher(messageText)
 
         if (!matcher.find()) {

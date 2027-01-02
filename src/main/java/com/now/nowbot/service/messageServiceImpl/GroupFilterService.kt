@@ -65,7 +65,11 @@ class GroupFilterService(
         val maxPage: Int,
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.GROUP_FILTER.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<GroupFilterParam>,

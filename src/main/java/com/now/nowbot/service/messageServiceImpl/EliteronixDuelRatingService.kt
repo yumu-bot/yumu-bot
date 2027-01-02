@@ -25,7 +25,11 @@ class EliteronixDuelRatingService(
     private val imageService: ImageService,
 ): MessageService<EliteronixDuelRatingService.ETXParam>, TencentMessageService<EliteronixDuelRatingService.ETXParam> {
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.ETX.matcher(messageText).find() || Instruction.ETX_VS.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<ETXParam>

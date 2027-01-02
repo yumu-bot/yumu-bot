@@ -16,7 +16,11 @@ import org.springframework.stereotype.Service
 
 @Service("MAI_SEEK")
 class MaiSeekService(private val maimaiApiService: MaimaiApiService) : MessageService<String> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MAI_SEEK.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
             event: MessageEvent,
             messageText: String,
             data: MessageService.DataValue<String>,

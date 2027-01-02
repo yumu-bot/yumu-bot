@@ -206,7 +206,11 @@ class PPMinusService(
         }
     }
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.PP_MINUS.matcher(messageText).find() || Instruction.PP_MINUS_VS.matcher(messageText).find() || Instruction.PP_MINUS_LEGACY.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<PPMinusParam>,

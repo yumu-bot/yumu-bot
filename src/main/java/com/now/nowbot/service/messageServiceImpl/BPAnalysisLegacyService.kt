@@ -35,7 +35,11 @@ class BPAnalysisLegacyService(
     private val beatmapApiService: OsuBeatmapApiService
 ) : MessageService<BAParam> {
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<BAParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.BP_ANALYSIS_LEGACY.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<BAParam>): Boolean {
         val matcher = Instruction.BP_ANALYSIS_LEGACY.matcher(messageText)
 
         if (!matcher.find()) {

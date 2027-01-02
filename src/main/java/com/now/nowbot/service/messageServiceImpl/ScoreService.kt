@@ -78,7 +78,11 @@ import kotlin.time.Duration.Companion.seconds
         val isMultipleScore: Boolean = false,
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SCORE_SHOW.matcher(messageText).find() || Instruction.SCORES.matcher(messageText).find() || Instruction.SCORE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<ScoreParam>,

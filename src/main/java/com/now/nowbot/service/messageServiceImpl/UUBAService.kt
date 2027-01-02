@@ -42,8 +42,12 @@ class UUBAService(
     private val groupDao: GroupDao,
 ) : MessageService<BAParam>, TencentMessageService<BAParam> {
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.UU_BA.matcher(messageText).find()
+    }
+
     @Throws(Throwable::class)
-    override fun isHandle(
+    override fun beforeHandle(
             event: MessageEvent,
             messageText: String,
             data: DataValue<BAParam>

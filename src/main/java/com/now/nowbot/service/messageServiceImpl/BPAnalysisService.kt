@@ -241,7 +241,11 @@ import java.util.regex.Matcher
         }
     }
 
-    @Throws(Throwable::class) override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.BP_ANALYSIS.matcher(messageText).find()
+    }
+
+    @Throws(Throwable::class) override fun beforeHandle(
         event: MessageEvent, messageText: String, data: DataValue<BAParam>
     ): Boolean {
         val matcher = Instruction.BP_ANALYSIS.matcher(messageText)

@@ -38,7 +38,11 @@ class SeriesRatingService(
     private val imageService: ImageService,
 ) : MessageService<Matcher> {
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SERIES_RATING.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<Matcher>,

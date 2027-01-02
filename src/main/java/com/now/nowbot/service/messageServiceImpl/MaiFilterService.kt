@@ -45,7 +45,11 @@ class MaiFilterService(
         }
     }
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MAI_AP.matcher(messageText).find() || Instruction.MAI_FC.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<MaiFilterParam>

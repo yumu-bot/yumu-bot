@@ -121,7 +121,11 @@ class MatchListenerService(
 
     private val recoverableLock = Any()
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MATCH_LISTENER.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<ListenerParam>,

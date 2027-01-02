@@ -30,7 +30,11 @@ import java.net.URI
 ) : MessageService<GetCoverService.CoverParam>, TencentMessageService<GetCoverService.CoverParam> {
     data class CoverParam(val type: CoverType, val bids: List<Long>)
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.GET_COVER.matcher(messageText).find() || Instruction.GET_BG.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent, messageText: String, data: DataValue<CoverParam>
     ): Boolean {
         val matcher = Instruction.GET_COVER.matcher(messageText)

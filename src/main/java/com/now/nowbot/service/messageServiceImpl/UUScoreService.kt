@@ -37,7 +37,11 @@ import java.util.regex.Matcher
     private val dao: ServiceCallStatisticsDao
 ) : MessageService<ScoreParam>, TencentMessageService<ScoreParam> {
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.UU_SCORE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<ScoreParam>,

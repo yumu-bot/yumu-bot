@@ -33,7 +33,11 @@ class SetModeService (
 
     data class SetModeParam(val mode: OsuMode, val user: BindUser)
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<SetModeParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SET_MODE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<SetModeParam>): Boolean {
         val m = Instruction.SET_MODE.matcher(messageText)
         if (!m.find()) return false
 

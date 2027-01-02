@@ -52,7 +52,11 @@ class TestService(
 
     val instruction = "yuumu"
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return messageText.contains(instruction)
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<String>

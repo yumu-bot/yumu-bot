@@ -23,7 +23,11 @@ class MaiAudioService(
     private val lxMaiApiService: LxMaiApiService,
     private val dao: ServiceCallStatisticsDao,
 ): MessageService<MaiFindService.MaiFindParam> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MAI_AUDIO.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<MaiFindService.MaiFindParam>

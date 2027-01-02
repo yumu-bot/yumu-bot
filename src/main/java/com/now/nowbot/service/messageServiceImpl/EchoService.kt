@@ -82,7 +82,11 @@ class EchoService(
         return EchoParam(contact, message)
     }
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<EchoParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.ECHO.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<EchoParam>): Boolean {
         val m = Instruction.ECHO.matcher(messageText)
         if (!m.find()) {
             return false

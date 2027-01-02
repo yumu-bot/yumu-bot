@@ -33,7 +33,11 @@ class Over6KUserService(private val userApiService: OsuUserApiService, fileConfi
         INITED = true
     }
 
-    @Throws(Throwable::class) override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return messageText.startsWith("高阶出群")
+    }
+
+    @Throws(Throwable::class) override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<OverUser>

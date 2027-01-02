@@ -34,7 +34,11 @@ import kotlin.time.Duration.Companion.seconds
     // dice：骰子次数，默认为 1
     data class DiceParam(val dice: Long?, val number: Long?, val text: String?)
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.EASTER_WHAT.matcher(messageText).find() || Instruction.EASTER_AYACHI_NENE.matcher(messageText).find() || Instruction.DICE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<DiceParam>,

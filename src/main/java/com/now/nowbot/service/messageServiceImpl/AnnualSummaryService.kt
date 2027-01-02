@@ -42,7 +42,11 @@ class AnnualSummaryService(
         val botContactID: Long?,
     )
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<AnnualSummaryParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.ANNUAL_SUMMARY.matcher(messageText).matches()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<AnnualSummaryParam>): Boolean {
         val matcher = Instruction.ANNUAL_SUMMARY.matcher(messageText)
         if (!matcher.matches()) return false
         val now = LocalDate.now(ZONE)

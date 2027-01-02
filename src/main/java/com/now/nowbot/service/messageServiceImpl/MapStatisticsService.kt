@@ -45,7 +45,11 @@ class MapStatisticsService(
     private val dao: ServiceCallStatisticsDao,
     // private val bindDao: BindDao
 ) : MessageService<MapStatisticsService.MapStatisticsParam>, TencentMessageService<MapStatisticsService.MapStatisticsParam> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MAP.matcher(messageText).find() || Instruction.MAP_LAZER.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<MapStatisticsParam>

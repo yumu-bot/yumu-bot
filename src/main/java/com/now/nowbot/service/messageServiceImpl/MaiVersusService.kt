@@ -29,7 +29,11 @@ class MaiVersusService(
     private val maimaiApiService: MaimaiApiService,
     private val imageService: ImageService,
 ): MessageService<MaiVersusService.MaiVersusParam> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MAI_VERSUS.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<MaiVersusParam>

@@ -32,8 +32,12 @@ class AudioService(
         var full: Boolean = false,
     )
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.AUDIO.matcher(messageText).find() || Instruction.SONG.matcher(messageText).find()
+    }
+
     @Throws(Exception::class)
-    override fun isHandle(
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<AudioParam>,

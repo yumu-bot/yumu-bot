@@ -19,7 +19,11 @@ import java.time.LocalDateTime
 class GroupCollectService(
     private val serviceCallStatisticsDao: ServiceCallStatisticsDao,
 ): MessageService<Long> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.GROUP_COLLECT.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<Long>

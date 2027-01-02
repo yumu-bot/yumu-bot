@@ -29,13 +29,21 @@ class LoginService(private val bindDao: BindDao) : MessageService<String> {
         }
     }
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return "!login" == messageText
+    }
+
     @Throws(Throwable::class)
-    override fun isHandle(
+    override fun beforeHandle(
             event: MessageEvent,
             messageText: String,
             data: DataValue<String>
     ): Boolean {
-        return "!login" == messageText
+        if ("!login" != messageText) return false
+
+        // handleMessage 不使用 param，但需要给 DataValue 一个非空值。
+        data.value = messageText
+        return true
     }
 
     @Throws(Throwable::class)

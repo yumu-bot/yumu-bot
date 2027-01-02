@@ -57,7 +57,11 @@ import kotlin.time.Duration.Companion.seconds
         val isRoom: Boolean = false,
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MU_RATING.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<MuRatingPanelParam>,

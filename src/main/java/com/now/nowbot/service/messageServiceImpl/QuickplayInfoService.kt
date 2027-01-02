@@ -35,7 +35,11 @@ class QuickplayInfoService(
     private val imageService: ImageService,
     private val groupDao: GroupDao,
 ): MessageService<QuickplayInfoService.QuickplayInfoParam> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.QUICK_PLAY_INFO.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<QuickplayInfoParam>

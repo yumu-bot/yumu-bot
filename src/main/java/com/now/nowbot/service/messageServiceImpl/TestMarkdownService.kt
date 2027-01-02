@@ -29,7 +29,12 @@ class TestMarkdownService : TencentMessageService<Unit> {
             
             ```
             interface MessageService<T> {
-                @Throws(Throwable::class) fun isHandle(
+                fun isHandle(
+                    event: MessageEvent,
+                    messageText: String,
+                ): Boolean
+
+                @Throws(Throwable::class) fun beforeHandle(
                     event: MessageEvent,
                     messageText: String,
                     data: DataValue<T>

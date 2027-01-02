@@ -22,7 +22,11 @@ class DrawService(
     private val drawLogLiteRepository: DrawLogLiteRepository
 ) : MessageService<Matcher> {
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<Matcher>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.DRAW.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<Matcher>): Boolean {
         val m = Instruction.DRAW.matcher(messageText)
         if (m.find()) {
             data.value = m

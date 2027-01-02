@@ -47,7 +47,11 @@ class SBScoreService(
     private val dao: ServiceCallStatisticsDao,
     private val restrict: NewbieRestrictService,
     ): MessageService<ScoreParam> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SB_SCORE_SHOW.matcher(messageText).find() || Instruction.SB_SCORES.matcher(messageText).find() || Instruction.SB_SCORE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<ScoreParam>

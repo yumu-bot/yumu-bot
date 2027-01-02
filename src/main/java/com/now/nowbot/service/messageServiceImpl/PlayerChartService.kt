@@ -35,7 +35,11 @@ class PlayerChartService(
         val targetQQ: Long? = null,
     )
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<ChartParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.PLAYER_CHART_VS.matcher(messageText).find() || Instruction.PLAYER_CHART.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<ChartParam>): Boolean {
         val vsMatcher = Instruction.PLAYER_CHART_VS.matcher(messageText)
         val compare = vsMatcher.find()
         val matcher = if (compare) vsMatcher else Instruction.PLAYER_CHART.matcher(messageText)

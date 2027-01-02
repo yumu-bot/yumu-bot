@@ -16,7 +16,11 @@ import java.time.format.DateTimeFormatter
 
 @Service("CHECK")
 class CheckService(private val bindDao: BindDao): MessageService<BindUser> {
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<BindUser>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.CHECK.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<BindUser>): Boolean {
         val matcher = Instruction.CHECK.matcher(messageText)
         if (!matcher.find()) return false
 

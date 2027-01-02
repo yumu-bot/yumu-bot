@@ -23,8 +23,12 @@ import org.springframework.stereotype.Service
 class Map4DCalculate : MessageService<Map4DParam> {
     @JvmRecord data class Map4DParam(val type: String, val value: Float, val mods: List<LazerMod>, val mode: OsuMode)
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MAP_4D_CALCULATE.matcher(event.rawMessage).find()
+    }
+
     @Throws(Throwable::class)
-    override fun isHandle(
+    override fun beforeHandle(
             event: MessageEvent,
             messageText: String,
             data: DataValue<Map4DParam>,

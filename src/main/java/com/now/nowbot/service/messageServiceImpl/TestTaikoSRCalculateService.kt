@@ -12,7 +12,11 @@ import java.util.regex.Matcher
 @Service("TEST_TAIKO_SR_CALCULATE") 
 class TestTaikoSRCalculateService : MessageService<Matcher> {
     
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<Matcher>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.TEST_TAIKO_SR_CALCULATE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<Matcher>): Boolean {
         val m = Instruction.TEST_TAIKO_SR_CALCULATE.matcher(messageText)
         if (m.find()) {
             data.value = m

@@ -1014,7 +1014,11 @@ class GuessService(
         }
     }
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.GUESS.matcher(messageText).find() || Instruction.GUESS_GIVE_UP.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<GuessParam>

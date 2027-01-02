@@ -46,7 +46,11 @@ class SBBPService(
     private val bindDao: BindDao,
     private val restrict: NewbieRestrictService
 ) : MessageService<BPParam> {
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<BPParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SB_BP.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<BPParam>): Boolean {
         val matcher = Instruction.SB_BP.matcher(messageText)
         if (!matcher.find()) return false
 

@@ -13,7 +13,11 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 
 @Service("OVER_SR") class OverSRService : MessageService<Double> {
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<Double>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.OVER_SR.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<Double>): Boolean {
         val m = Instruction.OVER_SR.matcher(messageText)
         if (m.find()) {
             val starStr: String? = m.group("SR")

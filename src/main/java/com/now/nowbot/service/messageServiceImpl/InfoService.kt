@@ -147,8 +147,12 @@ class InfoService(
         }
     }
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.INFO.matcher(messageText).find() || Instruction.WAIFU_INFO.matcher(messageText).find() || Instruction.LEGACY_INFO.matcher(messageText).find()
+    }
+
     @Throws(TipsException::class)
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<InfoParam>): Boolean {
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<InfoParam>): Boolean {
         val matcher = Instruction.INFO.matcher(messageText)
         val matcher2 = Instruction.WAIFU_INFO.matcher(messageText)
         val matcher3 = Instruction.LEGACY_INFO.matcher(messageText)

@@ -31,7 +31,11 @@ class GetPoolService(
     @JvmRecord
     data class GetPoolParam(val map: Map<String, List<Long>>?, val name: String?, val mode: OsuMode)
 
-    @Throws(Throwable::class) override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.GET_POOL.matcher(messageText).find()
+    }
+
+    @Throws(Throwable::class) override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<GetPoolParam>

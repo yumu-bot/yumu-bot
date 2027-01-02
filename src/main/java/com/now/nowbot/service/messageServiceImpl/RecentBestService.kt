@@ -45,7 +45,11 @@ class RecentBestService(
         val scores: List<LazerScore>,
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.RECENT_BEST.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<RecentBestParam>

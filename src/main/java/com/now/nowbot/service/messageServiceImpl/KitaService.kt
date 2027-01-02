@@ -25,8 +25,12 @@ class KitaService(
     private val imageService: ImageService,
 ) : MessageService<Matcher> {
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.KITA.matcher(messageText).find()
+    }
+
     @Throws(Throwable::class)
-    override fun isHandle(
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<Matcher>,

@@ -39,7 +39,11 @@ class BindService(
         val captchaOnly: Boolean = false
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.BIND.matcher(messageText).find() || Instruction.OAUTH.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent, messageText: String, data: DataValue<BindParam>
     ): Boolean {
         val m = Instruction.BIND.matcher(messageText)

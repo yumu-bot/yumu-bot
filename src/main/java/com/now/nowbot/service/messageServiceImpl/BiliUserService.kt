@@ -13,7 +13,11 @@ import org.springframework.stereotype.Service
 
 @Service("BILI_USER")
 class BiliUserService(private val biliApiService: BiliApiService): MessageService<Long> {
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<Long>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.BILI_USER.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<Long>): Boolean {
         val matcher = Instruction.BILI_USER.matcher(messageText)
 
         if (! matcher.find()) return false

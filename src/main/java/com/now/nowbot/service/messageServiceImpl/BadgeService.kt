@@ -22,7 +22,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Service("BADGE") class BadgeService(
     private val imageService: ImageService,
 ) : MessageService<OsuUser>, TencentMessageService<OsuUser> {
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<OsuUser>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.BADGE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<OsuUser>): Boolean {
         val m = Instruction.BADGE.matcher(messageText)
         if (!m.find()) {
             return false

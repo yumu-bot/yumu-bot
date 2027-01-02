@@ -21,7 +21,11 @@ import java.nio.file.Path
 import javax.imageio.ImageIO
 
 @Service("PING") class PingService : MessageService<Unit>, TencentMessageService<Unit> {
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<Unit>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.PING.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<Unit>): Boolean {
         val m = Instruction.PING.matcher(messageText)
         if (!m.find()) {
             return false

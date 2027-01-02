@@ -51,7 +51,11 @@ import kotlin.math.sqrt
         val skillSum: Double
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SKILL.matcher(messageText).find() || Instruction.SKILL_VS.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<SkillParam>

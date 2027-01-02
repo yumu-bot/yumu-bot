@@ -77,7 +77,11 @@ class GroupStatisticsService(
         return json[0]["pp"].asDouble(0.0).toFloat()
     }
 
-    @Throws(Throwable::class) override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return event.subject is Group && Instruction.GROUP_STATISTICS.matcher(messageText).find()
+    }
+
+    @Throws(Throwable::class) override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<Long>

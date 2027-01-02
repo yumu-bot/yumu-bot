@@ -53,7 +53,11 @@ import java.util.regex.Matcher
         val newbieFilteredCount: Int = 0,
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.BP.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<BPParam>,

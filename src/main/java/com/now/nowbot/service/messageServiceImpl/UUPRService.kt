@@ -44,8 +44,12 @@ class UUPRService(
     private val bindDao: BindDao
 ) : MessageService<ScorePRParam>, TencentMessageService<ScorePRParam> {
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.UU_PR.matcher(messageText).find()
+    }
+
     @Throws(Throwable::class)
-    override fun isHandle(
+    override fun beforeHandle(
             event: MessageEvent,
             messageText: String,
             data: DataValue<ScorePRParam>

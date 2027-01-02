@@ -484,7 +484,11 @@ class ServiceSwitchService(
         return sb.toString()
     }
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SERVICE_SWITCH_ON.matcher(messageText).find() || Instruction.SERVICE_SWITCH_OFF.matcher(messageText).find() || Instruction.SERVICE_SWITCH_LIST.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<SwitchParam>

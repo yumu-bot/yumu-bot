@@ -37,7 +37,11 @@ class PPPlusService(
 ) : MessageService<PPPlusParam> {
     data class PPPlusParam(val isUser: Boolean, val me: Any?, val other: Any?)
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.PP_PLUS.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent, messageText: String, data: DataValue<PPPlusParam>
     ): Boolean {
         val matcher = Instruction.PP_PLUS.matcher(messageText)

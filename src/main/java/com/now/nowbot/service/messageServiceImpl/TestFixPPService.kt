@@ -39,7 +39,11 @@ import kotlin.math.roundToInt
 
     data class TestFixPPData(val user: OsuUser?, val bests: List<LazerScore>)
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.TEST_FIX.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<TestFixPPParam>

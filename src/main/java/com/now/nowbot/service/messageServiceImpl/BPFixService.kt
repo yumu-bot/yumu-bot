@@ -39,7 +39,11 @@ class BPFixService(
 
     data class BPFixParam(val user: OsuUser, val bests: Map<Int, LazerScore>, val mode: OsuMode, val page: Int = 1)
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<BPFixParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.BP_FIX.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<BPFixParam>): Boolean {
         val matcher = Instruction.BP_FIX.matcher(messageText)
         if (!matcher.find()) return false
 

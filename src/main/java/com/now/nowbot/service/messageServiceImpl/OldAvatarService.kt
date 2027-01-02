@@ -56,7 +56,11 @@ class OldAvatarService(
         val version: Int = 1,
     )
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.OLD_AVATAR.matcher(messageText).find() || Instruction.OLD_AVATAR_CARD.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<OAParam>,

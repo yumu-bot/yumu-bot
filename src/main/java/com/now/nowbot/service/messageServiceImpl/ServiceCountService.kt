@@ -37,7 +37,11 @@ class ServiceCountService(
          DAILY, DURATION, ALL
     }
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SERVICE_COUNT.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent, messageText: String, data: DataValue<ServiceCountParam>
     ): Boolean {
         val matcher = Instruction.SERVICE_COUNT.matcher(messageText)

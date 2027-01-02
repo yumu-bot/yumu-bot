@@ -19,7 +19,11 @@ class UserPlayStatisticService(
     val scoreDao: ScoreDao,
 ) : MessageService<Long> {
     val systemTimeZone: ZoneOffset = ZoneOffset.ofHours(8)
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<Long>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.PLAY_STATISTIC.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<Long>): Boolean {
         val matcher = Instruction.PLAY_STATISTIC.matcher(messageText)
         if (!matcher.find()) {
             return false

@@ -40,8 +40,12 @@ class MapPoolService(
 
     data class PoolParam(val id: Int, val name: String?, val mode: OsuMode)
 
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.MAP_POOL.matcher(messageText).find()
+    }
+
     @Throws(TipsException::class)
-    override fun isHandle(
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<PoolParam>,

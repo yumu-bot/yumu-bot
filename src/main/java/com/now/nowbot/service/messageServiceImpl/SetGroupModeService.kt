@@ -31,7 +31,11 @@ class SetGroupModeService (
 
     data class SetGroupParam(val group: Long?, val mode: OsuMode)
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<SetGroupParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.SET_GROUP_MODE.matcher(messageText).find() || Instruction.VIEW_GROUP_MODE.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<SetGroupParam>): Boolean {
         val m = Instruction.SET_GROUP_MODE.matcher(messageText)
         val m2 = Instruction.VIEW_GROUP_MODE.matcher(messageText)
 

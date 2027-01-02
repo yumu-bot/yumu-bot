@@ -22,7 +22,11 @@ class GetNameService(
     private val bindDao: BindDao
 ) : MessageService<Matcher> {
 
-    @Throws(Throwable::class) override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.GET_NAME.matcher(messageText).find()
+    }
+
+    @Throws(Throwable::class) override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<Matcher>

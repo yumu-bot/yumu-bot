@@ -35,7 +35,11 @@ class WikiService internal constructor() : MessageService<Matcher> {
         )
     }
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<Matcher>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Pattern.compile("^[!！]\\s*(?i)(ym)?(wiki)\\s*(?<key>\\s*)?").matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<Matcher>): Boolean {
         val m = Pattern.compile("^[!！]\\s*(?i)(ym)?(wiki)\\s*(?<key>\\s*)?").matcher(messageText)
         if (m.find()) {
             data.value = m

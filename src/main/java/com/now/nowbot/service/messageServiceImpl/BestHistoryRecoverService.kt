@@ -38,7 +38,11 @@ class BestHistoryRecoverService(
     private val scoreDao: ScoreDao,
     private val groupDao: GroupDao
 ): MessageService<BestHistoryRecoverService.BestHistoryParam> {
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.BP_HISTORY.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: MessageService.DataValue<BestHistoryParam>

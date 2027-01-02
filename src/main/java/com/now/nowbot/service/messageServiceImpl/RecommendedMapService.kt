@@ -46,7 +46,11 @@ class RecommendedMapService(
         }
     }
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<OsuUser>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.RECOMMEND.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: MessageService.DataValue<OsuUser>): Boolean {
         val matcher = Instruction.RECOMMEND.matcher(messageText)
 
         if (!matcher.find()) return false

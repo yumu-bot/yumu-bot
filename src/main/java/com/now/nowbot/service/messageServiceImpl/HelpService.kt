@@ -43,7 +43,11 @@ class HelpService(
         }
     }
 
-    override fun isHandle(
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.HELP.matcher(messageText).find() || Instruction.SIMPLIFIED_HELP.matcher(messageText).find() || Instruction.REFRESH_HELP.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(
         event: MessageEvent,
         messageText: String,
         data: DataValue<HelpParam>

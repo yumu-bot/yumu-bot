@@ -39,7 +39,11 @@ class ScorePRCardService(
     data class PRCardParam(val score: LazerScore)
 
 
-    override fun isHandle(event: MessageEvent, messageText: String, data: DataValue<PRCardParam>): Boolean {
+    override fun isHandle(event: MessageEvent, messageText: String): Boolean {
+        return Instruction.PR_CARD.matcher(messageText).find()
+    }
+
+    override fun beforeHandle(event: MessageEvent, messageText: String, data: DataValue<PRCardParam>): Boolean {
         val matcher = Instruction.PR_CARD.matcher(messageText)
         if (!matcher.find()) return false
         val score: LazerScore?
