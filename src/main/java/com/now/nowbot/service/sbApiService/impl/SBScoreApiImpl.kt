@@ -63,7 +63,13 @@ class SBScoreApiImpl(private val base: SBBaseService): SBScoreApiService {
             }.exchangeToBody<JsonNode>().let {
                 parseList<SBScore>(it, "scores", "玩家成绩")
             }
-        }.drop(off)
+        }.drop(off).let { scores ->
+            // BP 名次是原始列表位置, 在统一入口按 offset 固定; 调用方筛选、排序时保留 ranking.
+            if (scope == "best") {
+                scores.onEachIndexed { index, score -> score.ranking = off + index + 1 }
+            }
+            scores
+        }
     }
 
     override fun getBeatmapScore(

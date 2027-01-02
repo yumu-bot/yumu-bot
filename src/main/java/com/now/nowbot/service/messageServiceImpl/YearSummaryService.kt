@@ -755,6 +755,7 @@ class YearSummaryService(
      * 年度总结「今年新增最佳成绩」章节的数据.
      *
      * 通过 score API 拉取当前个人最佳, 只保留目标年内取得的成绩, 按 PP 降序取前 20 条.
+     * ranking 由 score API 按原始 BP 列表位置固定, 筛选后保持不变.
      */
     private fun fetchBestScores(
         userID: Long,

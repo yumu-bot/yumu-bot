@@ -224,8 +224,7 @@ class TodayBPService(
 
                 MessageChain(imageService.getPanel(body, "A4"))
             } else {
-                val (ranking, score) = scores.entries.single()
-                score.ranking = ranking
+                val score = scores.values.single()
 
                 val body = ScorePRService.getE5ParamForFilteredScore(user, historyUser, score, "T", beatmapApiService, calculateApiService)
 
@@ -255,8 +254,7 @@ class TodayBPService(
 
             getUUScores(user, list, covers)
         } else {
-            val (ranking, score) = scores.entries.single()
-            score.ranking = ranking
+            val score = scores.values.single()
 
             val cover = scoreApiService.getCover(score, CoverType.COVER)
 

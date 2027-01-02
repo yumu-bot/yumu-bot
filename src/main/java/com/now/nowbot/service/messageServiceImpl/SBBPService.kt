@@ -301,8 +301,7 @@ class SBBPService(
 
                 MessageChain(imageService.getPanel(body, "A4"))
             } else {
-                val (ranking, score) = scores.entries.single()
-                score.ranking = ranking
+                val score = scores.values.single()
 
                 val e5Param = ScorePRService.getE5ParamForFilteredScore(
                     user, null, score, "B", osuBeatmapApiService, osuCalculateApiService
@@ -334,8 +333,7 @@ class SBBPService(
 
             getUUScores(user, list, covers)
         } else {
-            val (ranking, score) = scores.entries.single()
-            score.ranking = ranking
+            val score = scores.values.single()
 
             val cover = osuScoreApiService.getCover(score, CoverType.COVER)
 

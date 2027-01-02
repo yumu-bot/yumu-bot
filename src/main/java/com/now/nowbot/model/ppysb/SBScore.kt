@@ -104,6 +104,9 @@ data class SBScore(
 
     ) {
 
+    @get:JsonProperty("ranking")
+    var ranking: Int? = null
+
     @get:JsonProperty("mods") val mods: List<LazerMod>
         get() = LazerMod.getModsListFromModInt(modInt)
 
@@ -204,6 +207,7 @@ data class SBScore(
         return LazerScore().apply {
             this.scoreID = sb.scoreID
             this.beatmapID = sb.beatmap?.beatmapID ?: 0L
+            this.ranking = sb.ranking
 
             if (sb.userID != null) this.userID = sb.userID
             this.rank = sb.rank

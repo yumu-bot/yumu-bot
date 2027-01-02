@@ -9,6 +9,7 @@ import com.now.nowbot.model.enums.OsuMode
 import com.now.nowbot.model.enums.OsuMode.Companion.getQuery
 import com.now.nowbot.model.enums.OsuMode.Companion.isNotDefaultOrNull
 import com.now.nowbot.model.osu.*
+import com.now.nowbot.model.osu.LazerScore.Companion.putRank
 import com.now.nowbot.model.osu.Covers.Companion.CoverType
 import com.now.nowbot.model.osu.Covers.Companion.CoverType.*
 import com.now.nowbot.model.osu.Covers.Companion.CoverType.Companion.getString
@@ -135,6 +136,10 @@ class ScoreApiImpl(
             combined.addAll(secondBatch)
             combined.toList()
         }
+
+        // BP 名次是列表本身的属性, 在这里按原始列表位置固定;
+        // 调用方随后筛选、排序时保留 ranking 即可, 不应重新编号.
+        scores.putRank(offset)
 
         if (offset == 0 && limit == 200) {
             userSnapShotDao.upsertSnapshotAsync(scores)

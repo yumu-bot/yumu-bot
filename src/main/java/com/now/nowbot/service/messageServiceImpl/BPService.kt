@@ -7,7 +7,6 @@ import com.now.nowbot.model.filter.ScoreClassifier.Companion.classify
 import com.now.nowbot.model.filter.hasCondition
 import com.now.nowbot.model.osu.Covers.Companion.CoverType
 import com.now.nowbot.model.osu.LazerScore
-import com.now.nowbot.model.osu.LazerScore.Companion.associateByOffset
 import com.now.nowbot.model.osu.OsuUser
 import com.now.nowbot.qq.event.MessageEvent
 import com.now.nowbot.qq.message.MessageChain
@@ -219,7 +218,7 @@ import java.util.regex.Matcher
         beatmapApiService.applyAlias(scores)
         BeatmapUtil.applyBeatmapChanges(scores)
 
-        val scoresByRank = scores.associateByOffset(fetchOffset)
+        val scoresByRank = scores.withIndex().associate { (index, score) -> (index + fetchOffset + 1) to score }
 
         val classified = scoresByRank.classify(context)
 
@@ -306,8 +305,7 @@ import java.util.regex.Matcher
 
             getUUScores(user, list, covers)
         } else {
-            val (ranking, score) = scores.entries.single()
-            score.ranking = ranking
+            val score = scores.values.single()
 
             val cover = scoreApiService.getCover(score, CoverType.COVER)
 

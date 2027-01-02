@@ -56,8 +56,6 @@ import java.util.regex.Matcher
             var modCount = 0
 
             bests.forEachIndexed { i, s ->
-                s.ranking = i + 1
-
                 val b = s.beatmap
                 val m = s.mods
                 val weighted = s.getWeightedPP(i)
